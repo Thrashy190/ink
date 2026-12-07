@@ -27,8 +27,19 @@
 > **Status:** early and actively developed. Everyone signs in, with a password or your SSO provider, and keeps their notes in vaults of their own, which they can share.
 
 <p align="center">
-  <img src="docs/images/today.png" alt="Ink's Today view: the sidebar with Today, Calendar, Graph, boards and the folder tree; the day's tasks grouped by area, with three carried over from yesterday; beside them the day's note, the schedule and the stories due this week" width="900">
+  <img src="docs/images/today.png" alt="Ink's Today view: the sidebar with Today, Calendar, Graph, boards, diagrams and the notes tree; the day's tasks grouped by area, two carried over from earlier days and a repeating one done; beside them the day's note, the schedule, the stories due this week and what was done" width="900">
 </p>
+
+<table>
+  <tr>
+    <td><img src="docs/images/note.png" alt="A note in the light theme: a callout, links to a card (WEB-5 with its title), a calendar and a day of an event, checkboxes with days, and a list of the week's work tasks; beside it the notes that link to it and those it links to"></td>
+    <td><img src="docs/images/board.png" alt="A story of a board open over it: its key WEB-5, its description in Markdown with checkboxes and links, its type, status, epic, due day and labels, the story it holds up, and the note that links to it"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/calendar.png" alt="The calendar's week in the light theme: all-day events, tasks and stories due above the hours, a stand-up routine each weekday and the day's events in their colours, with the day's tasks and schedule beside it"></td>
+    <td><img src="docs/images/diagram.png" alt="A diagram of a website's architecture: visitors, a CDN, the web app and Postgres inside a cloud container, joined by labelled arrows"></td>
+  </tr>
+</table>
 
 ## What it does
 
