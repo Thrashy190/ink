@@ -421,10 +421,12 @@ type UserSettings struct {
 	Start string `json:"start"`
 	// Theme is "dark", "light" or "system" (whichever the device uses)
 	Theme string `json:"theme"`
+	// Accent is the colour of what is active or can be acted on: "aqua", "blue", "violet", "rose", "amber" or "green"
+	Accent string `json:"accent"`
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
-var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark"}
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua"}
 
 // withDefaults fills in what was never chosen, or was saved by an older Ink.
 func (u UserSettings) withDefaults() UserSettings {
@@ -439,6 +441,9 @@ func (u UserSettings) withDefaults() UserSettings {
 	}
 	if u.Theme == "" {
 		u.Theme = DefaultUserSettings.Theme
+	}
+	if u.Accent == "" {
+		u.Accent = DefaultUserSettings.Accent
 	}
 	return u
 }
@@ -461,6 +466,11 @@ func (u UserSettings) validate() error {
 	case "dark", "light", "system":
 	default:
 		return invalid(`the theme is "dark", "light" or "system"`)
+	}
+	switch u.Accent {
+	case "aqua", "blue", "violet", "rose", "amber", "green":
+	default:
+		return invalid(`the accent is "aqua", "blue", "violet", "rose", "amber" or "green"`)
 	}
 	return nil
 }

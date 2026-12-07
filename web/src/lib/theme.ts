@@ -4,8 +4,11 @@ import { create } from "zustand";
 
 export type Theme = "dark" | "light" | "system";
 export type Shown = "dark" | "light";
+/** The colour of what is active or can be acted on; aqua is Ink's. */
+export type Accent = "aqua" | "blue" | "violet" | "rose" | "amber" | "green";
 
 const KEY = "ink-theme";
+const ACCENT_KEY = "ink-accent";
 const lightSystem = typeof window === "undefined" ? null : window.matchMedia("(prefers-color-scheme: light)");
 
 const kept = (): Theme => {
@@ -15,7 +18,11 @@ const kept = (): Theme => {
 const resolve = (theme: Theme): Shown => (theme === "system" ? (lightSystem?.matches ? "light" : "dark") : theme);
 
 /** The theme chosen, and the one on screen (what "system" came to). */
-export const useTheme = create<{ chosen: Theme; shown: Shown }>(() => ({ chosen: kept(), shown: resolve(kept()) }));
+export const useTheme = create<{ chosen: Theme; shown: Shown; accent: Accent }>(() => ({
+  chosen: kept(),
+  shown: resolve(kept()),
+  accent: typeof localStorage === "undefined" ? "aqua" : ((localStorage.getItem("ink-accent") as Accent | null) ?? "aqua"),
+}));
 
 /** Shows a theme and keeps it in this browser. */
 export function setTheme(theme: Theme) {
@@ -28,6 +35,17 @@ export function setTheme(theme: Theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sidebar);
   useTheme.setState({ chosen: theme, shown });
 }
+
+/** Shows an accent and keeps it in this browser, as the theme. */
+export function setAccent(accent: Accent) {
+  localStorage.setItem(ACCENT_KEY, accent);
+  if (accent === "aqua") delete document.documentElement.dataset.accent;
+  else document.documentElement.dataset.accent = accent;
+  useTheme.setState({ accent });
+}
+
+/** The accent this browser showed last. */
+export const keptAccent = (): Accent => useTheme.getState().accent;
 
 lightSystem?.addEventListener("change", () => {
   if (useTheme.getState().chosen === "system") setTheme("system");

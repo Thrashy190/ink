@@ -128,6 +128,70 @@
   color-scheme: light;
 }
 
+/* The accent each person may choose instead of the dark aqua (<html data-accent>, lib/theme.ts): a fill white reads
+   on (--ink-brand, at least 6:1) and the same hue for text on every surface (--ink-accent, at least 4.5:1), in both
+   themes, which lib/theme.test.ts checks. */
+
+:root[data-accent="blue"] {
+  --ink-brand: #2c5fa8;
+  --ink-brand-hover: #3a6cb5;
+  --ink-accent: #7ba7e6;
+  --ink-accent-soft: rgb(44 95 168 / 0.32);
+}
+:root[data-theme="light"][data-accent="blue"] {
+  --ink-brand-hover: #244f8d;
+  --ink-accent: #2a5ca3;
+  --ink-accent-soft: rgb(44 95 168 / 0.11);
+}
+
+:root[data-accent="violet"] {
+  --ink-brand: #6247aa;
+  --ink-brand-hover: #6e54b6;
+  --ink-accent: #ab96e8;
+  --ink-accent-soft: rgb(98 71 170 / 0.32);
+}
+:root[data-theme="light"][data-accent="violet"] {
+  --ink-brand-hover: #523a91;
+  --ink-accent: #5f45a6;
+  --ink-accent-soft: rgb(98 71 170 / 0.11);
+}
+
+:root[data-accent="rose"] {
+  --ink-brand: #a8355a;
+  --ink-brand-hover: #b54166;
+  --ink-accent: #ec8aa6;
+  --ink-accent-soft: rgb(168 53 90 / 0.32);
+}
+:root[data-theme="light"][data-accent="rose"] {
+  --ink-brand-hover: #8f2b4c;
+  --ink-accent: #a5345a;
+  --ink-accent-soft: rgb(168 53 90 / 0.11);
+}
+
+:root[data-accent="amber"] {
+  --ink-brand: #8a5300;
+  --ink-brand-hover: #97600a;
+  --ink-accent: #e0a64c;
+  --ink-accent-soft: rgb(138 83 0 / 0.32);
+}
+:root[data-theme="light"][data-accent="amber"] {
+  --ink-brand-hover: #734500;
+  --ink-accent: #875200;
+  --ink-accent-soft: rgb(138 83 0 / 0.11);
+}
+
+:root[data-accent="green"] {
+  --ink-brand: #2f7038;
+  --ink-brand-hover: #377d41;
+  --ink-accent: #76c283;
+  --ink-accent-soft: rgb(47 112 56 / 0.32);
+}
+:root[data-theme="light"][data-accent="green"] {
+  --ink-brand-hover: #275e2f;
+  --ink-accent: #2e6d37;
+  --ink-accent-soft: rgb(47 112 56 / 0.11);
+}
+
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", ui-serif, Georgia, serif;

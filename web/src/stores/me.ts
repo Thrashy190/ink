@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { auth, errorMessage } from "../lib/api";
 import { showHour, showSpan, showTime } from "../lib/dates";
-import { setTheme, useTheme } from "../lib/theme";
+import { keptAccent, setAccent, setTheme, useTheme } from "../lib/theme";
 import type { UserSettings } from "../lib/types";
 import { useVault } from "./vault";
 
@@ -18,13 +18,14 @@ interface MeState {
 let loading: Promise<void> | null = null;
 
 export const useMe = create<MeState>()((set, get) => ({
-  // The theme this browser showed last, until the account's arrives
-  settings: { storiesInToday: false, weekStart: 1, clock: "24h", start: "left", theme: useTheme.getState().chosen },
+  // The theme and accent this browser showed last, until the account's arrive
+  settings: { storiesInToday: false, weekStart: 1, clock: "24h", start: "left", theme: useTheme.getState().chosen, accent: keptAccent() },
   load() {
     loading = (async () => {
       try {
         set({ settings: { ...get().settings, ...(await auth.settings()) } });
         setTheme(get().settings.theme);
+        setAccent(get().settings.accent);
       } catch {
         // The defaults stay
       }
@@ -40,11 +41,13 @@ export const useMe = create<MeState>()((set, get) => ({
     const next = { ...before, ...patch };
     set({ settings: next });
     if (patch.theme) setTheme(patch.theme);
+    if (patch.accent) setAccent(patch.accent);
     try {
       set({ settings: await auth.setSettings(next) });
     } catch (err) {
       set({ settings: before });
       setTheme(before.theme);
+      setAccent(before.accent);
       useVault.getState().toast(errorMessage(err));
     }
   },

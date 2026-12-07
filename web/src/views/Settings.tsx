@@ -3,7 +3,7 @@ import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
 import type { ClockStyle, WeekStart } from "../lib/dates";
-import type { Theme } from "../lib/theme";
+import type { Accent, Theme } from "../lib/theme";
 import type { AttachmentPlace, StartScreen, UserSettings, VaultSettings } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { useMe } from "../stores/me";
@@ -63,6 +63,7 @@ export function SettingsView() {
 
         <Section title="Just for you" note="Kept with your account, in every vault.">
           <Choice label="Theme" value={me.theme} options={THEMES} onChange={(v) => setMine({ theme: v as Theme })} />
+          <AccentChoice value={me.accent} onChange={(accent) => setMine({ accent })} />
           <Choice label="Weeks start on" value={String(me.weekStart)} options={WEEK_STARTS} onChange={(v) => setMine({ weekStart: Number(v) as WeekStart })} />
           <Choice label="Clock" value={me.clock} options={CLOCKS} onChange={(v) => setMine({ clock: v as ClockStyle })} />
           <Choice label="Ink opens on" value={me.start} options={STARTS} onChange={(v) => setMine({ start: v as StartScreen })} />
@@ -104,6 +105,39 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
         ))}
       </select>
     </label>
+  );
+}
+
+// The fill of each accent, for its swatch (styles.css has every colour of each)
+const ACCENTS: { value: Accent; label: string; fill: string }[] = [
+  { value: "aqua", label: "Aqua", fill: "#05696b" },
+  { value: "blue", label: "Blue", fill: "#2c5fa8" },
+  { value: "violet", label: "Violet", fill: "#6247aa" },
+  { value: "rose", label: "Rose", fill: "#a8355a" },
+  { value: "amber", label: "Amber", fill: "#8a5300" },
+  { value: "green", label: "Green", fill: "#2f7038" },
+];
+
+function AccentChoice({ value, onChange }: { value: Accent; onChange: (a: Accent) => void }) {
+  return (
+    <div className="flex items-center gap-2.5 text-[14px] text-soft" role="radiogroup" aria-label="Accent">
+      <span className="w-40 shrink-0">Accent</span>
+      <div className="flex gap-2">
+        {ACCENTS.map((a) => (
+          <button
+            key={a.value}
+            type="button"
+            role="radio"
+            aria-checked={a.value === value}
+            aria-label={a.label}
+            title={a.label}
+            onClick={() => onChange(a.value)}
+            style={{ background: a.fill }}
+            className="size-6 rounded-full ring-offset-2 ring-offset-bg transition-transform hover:scale-110 aria-checked:ring-2 aria-checked:ring-fg"
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 

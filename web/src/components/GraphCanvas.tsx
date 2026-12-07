@@ -101,6 +101,7 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
   }).current;
   const props = useRef({ activeId, colorByFolder, compact, onNodeClick });
   const shown = useTheme((s) => s.shown);
+  const accent = useTheme((s) => s.accent);
   const colors = useRef<Colors | null>(null);
   useLayoutEffect(() => {
     props.current = { activeId, colorByFolder, compact, onNodeClick };
@@ -336,7 +337,7 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
   useEffect(() => {
     colors.current = readColors();
     requestDraw();
-  }, [shown, requestDraw]);
+  }, [shown, accent, requestDraw]);
 
   useEffect(() => {
     const wrap = wrapRef.current!;

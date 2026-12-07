@@ -202,11 +202,11 @@ func TestUserSettings(t *testing.T) {
 	}
 	_, err := st.pool.Exec(ctx, `UPDATE users SET settings = '{"storiesInToday": true}' WHERE id = $1`, ada.ID)
 	noErr(t, err)
-	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark"}) {
+	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua"}) {
 		t.Errorf("settings saved by an older Ink: %+v", got)
 	}
 
-	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system"}
+	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet"}
 	if got, err := st.SetUserSettings(ctx, ada.ID, want); err != nil || got != want {
 		t.Errorf("set %+v: got %+v, %v", want, got, err)
 	}
@@ -214,10 +214,11 @@ func TestUserSettings(t *testing.T) {
 		t.Errorf("read back %+v, want %+v", got, want)
 	}
 	for _, bad := range []UserSettings{
-		{WeekStart: 3, Clock: "24h", Start: "left", Theme: "dark"},
-		{WeekStart: 1, Clock: "am/pm", Start: "left", Theme: "dark"},
-		{WeekStart: 1, Clock: "24h", Start: "graph", Theme: "dark"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "sepia"},
+		{WeekStart: 3, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua"},
+		{WeekStart: 1, Clock: "am/pm", Start: "left", Theme: "dark", Accent: "aqua"},
+		{WeekStart: 1, Clock: "24h", Start: "graph", Theme: "dark", Accent: "aqua"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "sepia", Accent: "aqua"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "neon"},
 	} {
 		if _, err := st.SetUserSettings(ctx, ada.ID, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("set %+v: err %v, want invalid", bad, err)

@@ -10,7 +10,7 @@ const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 function tokens(selector: string): Record<string, string> {
   const start = css.indexOf(`${selector} {`);
   if (start < 0) throw new Error(`no ${selector} in styles.css`);
-  const block = css.slice(start, css.indexOf("\n}", start));
+  const block = css.slice(start, css.indexOf("}", start));
   return Object.fromEntries([...block.matchAll(/--ink-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
@@ -36,7 +36,14 @@ const contrast = (a: RGBA, b: RGBA) => {
 };
 
 const dark = tokens(":root");
-const themes = { dark, light: { ...dark, ...tokens(':root[data-theme="light"]') } };
+const light = { ...dark, ...tokens(':root[data-theme="light"]') };
+const themes: Record<string, Record<string, string>> = { dark, light };
+// Each accent, in both themes
+for (const accent of ["blue", "violet", "rose", "amber", "green"]) {
+  const own = tokens(`:root[data-accent="${accent}"]`);
+  themes[`dark ${accent}`] = { ...dark, ...own };
+  themes[`light ${accent}`] = { ...light, ...own, ...tokens(`:root[data-theme="light"][data-accent="${accent}"]`) };
+}
 
 describe.each(Object.entries(themes))("the %s theme", (_, t) => {
   const color = (name: string) => parse(t[name]);
