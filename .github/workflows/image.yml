@@ -1,8 +1,7 @@
 name: Image
 
 # Publishes the Docker image to GitHub Container Registry, so running Ink is `docker compose pull`, not a build.
-#   ghcr.io/<owner>/ink:0.3.1, :0.3 and :latest (the newest release only), for linux/amd64 and linux/arm64.
-#   From 1.0.0 on, the major version (:1) too: the metadata action leaves out a major tag of 0.
+#   ghcr.io/<owner>/ink:0.3.1, and :0.3, :0 and :latest for the newest release only, for linux/amd64 and linux/arm64
 # CI calls it after each release, since a tag pushed with GITHUB_TOKEN starts no workflow by itself. It can also be run
 # by hand (Actions, Image, Run workflow) to publish any release again.
 on:
