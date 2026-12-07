@@ -1,4 +1,4 @@
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionSource } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { indentOnInput, syntaxHighlighting } from "@codemirror/language";
@@ -55,8 +55,25 @@ const interactions = EditorView.domEventHandlers({
     }
     return false;
   },
+});
 
-  /** Dropping images or PDFs attaches them where they fall. */
+/** Pasting a URL over selected text makes a link out of it. */
+function pasteLink(event: ClipboardEvent, view: EditorView): boolean {
+  const text = event.clipboardData?.getData("text/plain").trim();
+  const sel = view.state.selection.main;
+  if (!text || sel.empty || !/^https?:\/\/\S+$/.test(text)) return false;
+  const label = view.state.sliceDoc(sel.from, sel.to);
+  event.preventDefault();
+  view.dispatch({
+    changes: { from: sel.from, to: sel.to, insert: `[${label}](${text})` },
+    selection: { anchor: sel.from + label.length + text.length + 4 },
+    userEvent: "input.paste",
+  });
+  return true;
+}
+
+/** In a note: dropping or pasting images or PDFs attaches them where they go. */
+const noteFiles = EditorView.domEventHandlers({
   drop(event, view) {
     const files = filesIn(event.dataTransfer);
     if (!files.length || !mayEditNote(useVault.getState().activeNoteId ?? "")) return false;
@@ -65,7 +82,6 @@ const interactions = EditorView.domEventHandlers({
     return true;
   },
 
-  /** Pasting images attaches them; pasting a URL over selected text makes a link out of it. */
   paste(event, view) {
     const files = filesIn(event.clipboardData);
     if (files.length && mayEditNote(useVault.getState().activeNoteId ?? "")) {
@@ -73,22 +89,24 @@ const interactions = EditorView.domEventHandlers({
       void attachFiles(view, files);
       return true;
     }
-    const text = event.clipboardData?.getData("text/plain").trim();
-    const sel = view.state.selection.main;
-    if (!text || sel.empty || !/^https?:\/\/\S+$/.test(text)) return false;
-    const label = view.state.sliceDoc(sel.from, sel.to);
-    event.preventDefault();
-    view.dispatch({
-      changes: { from: sel.from, to: sel.to, insert: `[${label}](${text})` },
-      selection: { anchor: sel.from + label.length + text.length + 4 },
-      userEvent: "input.paste",
-    });
-    return true;
+    return pasteLink(event, view);
   },
 });
 
-/** Everything a note's editor has. onUpdate sees every update: editor/sync.ts sends what was typed. */
-export function createExtensions(onUpdate: (u: ViewUpdate) => void): Extension[] {
+const linkPasting = EditorView.domEventHandlers({ paste: pasteLink });
+
+export interface EditorOptions {
+  /** The editor's one completion source (inkCompletions for a note). */
+  completions?: CompletionSource;
+  /** Whether files dropped or pasted are attached: only in a note, whose folder they go to. */
+  files?: boolean;
+  label?: string;
+}
+
+/** Everything a note's editor has, or a card's description's (options). onUpdate sees every update: editor/sync.ts
+ * sends what was typed in a note. */
+export function createExtensions(onUpdate: (u: ViewUpdate) => void, options: EditorOptions = {}): Extension[] {
+  const { completions = inkCompletions, files = true, label = "Note content" } = options;
   return [
     focusTracking,
     history(),
@@ -104,7 +122,7 @@ export function createExtensions(onUpdate: (u: ViewUpdate) => void): Extension[]
     syntaxHighlighting(inkHighlightStyle),
     livePreview,
     autocompletion({
-      override: [inkCompletions],
+      override: [completions],
       icons: false,
       addToOptions: [{ render: renderGlyph, position: 20 }],
       maxRenderedOptions: 60,
@@ -114,8 +132,9 @@ export function createExtensions(onUpdate: (u: ViewUpdate) => void): Extension[]
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, indentWithTab]),
     search({ top: true }),
     interactions,
+    files ? noteFiles : linkPasting,
     inkTheme,
-    EditorView.contentAttributes.of({ spellcheck: "true", autocapitalize: "sentences", "aria-label": "Note content" }),
+    EditorView.contentAttributes.of({ spellcheck: "true", autocapitalize: "sentences", "aria-label": label }),
     EditorView.updateListener.of(onUpdate),
   ];
 }

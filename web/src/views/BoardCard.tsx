@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Checklist } from "../components/Checklist";
 import { ColorPicker, QuickAdd } from "../components/forms";
+import { MarkdownField } from "../components/MarkdownField";
 import { IconButton } from "../components/ui";
 import { today as todayOf } from "../lib/dates";
 import type { BoardDetail, Epic, Story, StoryKind } from "../lib/types";
@@ -164,21 +165,12 @@ function TitleField({ value, onSave, editable }: { value: string; onSave: (title
   );
 }
 
-/** What a card says, in plain text for now. */
+/** What a card says, in Markdown that formats itself as a note does. */
 function Description({ value, placeholder, editable, onSave }: { value: string; placeholder: string; editable: boolean; onSave: (text: string) => void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
   return (
     <div className="grid gap-1.5">
       <span className={ui.sectionTitle}>Description</span>
-      <textarea
-        className={cx(ui.textarea, "min-h-56")}
-        value={text}
-        placeholder={placeholder}
-        readOnly={!editable}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => text !== value && onSave(text)}
-      />
+      <MarkdownField value={value} onSave={onSave} editable={editable} placeholder={placeholder} label="Description" />
     </div>
   );
 }

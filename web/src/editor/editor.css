@@ -287,3 +287,24 @@
   white-space: normal;
   cursor: default;
 }
+
+/* Markdown outside a note (a card's description, components/MarkdownField.tsx): in a box, a little smaller */
+.ink-field {
+  --ink-note-size: 15px;
+  --ink-note-font: var(--font-sans);
+  border: 1px solid var(--ink-line);
+  border-radius: 6px;
+  background: var(--ink-bg);
+  padding: 6px 10px;
+  transition: border-color 0.15s;
+}
+.ink-field:focus-within {
+  border-color: var(--ink-line-strong);
+}
+.ink-field .cm-content {
+  min-height: 12rem;
+  padding: 0 0 0.5rem;
+}
+.ink-field .cm-placeholder {
+  color: var(--ink-faint);
+}

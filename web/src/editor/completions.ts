@@ -242,7 +242,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { label: "Date", keywords: "date today now", glyph: "◷", detail: "Today's date", section: INSERT, run: insertInline(today, (t) => t.length) },
 ];
 
-export function slashCompletions(ctx: CompletionContext): CompletionResult | null {
+/** What a card's description offers: what a note does, but what needs a note (its folder) to go in. */
+const CARD_COMMANDS = SLASH_COMMANDS.filter((c) => c.label !== "New diagram" && c.label !== "File");
+
+export function slashCompletions(ctx: CompletionContext, commands = SLASH_COMMANDS): CompletionResult | null {
   const match = ctx.matchBefore(/\/[\w-]*$/);
   if (!match) return null;
   const line = ctx.state.doc.lineAt(match.from);
@@ -258,7 +261,7 @@ export function slashCompletions(ctx: CompletionContext): CompletionResult | nul
     // apply() takes the slash out along with what follows it
     from: match.from + 1,
     filter: false,
-    options: SLASH_COMMANDS.filter(fits).map(
+    options: commands.filter(fits).map(
       (cmd, i): InkCompletion => ({
         // The label carries the keywords ("hr", "todo", "h2"…), as it did when CodeMirror matched it
         label: `${cmd.label} ${cmd.keywords}`,
@@ -298,4 +301,9 @@ export function mentionCompletions(ctx: CompletionContext): CompletionResult | n
 
 export function inkCompletions(ctx: CompletionContext): CompletionResult | null {
   return slashCompletions(ctx) ?? wikilinkCompletions(ctx) ?? mentionCompletions(ctx);
+}
+
+/** A card's description's one completion source. */
+export function cardCompletions(ctx: CompletionContext): CompletionResult | null {
+  return slashCompletions(ctx, CARD_COMMANDS) ?? wikilinkCompletions(ctx) ?? mentionCompletions(ctx);
 }
