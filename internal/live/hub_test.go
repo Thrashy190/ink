@@ -166,6 +166,20 @@ func TestOtherVaultsNotes(t *testing.T) {
 	}
 }
 
+// Opening again a note nobody changed since it was loaded, with the version already had, sends no updates as an empty
+// list: it was null, the editor threw on it, and changes made while away waited for the next key to be sent.
+func TestReopenWithNothingNew(t *testing.T) {
+	h := NewHub(&memStore{notes: map[string]string{"n1": "a"}})
+	ada := h.Join(vault, Person{ID: "ada"}, store.RoleOwner)
+	d := open(t, h, ada, "n1")
+	since := 0
+	_ = h.Handle(context.Background(), ada, In{T: "open", Note: "n1", Since: &since, Epoch: d["epoch"].(string), Write: true})
+	u := next(t, ada, "updates")
+	if list, ok := u["updates"].([]any); !ok || len(list) != 0 {
+		t.Errorf("nothing new: updates %#v, want an empty list", u["updates"])
+	}
+}
+
 func TestReconnectCatchesUp(t *testing.T) {
 	h := NewHub(&memStore{notes: map[string]string{"n1": "a"}})
 	ada := h.Join(vault, Person{ID: "ada"}, store.RoleOwner)

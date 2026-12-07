@@ -165,7 +165,7 @@ export class NoteSync {
     const view = this.host.view;
     const synced = getSyncedVersion(view.state);
     if (version > synced) return this.request(); // some were missed: ask for them
-    const fresh = updates.slice(synced - version);
+    const fresh = (updates ?? []).slice(synced - version);
     if (fresh.length) {
       view.dispatch(receiveUpdates(view.state, fresh.map((u) => ({ changes: ChangeSet.fromJSON(u.changes), clientID: u.clientID }))));
     }

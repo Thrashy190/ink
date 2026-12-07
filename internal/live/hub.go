@@ -283,7 +283,9 @@ func (h *Hub) open(ctx context.Context, c *Conn, in In) error {
 	d.subs[c] = struct{}{}
 	c.note, c.anchor, c.head, c.write = d.id, 0, 0, in.Write
 	if in.Since != nil && in.Epoch == d.epoch && *in.Since >= d.base && *in.Since <= d.version {
-		h.send(c, message(map[string]any{"t": "updates", "note": d.id, "version": *in.Since, "updates": d.updates[*in.Since-d.base:]}))
+		// Never nil: a note nobody changed since it was loaded has no updates, and null broke the editor
+		missed := append([]Update{}, d.updates[*in.Since-d.base:]...)
+		h.send(c, message(map[string]any{"t": "updates", "note": d.id, "version": *in.Since, "updates": missed}))
 	} else {
 		h.send(c, message(map[string]any{"t": "doc", "note": d.id, "epoch": d.epoch, "version": d.version, "doc": fromUnits(d.text)}))
 	}
