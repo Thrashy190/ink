@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
 import { type CommandId, COMMANDS, comboFor, comboOf, parseShortcuts, showCombo, writeShortcuts } from "../lib/shortcuts";
@@ -76,9 +76,17 @@ export function SettingsView() {
   const graph = useVault((s) => s.graph);
   const me = useMe((s) => s.settings);
   const setMine = (patch: Partial<UserSettings>) => void useMe.getState().set(patch);
+  // Opened at a section (the person's own, from their account's menu): scrolled to it
+  const section = useVault((s) => s.settingsSection);
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!section) return;
+    scroller.current?.querySelector(`section[aria-label="${section}"]`)?.scrollIntoView({ block: "start" });
+    useVault.setState({ settingsSection: null });
+  }, [section]);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className={cx(ui.page, "max-w-[760px]")}>
         <h1 className={ui.pageTitle}>Settings</h1>
         <p className={ui.pageMeta}>{owner ? `For ${vault?.name}, and for you in it.` : `Chosen by the owners of ${vault?.name}; and yours, below.`}</p>

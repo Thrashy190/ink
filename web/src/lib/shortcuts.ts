@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useMe } from "../stores/me";
-import { currentFolderId, useVault } from "../stores/vault";
+import { currentFolderId, openMySettings, useVault } from "../stores/vault";
 
 /**
  * App-wide commands and their keys, which each person may change (Settings; kept with the account as
@@ -17,6 +17,7 @@ export const COMMANDS = [
   { id: "calendar", label: "Calendar", combo: "Alt+Digit2" },
   { id: "back", label: "Back", combo: "Alt+ArrowLeft" },
   { id: "forward", label: "Forward", combo: "Alt+ArrowRight" },
+  { id: "settings", label: "Your settings", combo: "Ctrl+Comma" },
 ] as const;
 
 export type CommandId = (typeof COMMANDS)[number]["id"];
@@ -94,6 +95,7 @@ const RUN: Record<CommandId, () => void> = {
   calendar: () => useVault.getState().go("calendar"),
   back: () => useVault.getState().goBack(),
   forward: () => useVault.getState().goForward(),
+  settings: () => openMySettings(),
 };
 
 export function useShortcuts() {

@@ -85,6 +85,8 @@ interface VaultState {
   switcherOpen: boolean;
   /** A story the board view should open once it shows. */
   focusStoryId: string | null;
+  /** The section of Settings to show once it opens: the person's own, from their account's menu. */
+  settingsSection: string | null;
   /** The task whose details dialog is open. It stays open even if a change moves the task off the list. */
   editingTaskId: string | null;
   /** The image shown over the app. */
@@ -211,6 +213,7 @@ const initialData = {
   pendingFocus: null,
   switcherOpen: false,
   focusStoryId: null,
+  settingsSection: null,
   editingTaskId: null,
   viewingImageId: null,
 };
@@ -273,6 +276,12 @@ export const notePlace = (id: string): Place => `note:${id}`;
 export const boardPlace = (id: string): Place => `board:${id}`;
 export const calendarPlace = (id: string): Place => `calendar:${id}`;
 export const diagramPlace = (id: string): Place => `diagram:${id}`;
+
+/** Opens Settings at what is the person's own: theme, notes, clock, keys… */
+export function openMySettings() {
+  useVault.getState().go("settings");
+  useVault.setState({ settingsSection: "Just for you" });
+}
 
 /** Whether a place can still be visited: a note in it may have been deleted since. */
 export const placeExists = (place: Place, notes: Record<string, Note>) => !place.startsWith("note:") || !!notes[place.slice(5)];
@@ -417,6 +426,7 @@ export const useVault = create<VaultState>()(
         pendingFocus: null,
         switcherOpen: false,
         focusStoryId: null,
+        settingsSection: null,
         editingTaskId: null,
         viewingImageId: null,
         toasts: [],

@@ -1,21 +1,25 @@
-import { CaretUpDown, SignOut, UserCircle, UsersThree } from "@phosphor-icons/react";
+import { CaretUpDown, SignOut, SlidersHorizontal, UserCircle, UsersThree } from "@phosphor-icons/react";
 import { useState } from "react";
 import { auth, errorMessage } from "../lib/api";
 import { cx, ui } from "../lib/ui";
 import { useSession, useUser } from "../stores/session";
-import { useVault } from "../stores/vault";
+import { openMySettings, useVault } from "../stores/vault";
 import { Avatar } from "../views/People";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { Field, Modal } from "./forms";
 
-/** At the foot of the sidebar: who is signed in, with their account, the People screen for admins, and signing out. */
+/** At the foot of the sidebar: who is signed in, with their account and settings, the People screen for admins, and
+ * signing out. */
 export function AccountButton() {
   const user = useUser();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dialog, setDialog] = useState(false);
   if (!user) return null;
 
-  const items: MenuItem[] = [{ label: "Your account", icon: UserCircle, onSelect: () => setDialog(true) }];
+  const items: MenuItem[] = [
+    { label: "Your account", icon: UserCircle, onSelect: () => setDialog(true) },
+    { label: "Your settings", icon: SlidersHorizontal, onSelect: openMySettings },
+  ];
   if (user.isAdmin) items.push({ label: "People", icon: UsersThree, onSelect: () => useVault.getState().go("people") });
   items.push("separator", { label: "Sign out", icon: SignOut, onSelect: () => void useSession.getState().signOut() });
 
