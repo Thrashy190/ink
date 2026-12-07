@@ -49,6 +49,7 @@
 
 - Link notes with `[[Note]]`, `[[Note#Heading]]` or `[[Note|other text]]`, with suggestions as you type `[[`. Clicking a link to a note that does not exist yet creates it.
 - Renaming a note rewrites every link that points to it.
+- **A guide inside Ink** (F1, or Guide in your account's menu) says what each part does and how it connects to the rest, with a search over it.
 - Beside each note: the notes that link to it, with the sentence around each mention; the notes it links to; its headings; and its neighbours in the graph.
 - The graph has three modes, with the same controls in each: zoom, pan, drag, filter, colour by folder, and tune the forces. **Mentions** shows every note and link, with tags and notes that do not exist yet if you want them. **Hierarchy** draws folders (squares) and the notes in them as a tree that moves like the rest of the graph. **Both** puts the two together: mentions are solid lines and folder links are dashed. Click a folder to fold it; in Both, the links of the notes inside then end at the folder.
 

@@ -18,6 +18,7 @@ export const COMMANDS = [
   { id: "back", label: "Back", combo: "Alt+ArrowLeft" },
   { id: "forward", label: "Forward", combo: "Alt+ArrowRight" },
   { id: "settings", label: "Your settings", combo: "Ctrl+Comma" },
+  { id: "guide", label: "The guide", combo: "F1" },
 ] as const;
 
 export type CommandId = (typeof COMMANDS)[number]["id"];
@@ -96,6 +97,7 @@ const RUN: Record<CommandId, () => void> = {
   back: () => useVault.getState().goBack(),
   forward: () => useVault.getState().goForward(),
   settings: () => openMySettings(),
+  guide: () => useVault.getState().openGuide(),
 };
 
 export function useShortcuts() {

@@ -443,7 +443,7 @@ type UserSettings struct {
 }
 
 // Commands whose keys can be changed, as web/src/lib/shortcuts.ts names them.
-var shortcutCommands = []string{"switcher", "search", "graph", "sidebar", "newNote", "today", "calendar", "back", "forward", "settings"}
+var shortcutCommands = []string{"switcher", "search", "graph", "sidebar", "newNote", "today", "calendar", "back", "forward", "settings", "guide"}
 
 // A combo: Ctrl and Alt (one at least, but for F1 to F12), maybe Shift, and the code of a key.
 var shortcutCombo = regexp.MustCompile(`^(Ctrl\+)?(Alt\+)?(Shift\+)?(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Backslash|Slash|Comma|Period|Semicolon|Quote|BracketLeft|BracketRight|Minus|Equal|F[1-9]|F1[0-2])$`)

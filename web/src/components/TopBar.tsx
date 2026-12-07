@@ -46,7 +46,7 @@ export function TopBar() {
               ? project && { folderId: project.parentId, name: project.name }
               : undefined;
   const path = page ? folderPath(page.folderId, folders) : [];
-  const place = page ? undefined : { graph: "Graph", today: "Today", calendar: "Calendar", people: "People", activity: "Activity", settings: "Settings" }[view as string];
+  const place = page ? undefined : { graph: "Graph", today: "Today", calendar: "Calendar", people: "People", activity: "Activity", settings: "Settings", guide: "Guide" }[view as string];
 
   return (
     <header className={cx(ui.bar, "border-b border-line")}>

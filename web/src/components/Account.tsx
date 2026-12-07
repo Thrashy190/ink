@@ -1,4 +1,4 @@
-import { CaretUpDown, SignOut, SlidersHorizontal, UserCircle, UsersThree } from "@phosphor-icons/react";
+import { CaretUpDown, Question, SignOut, SlidersHorizontal, UserCircle, UsersThree } from "@phosphor-icons/react";
 import { useState } from "react";
 import { auth, errorMessage } from "../lib/api";
 import { cx, ui } from "../lib/ui";
@@ -19,6 +19,7 @@ export function AccountButton() {
   const items: MenuItem[] = [
     { label: "Your account", icon: UserCircle, onSelect: () => setDialog(true) },
     { label: "Your settings", icon: SlidersHorizontal, onSelect: openMySettings },
+    { label: "Guide", icon: Question, onSelect: () => useVault.getState().openGuide() },
   ];
   if (user.isAdmin) items.push({ label: "People", icon: UsersThree, onSelect: () => useVault.getState().go("people") });
   items.push("separator", { label: "Sign out", icon: SignOut, onSelect: () => void useSession.getState().signOut() });

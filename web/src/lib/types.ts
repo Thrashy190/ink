@@ -210,7 +210,7 @@ export interface SearchHit {
 }
 
 /** The screens of the app. "editor" is the open note. */
-export type MainView = "today" | "calendar" | "board" | "diagram" | "project" | "editor" | "graph" | "people" | "activity" | "settings";
+export type MainView = "today" | "calendar" | "board" | "diagram" | "project" | "editor" | "graph" | "people" | "activity" | "settings" | "guide";
 export type SidebarTab = "files" | "search";
 export type PanelTab = "links" | "outline" | "graph";
 

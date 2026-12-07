@@ -116,6 +116,8 @@ interface VaultState {
   focusEvent: { id: string; day: Day } | null;
   /** The section of Settings to show once it opens: the person's own, from their account's menu. */
   settingsSection: string | null;
+  /** The page of the guide open (guide/pages.ts). */
+  activeGuidePage: string | null;
   /** The task whose details dialog is open. It stays open even if a change moves the task off the list. */
   editingTaskId: string | null;
   /** The image shown over the app. */
@@ -192,6 +194,8 @@ interface VaultState {
   openStory(boardId: string, storyId: string): void;
   /** Opens a folder as a project: its notes, boards, calendars and how far along it is. */
   openProject(folderId: string): void;
+  /** Opens a page of the guide inside Ink (its first, without one). */
+  openGuide(page?: string): void;
   /** Opens a card a link names: a story on its board, or an epic's page. */
   openCard(card: CardRef): void;
   /** Opens an event in the calendar, on a day of it (a routine's next, when none is given). */
@@ -251,6 +255,7 @@ const initialData = {
   focusEpicId: null,
   focusEvent: null,
   settingsSection: null,
+  activeGuidePage: null,
   editingTaskId: null,
   viewingImageId: null,
 };
@@ -332,6 +337,7 @@ function placeState(place: Place, notes: Record<string, Note>): Partial<VaultSta
   if (place.startsWith("calendar:")) return { view: "calendar", activeCalendarId: place.slice(9) };
   if (place.startsWith("diagram:")) return { view: "diagram", activeDiagramId: place.slice(8) };
   if (place.startsWith("project:")) return { view: "project", activeProjectId: place.slice(8) };
+  if (place.startsWith("guide:")) return { view: "guide", activeGuidePage: place.slice(6) };
   if (place === "calendar") return { view: "calendar", activeCalendarId: null };
   if (place === "today" || place === "graph" || place === "people" || place === "activity" || place === "settings") return { view: place };
   return null;
@@ -470,6 +476,7 @@ export const useVault = create<VaultState>()(
         focusEpicId: null,
         focusEvent: null,
         settingsSection: null,
+        activeGuidePage: null,
         editingTaskId: null,
         viewingImageId: null,
         toasts: [],
@@ -1017,6 +1024,10 @@ export const useVault = create<VaultState>()(
 
         openProject(folderId) {
           get().go(projectPlace(folderId));
+        },
+
+        openGuide(page = "start") {
+          get().go(`guide:${page}`);
         },
 
         openCard(card) {
