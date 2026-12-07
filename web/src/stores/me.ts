@@ -9,17 +9,28 @@ import { useVault } from "./vault";
 interface MeState {
   settings: UserSettings;
   load(): Promise<void>;
+  /** The settings, once they have come from the server (or failed to, leaving the defaults). */
+  loaded(): Promise<UserSettings>;
   set(patch: Partial<UserSettings>): Promise<void>;
 }
 
+let loading: Promise<void> | null = null;
+
 export const useMe = create<MeState>()((set, get) => ({
-  settings: { storiesInToday: false, weekStart: 1, clock: "24h" },
-  async load() {
-    try {
-      set({ settings: { ...get().settings, ...(await auth.settings()) } });
-    } catch {
-      // The defaults stay
-    }
+  settings: { storiesInToday: false, weekStart: 1, clock: "24h", start: "left" },
+  load() {
+    loading = (async () => {
+      try {
+        set({ settings: { ...get().settings, ...(await auth.settings()) } });
+      } catch {
+        // The defaults stay
+      }
+    })();
+    return loading;
+  },
+  async loaded() {
+    await (loading ?? get().load());
+    return get().settings;
   },
   async set(patch) {
     const before = get().settings;

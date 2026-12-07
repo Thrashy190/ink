@@ -84,7 +84,7 @@
 
 **Make it yours**
 
-- Each person chooses, in Settings, the day weeks start on (Monday, Sunday or Saturday) and a 24- or 12-hour clock. Their choices follow them to any browser.
+- Each person chooses, in Settings, the day weeks start on (Monday, Sunday or Saturday), a 24- or 12-hour clock, and what Ink opens on: where they left off, Today, the last note they had open or the calendar. Their choices follow them to any browser.
 
 ## How it fits together
 

@@ -416,10 +416,13 @@ type UserSettings struct {
 	WeekStart int `json:"weekStart"`
 	// Clock is how times read: "24h" (14:30) or "12h" (2:30 PM)
 	Clock string `json:"clock"`
+	// Start is what Ink opens on: "left" (where the person left off), "today", "note" (the last note open) or
+	// "calendar"
+	Start string `json:"start"`
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
-var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h"}
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left"}
 
 // withDefaults fills in what was never chosen, or was saved by an older Ink.
 func (u UserSettings) withDefaults() UserSettings {
@@ -428,6 +431,9 @@ func (u UserSettings) withDefaults() UserSettings {
 	}
 	if u.Clock == "" {
 		u.Clock = DefaultUserSettings.Clock
+	}
+	if u.Start == "" {
+		u.Start = DefaultUserSettings.Start
 	}
 	return u
 }
@@ -440,6 +446,11 @@ func (u UserSettings) validate() error {
 	}
 	if u.Clock != "24h" && u.Clock != "12h" {
 		return invalid(`the clock is "24h" or "12h"`)
+	}
+	switch u.Start {
+	case "left", "today", "note", "calendar":
+	default:
+		return invalid(`Ink starts on "left", "today", "note" or "calendar"`)
 	}
 	return nil
 }

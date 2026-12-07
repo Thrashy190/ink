@@ -3,7 +3,7 @@ import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
 import type { ClockStyle, WeekStart } from "../lib/dates";
-import type { AttachmentPlace, UserSettings, VaultSettings } from "../lib/types";
+import type { AttachmentPlace, StartScreen, UserSettings, VaultSettings } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { useMe } from "../stores/me";
 import { useVault } from "../stores/vault";
@@ -20,6 +20,13 @@ const WEEK_STARTS = [
   { value: "1", label: "Monday" },
   { value: "7", label: "Sunday" },
   { value: "6", label: "Saturday" },
+];
+
+const STARTS = [
+  { value: "left", label: "Where you left off" },
+  { value: "today", label: "Today" },
+  { value: "note", label: "The last note you had open" },
+  { value: "calendar", label: "The calendar" },
 ];
 
 const CLOCKS = [
@@ -50,6 +57,7 @@ export function SettingsView() {
         <Section title="Just for you" note="Kept with your account, in every vault.">
           <Choice label="Weeks start on" value={String(me.weekStart)} options={WEEK_STARTS} onChange={(v) => setMine({ weekStart: Number(v) as WeekStart })} />
           <Choice label="Clock" value={me.clock} options={CLOCKS} onChange={(v) => setMine({ clock: v as ClockStyle })} />
+          <Choice label="Ink opens on" value={me.start} options={STARTS} onChange={(v) => setMine({ start: v as StartScreen })} />
           <Check
             label="Show in Today the stories in progress or due on your boards, and those given to you"
             checked={me.storiesInToday}

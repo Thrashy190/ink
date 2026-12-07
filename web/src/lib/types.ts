@@ -365,7 +365,11 @@ export interface UserSettings {
   /** The ISO weekday weeks start on: Monday (1), Saturday (6) or Sunday (7). */
   weekStart: WeekStart;
   clock: ClockStyle;
+  start: StartScreen;
 }
+
+/** What Ink opens on: where the person left off, Today, the last note they had open, or the calendar. */
+export type StartScreen = "left" | "today" | "note" | "calendar";
 
 /** A story with a due date, for the calendar. Done means it is in a done column. */
 export interface DueStory extends Story {

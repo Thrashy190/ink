@@ -6,9 +6,10 @@ import { ancestorsOf, folderWithDescendants, newId } from "../lib/folders";
 import { buildTitleIndex } from "../lib/links";
 import { sanitizeFolderName, sanitizeTitle, titleKey } from "../lib/markdown";
 import { isImage, placeFor } from "../lib/attachments";
-import type { Attachment, Board, Calendar, Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, VaultRole, VaultSettings } from "../lib/types";
+import type { Attachment, Board, Calendar, Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, StartScreen, VaultRole, VaultSettings } from "../lib/types";
 import { PALETTE } from "../lib/palette";
 import { queryClient } from "../lib/query";
+import { useMe } from "./me";
 
 type Status = "loading" | "ready" | "error";
 
@@ -400,7 +401,7 @@ export const useVault = create<VaultState>()(
             const still = sameVault();
             set({ status: "loading", loadError: null });
             try {
-              const [vault, settings] = await Promise.all([api.tree(), api.settings().catch(() => null)]);
+              const [vault, settings, mine] = await Promise.all([api.tree(), api.settings().catch(() => null), useMe.getState().loaded()]);
               if (!still()) return;
               const notes = byId(vault.notes);
               const folders = byId(vault.folders);
@@ -420,7 +421,7 @@ export const useVault = create<VaultState>()(
                 settings: settings ?? s.settings,
                 structureVersion: s.structureVersion + 1,
                 activeNoteId: active,
-                ...startingPlace(s.view, active, s.activeBoardId, s.activeCalendarId && vault.calendars.some((c) => c.id === s.activeCalendarId) ? s.activeCalendarId : null),
+                ...startingPlace(mine.start, s.view, active, s.activeBoardId, s.activeCalendarId && vault.calendars.some((c) => c.id === s.activeCalendarId) ? s.activeCalendarId : null),
               }));
               if (active) {
                 expandTo(notes[active].folderId);
@@ -983,13 +984,16 @@ function pagesToRoot(s: VaultState, removed: Set<string>): Pick<VaultState, "boa
   return { boardPages: move(s.boardPages), calendars: move(s.calendars) };
 }
 
-/** The history a session starts with: the screen that was open last time. */
+/** The history a session starts with: what the person chose to start on, or the screen that was open last time. */
 function startingPlace(
+  start: StartScreen,
   view: MainView,
   noteId: string | null,
   boardId: string | null,
   calendarId: string | null,
 ): Pick<VaultState, "view" | "history" | "historyIndex" | "activeCalendarId"> {
+  if (start === "today" || start === "calendar") return { view: start, history: [start], historyIndex: 0, activeCalendarId: null };
+  if (start === "note") view = "editor";
   const place =
     view === "editor" ? (noteId ? notePlace(noteId) : null) : view === "board" ? (boardId ? boardPlace(boardId) : null) : view === "calendar" && calendarId ? calendarPlace(calendarId) : view;
   if (!place) return { view: noteId ? "editor" : "today", history: noteId ? [notePlace(noteId)] : ["today"], historyIndex: 0, activeCalendarId: null };
