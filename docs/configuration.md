@@ -29,6 +29,29 @@ These are read by `ink serve`. The Docker image sets `INK_ADDR`, and Docker Comp
 | `INK_ADDR` | `127.0.0.1:8080` | Where Ink listens. `127.0.0.1` keeps it to this computer; `:8080` listens on every network interface, as the Docker image does |
 | `INK_SEED` | `true` | Adds a few welcome notes the first time Ink starts on an empty database. `false` starts with none. Deleting the welcome notes later does not bring them back |
 
+## Signing in
+
+Also read by `ink serve`, and passed through by `docker-compose.yml` from `.env`. [authentication.md](authentication.md) explains how signing in works and how to set up a provider. Leave `INK_AUTH` empty to choose on the setup screen instead.
+
+| Variable | Default | What it is |
+|---|---|---|
+| `INK_AUTH` | empty: the setup screen asks | `local` for usernames and passwords kept by Ink, `oidc` for single sign-on. Set here, it wins over the setup screen's choice |
+| `INK_PUBLIC_URL` | empty | The address people open Ink at, such as `https://ink.example.com`, with no path. Needed for SSO, which sends people back to it. With `https`, the session cookie is only sent over HTTPS |
+| `INK_TRUSTED_PROXIES` | empty | Addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` Ink believes, comma-separated. See [Behind a reverse proxy](authentication.md#behind-a-reverse-proxy) |
+| `INK_SESSION_DAYS` | `30` | How long a sign-in lasts at most, from 1 to 365 days. One unused for 14 days ends sooner |
+| `INK_ADMIN_USERNAME` | empty | With `local`, creates this admin on the first start, when there are no accounts. Setting it alone implies `INK_AUTH=local` |
+| `INK_ADMIN_PASSWORD` | empty | That admin's password: 12 characters or more. Only read while there are no accounts |
+| `INK_OIDC_ISSUER` | empty | With `oidc`: the provider's issuer, written exactly as the provider shows it, trailing slash included |
+| `INK_OIDC_CLIENT_ID` | empty | With `oidc`: the client ID of Ink's application at the provider |
+| `INK_OIDC_CLIENT_SECRET` | empty | With `oidc`: its client secret |
+| `INK_OIDC_ACCESS_GROUP` | empty | Only members of this group can use Ink. Empty: anyone the provider signs in |
+| `INK_OIDC_ADMIN_GROUP` | empty | Members of this group are Ink's admins, checked at each sign-in. Empty: the first person to sign in is the admin, and admins set the others in Ink |
+| `INK_OIDC_GROUPS_CLAIM` | `groups` | The claim that lists a person's groups, in the ID token or the userinfo answer |
+| `INK_OIDC_SCOPES` | `profile email` | Scopes asked for besides `openid`, separated by spaces or commas |
+| `INK_OIDC_LABEL` | `SSO` | The provider's name on Ink's buttons, as in "Sign in with SSO" |
+
+Ink checks these when it starts and stops with a message naming what is wrong, such as `INK_AUTH=oidc` without an issuer.
+
 ## Tests
 
 | Variable | Default | What it is |

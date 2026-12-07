@@ -15,6 +15,11 @@ var builtApp = fstest.MapFS{
 	"assets/fonts/x.woff": {Data: []byte("font")},
 }
 
+func testRouter(t *testing.T, web fstest.MapFS) http.Handler {
+	st := &fakeStore{}
+	return NewRouter(st, fakeAuth(t, st), web)
+}
+
 func get(t *testing.T, web http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -23,7 +28,7 @@ func get(t *testing.T, web http.Handler, path string) *httptest.ResponseRecorder
 }
 
 func TestServesTheWebApp(t *testing.T) {
-	r := NewRouter(&fakeStore{}, builtApp)
+	r := testRouter(t, builtApp)
 
 	// The app's own addresses, opened directly or reloaded, get index.html
 	for _, path := range []string{"/", "/notes/6f1c2a3e", "/graph"} {
@@ -49,14 +54,14 @@ func TestServesTheWebApp(t *testing.T) {
 }
 
 func TestUnknownAPIRouteIsJSON404(t *testing.T) {
-	rec := get(t, NewRouter(&fakeStore{}, builtApp), "/api/nope")
+	rec := get(t, testRouter(t, builtApp), "/api/nope")
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"error"`) {
 		t.Errorf("status %d, body %q; want a JSON 404, not the web app", rec.Code, rec.Body)
 	}
 }
 
 func TestWebAppNotBuilt(t *testing.T) {
-	rec := get(t, NewRouter(&fakeStore{}, fstest.MapFS{".gitkeep": {}}), "/")
+	rec := get(t, testRouter(t, fstest.MapFS{".gitkeep": {}}), "/")
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "make web") {
 		t.Errorf("status %d, body %q; want a hint to build the web app", rec.Code, rec.Body)
 	}

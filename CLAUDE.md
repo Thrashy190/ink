@@ -35,12 +35,16 @@ make up / down      # the image built from this checkout, with the bundled Postg
 - **Design:** colours only through the tokens in `web/src/styles.css` (dark aqua `#05696b` for what is active or can be acted on, cool near-black surfaces, hairlines instead of shadows, no gradients). Text is at least 4.5:1 on every surface; `--ink-faint` is only for decoration. Shared classes live in `web/src/lib/ui.ts`. Icons are Phosphor; fonts are Geist, Newsreader (titles and headings up to h3) and Geist Mono. The graph canvas cannot read CSS variables cheaply, so `COLORS` in `GraphCanvas.tsx` copies the tokens by hand.
 - **Secrets only in `.env`**, never in code or compose files. Postgres listens on `127.0.0.1` only.
 - **Postgres can be the bundled one (`db` profile in `docker-compose.yml`) or the user's own (`DATABASE_URL`).** Postgres 15 is the minimum (`minServerVersion` in `internal/store/migrate.go`): a migration that needs something newer raises it there and in `docs/deployment.md`.
-- **There are no accounts.** Anyone who can reach Ink can change every note; say so wherever deployment comes up.
+- **Every route but `/api/health`, the sign-in endpoints and `/auth/oidc/*` needs a session** (`requireUser` in `internal/server/router.go`). For now every account sees the same notes; say so wherever accounts come up.
+- **Sign-in settings come from the environment first, then from what the setup screen saved** (`app_meta`, `Setting*` keys in `internal/server/auth.go`). The setup screen only opens with the code Ink prints at start. `ink auth local|reset` are the way back when SSO breaks; keep them working.
+- **SSO is generic OpenID Connect**, never tied to one provider in code. Keep the issuer exactly as given: Authentik's ends in `/`, and trimming it broke every sign-in (`TestOIDCIssuerIsKeptExactly`). Tests use the fake provider in `internal/auth/authtest`, never a real one.
+- **Secrets stay hashed**: passwords with Argon2id (`internal/auth`), session and link tokens as SHA-256. Password links carry the token after `#`, so it never reaches a server log. Request logs must never include tokens or bodies.
+- **State-changing requests are refused cross-site** by `http.CrossOriginProtection` around the router: never change state on GET.
 
 ## Layout
 
-`cmd/ink` (CLI) · `internal/{server,store,markdown,config}` (planner handlers in `server/planner.go`) · `web/src/{editor,components,views,stores,lib}` · `web/embed.go` · `docs/`
+`cmd/ink` (CLI: `serve`, `user`, `auth`) · `internal/{server,store,auth,markdown,config}` (planner handlers in `server/planner.go`, sign-in in `server/auth.go`) · `web/src/{editor,components,views,stores,lib}` · `web/embed.go` · `docs/`
 
 ## Pending
 
-Nothing is half-built. Ideas the maintainer has not decided on yet: accounts, exporting notes as Markdown files, a light theme, linking stories and tasks to notes.
+Nothing is half-built. Decided and next, in order: vaults with members and roles, real-time editing, sharing folders and notes, attachments, tasks with checklists, boards and calendars as pages. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.

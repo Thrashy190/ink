@@ -6,25 +6,39 @@ The web app keeps two kinds of data. **Notes and folders** are loaded once and k
 
 ```
 browser ──HTTP──▶ ink (Go + Gin) ──pgx──▶ Postgres
-                   ├─ /api/*   JSON API
-                   └─ /*       web app, embedded in the binary
+                   ├─ /api/*        JSON API, behind a session
+                   ├─ /auth/oidc/*  signing in with an OpenID Connect provider ──▶ the provider
+                   └─ /*            web app, embedded in the binary
 ```
 
 ## Code map
 
 | Path | What it does |
 |---|---|
-| `cmd/ink` | The `ink` command: `serve`, `healthcheck` (used by the Docker image) and `version` |
-| `internal/server` | Gin routes and handlers, security headers, and serving the embedded web app |
+| `cmd/ink` | The `ink` command: `serve`, `healthcheck` (used by the Docker image), `version`, and `user` and `auth` to manage accounts from the server |
+| `internal/server` | Gin routes and handlers, signing in and sessions (`auth.go`), security headers, and serving the embedded web app |
+| `internal/auth` | Password hashing (Argon2id), random tokens, the limit on wrong guesses, and the OpenID Connect client; `authtest` is a fake provider for tests |
 | `internal/store` | Postgres: notes and folders, areas, tasks, events, boards; migrations (`migrations/*.sql`, applied on start) and the welcome notes (`seed/`) |
 | `internal/markdown` | Reading `[[links]]` and rewriting them when a note is renamed |
 | `internal/config` | Settings from the environment ([configuration.md](configuration.md)) |
 | `web/src/editor` | The CodeMirror editor: live preview, slash commands, link suggestions, shortcuts |
 | `web/src/components` | Sidebar, file tree, search, header, details panel, graph canvas, quick switcher |
-| `web/src/views` | Whole screens: Today, the calendar, a board, a note and the graph |
-| `web/src/stores` | Notes and navigation (`vault.ts`, zustand), the planner's data (`planner.ts`, react-query), daily notes (`daily.ts`) |
+| `web/src/views` | Whole screens: Today, the calendar, a board, a note and the graph; setting up and signing in (`Auth.tsx`); the admin's People screen |
+| `web/src/stores` | Who is signed in (`session.ts`), notes and navigation (`vault.ts`, zustand), the planner's data (`planner.ts`, react-query), daily notes (`daily.ts`) |
 | `web/src/lib` | API client, autosave, dates (`dates.ts`), what a task means on a day (`tasks.ts`), Markdown helpers, link index, graph data (mentions, hierarchy and both together), shared styles (`ui.ts`) |
 | `web/src/styles.css` | Design tokens (colours, fonts) and base rules |
+
+## How signing in works
+
+The web app asks `GET /api/session` first. It answers whether Ink still needs setting up, and who is signed in; the app shows the setup screen, the sign-in screen, or the notes.
+
+- **Sessions** are random tokens in an `HttpOnly`, `SameSite=Lax` cookie (`__Host-` and `Secure` over HTTPS). The `sessions` table keeps only their SHA-256 hash, with an end that moves forward while the session is used, up to `INK_SESSION_DAYS`. Every request under `/api` but the health check and the sign-in endpoints loads the user from the session (`requireUser`).
+- **Setup.** Without sign-in settings in the environment, `NewAuth` prints a one-time setup code; `/api/setup` accepts it once to create the first admin or save the SSO provider in `app_meta`. Settings in the environment always win.
+- **Passwords** are Argon2id hashes. Wrong guesses are counted per username and per address in memory (`auth.Limiter`).
+- **SSO** is the OpenID Connect authorization code flow with PKCE. `/auth/oidc/login` remembers the flow's state, nonce and verifier in memory and ties it to the browser with a short-lived cookie; `/auth/oidc/callback` checks them, verifies the ID token, applies the access and admin groups, and finds or creates the account by the provider's issuer and subject. Opening the web app without a session goes straight to `/auth/oidc/login`.
+- **Cross-site requests** that change something are refused by Go's `http.CrossOriginProtection`, which wraps the whole router.
+
+[authentication.md](authentication.md) describes it for the people running Ink.
 
 ## How saving works
 
@@ -53,4 +67,6 @@ Days are plain dates (`2026-12-05`) and times are plain wall-clock times (`09:30
 - **Daily notes are ordinary notes**, titled with their date and kept in the `Daily notes` folder, so they can be linked, searched and seen in the graph like any other.
 - **Epics belong to a board**, and a story's column and epic must be on its own board; the database enforces it with composite foreign keys. The last column of a board counts as done.
 - **The month view counts one-off tasks**, because a daily task would fill every cell; the week view and the day panel list them all.
+- **Sessions in Postgres, not signed cookies.** Signing out, disabling someone or changing a password ends sessions at once, everywhere.
+- **The OIDC flows in progress live in memory.** A sign-in started before a restart has to start again; Ink runs as one process, so nothing else needs them.
 - **One binary serves everything.** The web app is embedded with `go:embed`, so there is no separate web server to configure and the image is a single static binary on a distroless base. Paths that are not files get `index.html`, so the app's own addresses work when reloaded.

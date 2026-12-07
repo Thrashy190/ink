@@ -1,7 +1,8 @@
 // Package server is Ink's web server:
 //
-//	/api/*   the JSON API over the store: notes and folders, areas, tasks, events and boards
-//	/        the web app, embedded in the binary (web.Static)
+//	/api/*        the JSON API over the store: notes and folders, areas, tasks, events and boards; accounts
+//	/auth/oidc/*  signing in with an OpenID Connect provider
+//	/             the web app, embedded in the binary (web.Static)
 package server
 
 import (
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -62,20 +64,77 @@ type Store interface {
 	UpdateStory(ctx context.Context, id string, patch store.StoryPatch) (store.Story, error)
 	DeleteStory(ctx context.Context, id string) error
 	DueStories(ctx context.Context, from, to string) ([]store.DueStory, error)
+
+	// Accounts and sessions (users.go)
+	CountUsers(ctx context.Context) (int, error)
+	Users(ctx context.Context) ([]store.User, error)
+	User(ctx context.Context, id string) (store.User, error)
+	CreateUser(ctx context.Context, in store.NewUser) (store.User, error)
+	UserCredentials(ctx context.Context, username string) (store.User, string, error)
+	UserByOIDC(ctx context.Context, issuer, subject string) (store.User, error)
+	FreeUsername(ctx context.Context, base string) (string, error)
+	UpdateUser(ctx context.Context, id string, p store.UserPatch) (store.User, error)
+	SyncSSOUser(ctx context.Context, id, displayName, email string, isAdmin *bool) (store.User, error)
+	TouchLogin(ctx context.Context, id string) error
+	SetPassword(ctx context.Context, id, hash string, keep []byte) error
+	DeleteUser(ctx context.Context, id string) error
+	CreateSession(ctx context.Context, hash []byte, userID string, expires time.Time, ip, userAgent, idToken string) error
+	SessionUser(ctx context.Context, hash []byte) (store.User, store.Session, error)
+	ExtendSession(ctx context.Context, hash []byte, expires time.Time) error
+	DeleteSession(ctx context.Context, hash []byte) (string, error)
+	DeleteSessions(ctx context.Context, userID string, keep []byte) error
+	DeleteExpired(ctx context.Context) error
+	CreatePasswordLink(ctx context.Context, userID string, hash []byte, expires time.Time) error
+	PasswordLinkUser(ctx context.Context, hash []byte) (store.User, error)
+	UsePasswordLink(ctx context.Context, hash []byte, passwordHash string) (store.User, error)
+	Setting(ctx context.Context, key string) (string, bool, error)
+	SetSettings(ctx context.Context, values map[string]string) error
 }
 
 // maxBodyBytes caps request bodies; a note this size is far beyond anything typed by hand.
 const maxBodyBytes = 8 << 20
 
-// NewRouter serves the API and, when web is not nil, the web app.
-func NewRouter(st Store, web fs.FS) *gin.Engine {
+// NewRouter serves the API and, when web is not nil, the web app. Everything but the health check and signing in
+// needs a session.
+func NewRouter(st Store, a *Auth, web fs.FS) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	// Gin believes every X-Forwarded-For by default; only the proxies named in INK_TRUSTED_PROXIES are believed here
+	if err := r.SetTrustedProxies(a.cfg.TrustedProxies); err != nil {
+		panic(err) // config.Load already checked them
+	}
 	r.Use(gin.Recovery(), secure())
 
 	h := &handlers{store: st}
-	api := r.Group("/api", logRequests(), limitBody())
-	api.GET("/health", h.health)
+	open := r.Group("/api", logRequests(), limitBody(), noStore())
+	open.GET("/health", h.health)
+	open.GET("/session", a.session)
+	open.POST("/setup/check", a.setupCheck)
+	open.POST("/setup/test-oidc", a.setupTestOIDC)
+	open.POST("/setup", a.setupFinish)
+	open.POST("/login", a.login)
+	open.POST("/logout", a.logout)
+	open.POST("/password-link", a.passwordLink)
+	open.POST("/password-link/use", a.usePasswordLink)
+
+	sso := r.Group("/auth/oidc", logRequests())
+	sso.GET("/login", a.ssoLogin)
+	sso.GET("/callback", a.ssoCallback)
+
+	api := r.Group("/api", logRequests(), limitBody(), noStore(), a.requireUser)
+	api.GET("/me", a.me)
+	api.PATCH("/me", a.updateMe)
+	api.POST("/me/password", a.changePassword)
+	api.POST("/me/sign-out-others", a.signOutOthers)
+
+	admin := api.Group("/admin", requireAdmin)
+	admin.GET("/auth", a.authInfo)
+	admin.GET("/users", a.listUsers)
+	admin.POST("/users", a.createUser)
+	admin.PATCH("/users/:id", validID, a.updateUser)
+	admin.POST("/users/:id/password-link", validID, a.resetLink)
+	admin.DELETE("/users/:id", validID, a.deleteUser)
+
 	api.GET("/vault", h.vault)
 	api.GET("/search", h.search)
 
@@ -89,13 +148,21 @@ func NewRouter(st Store, web fs.FS) *gin.Engine {
 
 	h.plannerRoutes(api)
 
-	r.NoRoute(serveWeb(web))
-	return r
+	r.NoRoute(serveWeb(web, a))
+
+	// Refuses state-changing requests another site makes a browser send (CSRF), from the Sec-Fetch-Site and Origin
+	// headers. The session cookie is also SameSite=Lax.
+	csrf := http.NewCrossOriginProtection()
+	if u := a.Settings().PublicURL; u != "" {
+		_ = csrf.AddTrustedOrigin(u)
+	}
+	return csrf.Handler(r)
 }
 
 // serveWeb answers every path outside /api with the web app. A path that is not a file gets index.html, so the app's
-// own addresses work when opened directly or reloaded.
-func serveWeb(web fs.FS) gin.HandlerFunc {
+// own addresses work when opened directly or reloaded. With SSO, opening Ink without a session goes straight to the
+// provider, so a link from the provider's portal lands in Ink signed in.
+func serveWeb(web fs.FS, a *Auth) gin.HandlerFunc {
 	var index []byte
 	if web != nil {
 		index, _ = fs.ReadFile(web, "index.html")
@@ -117,6 +184,13 @@ func serveWeb(web fs.FS) gin.HandlerFunc {
 		}
 		name := strings.TrimPrefix(path, "/")
 		if info, err := fs.Stat(web, name); name == "" || err != nil || info.IsDir() {
+			if a.OIDC() != nil && path != "/signed-out" {
+				if user, _ := a.currentUser(c); user == nil {
+					c.Header("Cache-Control", "no-store")
+					c.Redirect(http.StatusFound, "/auth/oidc/login?next="+url.QueryEscape(c.Request.URL.RequestURI()))
+					return
+				}
+			}
 			c.Header("Cache-Control", "no-cache")
 			c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 			return
@@ -139,7 +213,16 @@ func secure() gin.HandlerFunc {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		c.Next()
+	}
+}
+
+// noStore keeps API answers, which hold private notes, out of every cache.
+func noStore() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
 		c.Next()
 	}
 }
@@ -152,6 +235,7 @@ func logRequests() gin.HandlerFunc {
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,
 			"status", c.Writer.Status(),
+			"ip", c.ClientIP(),
 			"duration", time.Since(start).Round(time.Microsecond))
 	}
 }

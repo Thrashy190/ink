@@ -1,4 +1,4 @@
-import type { Area, Board, BoardColumn, BoardDetail, CalendarEvent, Day, DueStory, Epic, Folder, Note, SearchHit, Story, Task } from "./types";
+import type { Area, AuthInfo, Board, BoardColumn, BoardDetail, CalendarEvent, Day, DueStory, Epic, Folder, Note, SearchHit, SessionInfo, Story, Task, User } from "./types";
 
 const BASE = "/api";
 
@@ -11,6 +11,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Called when a request finds the session gone (it ran out, or someone signed this browser out elsewhere). */
+let onSignedOut: () => void = () => {};
+export const whenSignedOut = (fn: () => void) => {
+  onSignedOut = fn;
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
@@ -20,6 +26,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(0, "Can't reach the Ink API. Is it running?");
   }
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith("/session") && !path.startsWith("/login")) onSignedOut();
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new ApiError(res.status, body?.error ?? `The API answered ${res.status}`);
   }
@@ -40,6 +47,45 @@ export interface FolderPatch {
   /** null moves the folder to the root. */
   parentId?: string | null;
 }
+
+export interface OIDCForm {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  scopes: string;
+  groupsClaim: string;
+  accessGroup: string;
+  adminGroup: string;
+  label: string;
+}
+
+/** Signing in, your own account, and the admin's people screen. */
+export const auth = {
+  session: () => request<SessionInfo>("/session"),
+  checkSetupCode: (code: string) => request<void>("/setup/check", json("POST", { code })),
+  testProvider: (code: string, issuer: string) => request<{ ok: boolean }>("/setup/test-oidc", json("POST", { code, issuer })),
+  setupLocal: (code: string, admin: { username: string; displayName: string; password: string }) =>
+    request<SessionInfo>("/setup", json("POST", { code, mode: "local", admin })),
+  setupOIDC: (code: string, oidc: OIDCForm, publicUrl: string) => request<{ loginUrl: string }>("/setup", json("POST", { code, mode: "oidc", oidc, publicUrl })),
+  login: (username: string, password: string) => request<SessionInfo>("/login", json("POST", { username, password })),
+  /** redirect: where to go to end the session at the SSO provider too. */
+  logout: () => request<{ redirect?: string }>("/logout", { method: "POST" }),
+  passwordLink: (token: string) => request<{ username: string; displayName: string }>("/password-link", json("POST", { token })),
+  usePasswordLink: (token: string, password: string) => request<SessionInfo>("/password-link/use", json("POST", { token, password })),
+
+  me: () => request<User>("/me"),
+  updateMe: (patch: { displayName: string }) => request<User>("/me", json("PATCH", patch)),
+  changePassword: (current: string, password: string) => request<void>("/me/password", json("POST", { current, password })),
+  signOutOthers: () => request<void>("/me/sign-out-others", { method: "POST" }),
+
+  authInfo: () => request<AuthInfo>("/admin/auth"),
+  users: () => request<User[]>("/admin/users"),
+  createUser: (body: { username: string; displayName: string; isAdmin: boolean }) =>
+    request<{ user: User; link: string; expiresInHours: number }>("/admin/users", json("POST", body)),
+  updateUser: (id: string, patch: { isAdmin?: boolean; disabled?: boolean }) => request<User>(`/admin/users/${id}`, json("PATCH", patch)),
+  resetLink: (id: string) => request<{ link: string; expiresInHours: number }>(`/admin/users/${id}/password-link`, { method: "POST" }),
+  deleteUser: (id: string) => request<void>(`/admin/users/${id}`, { method: "DELETE" }),
+};
 
 export const api = {
   vault: () => request<{ folders: Folder[]; notes: Note[] }>("/vault"),

@@ -12,12 +12,15 @@ docker compose up -d
 
 With the `.env` as it comes, Compose also starts a Postgres for Ink alone, and the notes live in its `db-data` volume. [configuration.md](configuration.md) lists every setting.
 
+Then open Ink: the first visit asks for the setup code it printed in its log (`docker compose logs ink | grep "setup code"`), and how people will sign in. To skip the setup screen, set it in `.env` instead. [authentication.md](authentication.md) explains both, and how to connect an SSO provider.
+
 ## Who can reach it
 
-**Ink has no accounts yet.** Anyone who can open its address can read, change and delete every note. So:
+Everyone needs an account to use Ink, and nobody can sign themselves up: an admin adds people, or your SSO provider decides who gets in ([authentication.md](authentication.md)). For now everyone with an account sees and edits the same notes.
 
 - Ink answers only on `127.0.0.1` unless you set `INK_BIND`. The bundled database only answers on `127.0.0.1`.
-- On a server, do not publish the port to the internet as it is. Put Ink behind something that asks for a password first, such as a reverse proxy with authentication, or reach it only through a private network such as a VPN.
+- Ink does not do TLS itself. To reach it from other machines, put it behind a reverse proxy with HTTPS and set `INK_PUBLIC_URL` to its `https://` address: the session cookie is then only ever sent over HTTPS. See [Behind a reverse proxy](authentication.md#behind-a-reverse-proxy).
+- Until the setup is done, whoever reads the setup code from the log can set Ink up. Finish the setup before opening Ink to others, or set sign-in in `.env`.
 
 ## Using your own Postgres
 

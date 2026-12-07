@@ -20,7 +20,7 @@ export function TopBar() {
   const board = useBoards().data?.find((b) => b.id === activeBoardId);
   const s = useVault.getState();
   const path = note ? folderPath(note.folderId, folders) : [];
-  const place = { graph: "Graph", today: "Today", calendar: "Calendar" }[view as string];
+  const place = { graph: "Graph", today: "Today", calendar: "Calendar", people: "People" }[view as string];
 
   return (
     <header className={cx(ui.bar, "border-b border-line")}>

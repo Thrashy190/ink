@@ -9,6 +9,8 @@ export interface MenuState {
   x: number;
   y: number;
   items: MenuItem[];
+  /** Opens upwards, its bottom at y: for a button at the foot of the screen. */
+  above?: boolean;
 }
 
 export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }) {
@@ -18,8 +20,9 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
   // Keep the menu on screen
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect();
-    setPos({ x: Math.min(menu.x, window.innerWidth - r.width - 8), y: Math.min(menu.y, window.innerHeight - r.height - 8) });
-  }, [menu.x, menu.y]);
+    const y = menu.above ? Math.max(8, menu.y - r.height) : menu.y;
+    setPos({ x: Math.min(menu.x, window.innerWidth - r.width - 8), y: Math.min(y, window.innerHeight - r.height - 8) });
+  }, [menu.x, menu.y, menu.above]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();

@@ -2,6 +2,8 @@
 //
 //	ink serve         start the web app and its API
 //	ink healthcheck   ask a running server whether it and its database answer (the Docker image uses it)
+//	ink user …        manage accounts from the server
+//	ink auth …        see or change how people sign in
 //	ink version
 package main
 
@@ -29,11 +31,22 @@ var version = "dev"
 const usage = `ink — connected notes in Markdown
 
 Usage:
-  ink serve          start the web app and its API (INK_ADDR, default 127.0.0.1:8080)
-  ink healthcheck    check that a running server and its database answer
+  ink serve                      start the web app and its API (INK_ADDR, default 127.0.0.1:8080)
+  ink healthcheck                check that a running server and its database answer
   ink version
 
-Settings come from the environment: see docs/configuration.md.
+  ink user list                  list the accounts
+  ink user add NAME [--admin]    create an account; asks for its password
+  ink user password NAME         set an account's password and sign it out everywhere
+  ink user admin NAME on|off     give or take admin rights
+  ink user enable|disable NAME   let an account sign in, or stop it
+
+  ink auth show                  how people sign in, and where that is set
+  ink auth local                 switch from SSO to passwords, when the provider is down (setup screen only)
+  ink auth reset                 forget what the setup screen chose: it opens again
+
+In Docker: docker compose exec ink /ink user list
+Settings come from the environment: see docs/configuration.md. Signing in: docs/authentication.md.
 `
 
 func main() {
@@ -42,18 +55,30 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	cfg := config.Load()
+	cmd, args := os.Args[1], os.Args[2:]
+	switch cmd {
+	case "version", "--version", "-v":
+		fmt.Println("ink", version)
+		return
+	case "help", "--help", "-h":
+		fmt.Print(usage)
+		return
+	}
 
-	var err error
-	switch cmd := os.Args[1]; cmd {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ink: settings:", err)
+		os.Exit(1)
+	}
+	switch cmd {
 	case "serve":
 		err = serve(cfg)
 	case "healthcheck":
 		err = healthcheck(cfg)
-	case "version", "--version", "-v":
-		fmt.Println("ink", version)
-	case "help", "--help", "-h":
-		fmt.Print(usage)
+	case "user":
+		err = userCommand(cfg, args)
+	case "auth":
+		err = authCommand(cfg, args)
 	default:
 		fmt.Fprintf(os.Stderr, "ink: unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
@@ -82,15 +107,20 @@ func serve(cfg config.Config) error {
 			return fmt.Errorf("seed: %w", err)
 		}
 	}
+	auth, err := server.NewAuth(ctx, st, cfg)
+	if err != nil {
+		return err
+	}
+	go auth.Run(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.NewRouter(st, web.Static()),
+		Handler:           server.NewRouter(st, auth, web.Static()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errs := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", "http://"+localAddr(cfg.Addr), "version", version)
+		slog.Info("listening", "addr", "http://"+localAddr(cfg.Addr), "version", version, "auth", auth.Settings().Mode)
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			errs <- err
 		}

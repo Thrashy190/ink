@@ -114,7 +114,7 @@ export const placeExists = (place: Place, notes: Record<string, Note>) => !place
 function placeState(place: Place, notes: Record<string, Note>): Partial<VaultState> | null {
   if (place.startsWith("note:")) return notes[place.slice(5)] ? { view: "editor", activeNoteId: place.slice(5) } : null;
   if (place.startsWith("board:")) return { view: "board", activeBoardId: place.slice(6) };
-  if (place === "today" || place === "calendar" || place === "graph") return { view: place };
+  if (place === "today" || place === "calendar" || place === "graph" || place === "people") return { view: place };
   return null;
 }
 

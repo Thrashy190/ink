@@ -6,6 +6,7 @@ import { doneOn, onDay } from "../lib/tasks";
 import { cx, ui } from "../lib/ui";
 import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
 import { currentFolderId, useVault } from "../stores/vault";
+import { AccountButton } from "./Account";
 import { FileTree } from "./FileTree";
 import { Logo } from "./Logo";
 import { SearchPanel } from "./SearchPanel";
@@ -45,6 +46,7 @@ export function Sidebar() {
 
       {tab === "files" ? <FileTree /> : <SearchPanel />}
       <SaveStatus />
+      <AccountButton />
       <ResizeHandle />
     </aside>
   );

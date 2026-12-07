@@ -24,7 +24,7 @@ export interface SearchHit {
 }
 
 /** The screens of the app. "editor" is the open note. */
-export type MainView = "today" | "calendar" | "board" | "editor" | "graph";
+export type MainView = "today" | "calendar" | "board" | "editor" | "graph" | "people";
 export type SidebarTab = "files" | "search";
 export type PanelTab = "links" | "outline" | "graph";
 
@@ -131,4 +131,49 @@ export interface BoardDetail {
 export interface DueStory extends Story {
   boardName: string;
   done: boolean;
+}
+
+/** Someone who can sign in. */
+export interface User {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  /** Signs in through the SSO provider. */
+  sso: boolean;
+  hasPassword: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export type AuthMode = "" | "local" | "oidc";
+
+/** What the app asks first: whether Ink is set up, and who is signed in. */
+export interface SessionInfo {
+  state: "setup" | "signedOut" | "signedIn";
+  /** "choose" how people sign in, or create the first "admin". */
+  setupStep?: "choose" | "admin";
+  mode: AuthMode;
+  user: User | null;
+  /** The provider's name on the sign-in button. */
+  ssoLabel?: string;
+}
+
+/** How sign-in is set up, for the admin screen. Where the settings come from: "env" or "setup". */
+export interface AuthInfo {
+  mode: AuthMode;
+  source: "env" | "setup";
+  publicUrl: string;
+  oidc?: {
+    issuer: string;
+    clientId: string;
+    scopes: string[];
+    groupsClaim: string;
+    accessGroup: string;
+    adminGroup: string;
+    label: string;
+    redirectUrl: string;
+  };
 }

@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Thrashy190/ink/internal/config"
 	"github.com/Thrashy190/ink/internal/store"
 )
 
@@ -38,14 +40,33 @@ func (f *fakeStore) Search(context.Context, string, int) ([]store.SearchHit, err
 	return nil, f.err
 }
 
+// The fake has one account, signed in on every request that carries a session cookie, whatever its value.
+var testUser = store.User{ID: "0b7c4e1a-2d3f-4a5b-8c6d-7e8f9a0b1c2d", Username: "ada", IsAdmin: true}
+
+func (f *fakeStore) CountUsers(context.Context) (int, error) { return 1, nil }
+func (f *fakeStore) SessionUser(context.Context, []byte) (store.User, store.Session, error) {
+	return testUser, store.Session{UserID: testUser.ID, CreatedAt: time.Now(), LastSeenAt: time.Now()}, nil
+}
+
+// fakeAuth signs people in with passwords, set in the environment, so no setup is pending.
+func fakeAuth(t *testing.T, st Store) *Auth {
+	t.Helper()
+	a, err := NewAuth(context.Background(), st, config.Config{SessionDays: 30, Auth: config.Auth{Mode: "local"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
 const noteID = "6f1c2a3e-8b4d-4c5e-9f60-718293a4b5c6"
 
 func do(t *testing.T, st Store, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: cookiePlain, Value: "signed-in"})
 	rec := httptest.NewRecorder()
-	NewRouter(st, nil).ServeHTTP(rec, req)
+	NewRouter(st, fakeAuth(t, st), nil).ServeHTTP(rec, req)
 	return rec
 }
 
