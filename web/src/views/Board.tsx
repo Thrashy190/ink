@@ -585,84 +585,87 @@ function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDet
         )}
         <IconButton icon={X} label="Close" onClick={onClose} />
       </div>
-      {/* Someone who may only read the board reads the story */}
-      <fieldset disabled={!editable} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        <textarea
-          defaultValue={story.title}
-          aria-label="Title"
-          rows={1}
-          ref={(el) => {
-            if (el) {
-              el.style.height = "auto";
-              el.style.height = `${el.scrollHeight}px`;
-            }
-          }}
-          onInput={(e) => {
-            e.currentTarget.style.height = "auto";
-            e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
-          }}
-          className="w-full resize-none overflow-hidden bg-transparent font-serif text-[1.45rem] leading-tight font-medium tracking-[-0.01em] text-fg outline-none"
-          onBlur={(e) => {
-            const title = e.target.value.replace(/\s+/g, " ").trim();
-            if (title && title !== story.title) void updateStory(story, { title });
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-[14px]">
-          <span className="text-muted">Type</span>
-          <select className={ui.textField} value={story.kind} onChange={(e) => void updateStory(story, { kind: e.target.value as StoryKind })}>
-            {(Object.keys(KINDS) as StoryKind[]).map((k) => (
-              <option key={k} value={k}>
-                {KINDS[k].label}
-              </option>
-            ))}
-          </select>
-          <span className="text-muted">Status</span>
-          <select className={ui.textField} value={story.columnId} onChange={(e) => void updateStory(story, { columnId: e.target.value, position: Date.now() })}>
-            {detail.columns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <span className="text-muted">Epic</span>
-          <select className={ui.textField} value={story.epicId ?? ""} onChange={(e) => void updateStory(story, { epicId: e.target.value || null })}>
-            <option value="">None</option>
-            {detail.epics.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-          </select>
-          <span className="text-muted">Due</span>
-          <div className="flex items-center gap-1">
-            <input type="date" className={ui.textField} value={story.dueOn ?? ""} onChange={(e) => void updateStory(story, { dueOn: e.target.value || null })} />
-            {story.dueOn && <IconButton icon={X} label="No due date" onClick={() => void updateStory(story, { dueOn: null })} />}
-          </div>
-        </div>
-        <StoryLabels story={story} detail={detail} />
-        <StoryWaits story={story} detail={detail} />
-        <div className="grid gap-1.5">
-          <span className="text-[13px] text-muted">Steps</span>
-          <Checklist items={story.items} parent={{ storyId: story.id }} day={todayOf()} />
-        </div>
-        <label className={ui.label}>
-          Description
+      {/* Someone who may only read the board reads the story. The fieldset scrolls inside a div: as the scrolling flex
+          box itself, Chrome squeezed its children, the title down to nothing */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+        <fieldset disabled={!editable} className="flex min-w-0 flex-col gap-4">
           <textarea
-            className={cx(ui.textarea, "min-h-48")}
-            value={description}
-            placeholder="What it takes for this story to be done…"
-            onChange={(e) => setDescription(e.target.value)}
-            onBlur={() => description !== story.description && void updateStory(story, { description })}
+            defaultValue={story.title}
+            aria-label="Title"
+            rows={1}
+            ref={(el) => {
+              if (el) {
+                el.style.height = "auto";
+                el.style.height = `${el.scrollHeight}px`;
+              }
+            }}
+            onInput={(e) => {
+              e.currentTarget.style.height = "auto";
+              e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+            }}
+            className="w-full resize-none overflow-hidden bg-transparent font-serif text-[1.45rem] leading-tight font-medium tracking-[-0.01em] text-fg outline-none"
+            onBlur={(e) => {
+              const title = e.target.value.replace(/\s+/g, " ").trim();
+              if (title && title !== story.title) void updateStory(story, { title });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
           />
-        </label>
-        <p className="text-[13px] text-muted">Created {new Date(story.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}</p>
-      </fieldset>
+          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-[14px]">
+            <span className="text-muted">Type</span>
+            <select className={ui.textField} value={story.kind} onChange={(e) => void updateStory(story, { kind: e.target.value as StoryKind })}>
+              {(Object.keys(KINDS) as StoryKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {KINDS[k].label}
+                </option>
+              ))}
+            </select>
+            <span className="text-muted">Status</span>
+            <select className={ui.textField} value={story.columnId} onChange={(e) => void updateStory(story, { columnId: e.target.value, position: Date.now() })}>
+              {detail.columns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-muted">Epic</span>
+            <select className={ui.textField} value={story.epicId ?? ""} onChange={(e) => void updateStory(story, { epicId: e.target.value || null })}>
+              <option value="">None</option>
+              {detail.epics.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.title}
+                </option>
+              ))}
+            </select>
+            <span className="text-muted">Due</span>
+            <div className="flex items-center gap-1">
+              <input type="date" className={ui.textField} value={story.dueOn ?? ""} onChange={(e) => void updateStory(story, { dueOn: e.target.value || null })} />
+              {story.dueOn && <IconButton icon={X} label="No due date" onClick={() => void updateStory(story, { dueOn: null })} />}
+            </div>
+          </div>
+          <StoryLabels story={story} detail={detail} />
+          <StoryWaits story={story} detail={detail} />
+          <div className="grid gap-1.5">
+            <span className="text-[13px] text-muted">Steps</span>
+            <Checklist items={story.items} parent={{ storyId: story.id }} day={todayOf()} />
+          </div>
+          <label className={ui.label}>
+            Description
+            <textarea
+              className={cx(ui.textarea, "min-h-48")}
+              value={description}
+              placeholder="What it takes for this story to be done…"
+              onChange={(e) => setDescription(e.target.value)}
+              onBlur={() => description !== story.description && void updateStory(story, { description })}
+            />
+          </label>
+          <p className="text-[13px] text-muted">Created {new Date(story.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}</p>
+        </fieldset>
+      </div>
     </aside>
   );
 }
