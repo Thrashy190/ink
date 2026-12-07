@@ -77,7 +77,7 @@ export function CalendarView() {
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <CalendarBar page={page} />
+        <CalendarBar page={page} mode={mode} />
         <div className="flex shrink-0 items-end gap-3 px-8 pt-4 pb-5">
           <h1 className={cx(ui.pageTitle, "min-w-0 flex-1 truncate")}>{title}</h1>
           <div className="flex items-center gap-1">
@@ -172,11 +172,12 @@ function MonthGrid(props: {
         {days.map((day) => {
           const it = items.get(day)!;
           const inMonth = day.startsWith(month);
-          // Repeating tasks would fill every cell: the month counts one-off tasks, the day panel and the week show all
+          // Repeating tasks and routines would fill every cell: the month counts one-off tasks and shows one-off events,
+          // the day panel and the week show all
           const oneOff = it.tasks.filter((t) => !t.repeat);
           const doneTasks = oneOff.filter((t) => doneOn(t, day)).length;
           const entries = [
-            ...it.events.map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e)} /> })),
+            ...it.events.filter((e) => !e.repeat).map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e)} /> })),
             ...it.stories.map((s) => ({ key: s.id, node: <StoryChip key={s.id} story={s} /> })),
           ];
           return (
@@ -238,10 +239,10 @@ function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: D
 
 /**
  * Above the calendar of everything, the calendars in it, each shown or hidden (in Today too) and each opening as its
- * own page; above a calendar page, the way back to everything, where the page is, and its colour. Routines are shown
- * or hidden in both.
+ * own page; above a calendar page, the way back to everything, where the page is, and its colour. In the week, both
+ * show or hide routines (the month never shows them).
  */
-function CalendarBar({ page }: { page: Calendar | null }) {
+function CalendarBar({ page, mode }: { page: Calendar | null; mode: Mode }) {
   const calendars = useVault((s) => s.calendars);
   const hidden = useVault((s) => s.hiddenCalendars);
   const folders = useVault((s) => s.folders);
@@ -260,7 +261,7 @@ function CalendarBar({ page }: { page: Calendar | null }) {
         </span>
         <span className="flex-1" />
         {mayChangePage("calendar", page.id) && <ColorPicker colors={PALETTE} value={page.color} onChange={(color) => void v.updateCalendar(page.id, { color })} />}
-        <RoutinesToggle />
+        {mode === "week" && <RoutinesToggle />}
       </div>
     );
   }
@@ -294,7 +295,7 @@ function CalendarBar({ page }: { page: Calendar | null }) {
       {list.length > 0 && chip(MY_EVENTS, "Mine", "var(--ink-accent)")}
       {list.map((c) => chip(c.id, c.name, c.color, c.id))}
       <span className="flex-1" />
-      <RoutinesToggle />
+      {mode === "week" && <RoutinesToggle />}
     </div>
   );
 }
