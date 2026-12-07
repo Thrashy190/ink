@@ -1,7 +1,7 @@
 import { ArrowSquareOut, ArrowsClockwise, CaretLeft, CaretRight, Check, NotePencil, Plus, SquaresFour, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DailyNoteCard, DoneLog, DueSoon, eventsOn, RailTitle, Schedule } from "../components/Agenda";
-import { EventDialog, type EventDraft } from "../components/EventDialog";
+import { EventDialog, type EventDraft, type EventValues, RoutineScopeDialog } from "../components/EventDialog";
 import { ColorPicker, QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
@@ -11,11 +11,11 @@ import { eventFill, MY_EVENTS } from "../lib/calendars";
 import { layoutDay, placeStyle } from "../lib/dayLayout";
 import { folderPath } from "../lib/folders";
 import { PALETTE } from "../lib/palette";
-import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, Task } from "../lib/types";
+import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, RoutineScope, Task } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
 import { useClock, useMe } from "../stores/me";
-import { createTask, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
+import { changeRoutine, createTask, updateEvent, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 
 type Mode = "month" | "week";
@@ -68,6 +68,14 @@ export function CalendarView() {
   // New events on a calendar page go on it, when the person may add to it
   const canAdd = useVault((s) => !page || mayCreateIn(page.folderId, s));
   const calendarId = page?.id ?? null;
+  // Moving one of a routine's days asks which days first
+  const [moving, setMoving] = useState<{ event: CalendarEvent; day: Day; patch: Partial<EventValues>; scopes: RoutineScope[] } | null>(null);
+  const moveEvent = (event: CalendarEvent, from: Day, to: EventMove) => {
+    const moved = to.day !== from;
+    const patch: Partial<EventValues> = { starts: to.starts, ends: to.ends, ...(moved ? { day: to.day } : {}) };
+    if (!event.repeat) return void updateEvent(event, { ...patch, day: to.day });
+    setMoving({ event, day: from, patch, scopes: moved ? ["day", "following"] : ["day", "following", "all"] });
+  };
 
   const weekStart = useMe((s) => s.settings.weekStart);
   const days = useMemo(() => (mode === "month" ? monthGrid(cursor, weekStart) : weekDays(cursor, weekStart)), [mode, cursor, weekStart]);
@@ -126,16 +134,40 @@ export function CalendarView() {
             onSelect={setSelected}
             onOpenEvent={(event, day) => setDialog({ event, day })}
             onCreate={canAdd ? (draft) => setDialog({ draft: { ...draft, calendarId } }) : undefined}
+            onMove={moveEvent}
           />
         )}
       </div>
       <DayPanel day={selected} items={items.get(selected)} areas={areas} calendarId={calendarId} />
       {dialog && <EventDialog {...dialog} areas={areas} onClose={() => setDialog(null)} />}
+      {moving && (
+        <RoutineScopeDialog
+          event={moving.event}
+          day={moving.day}
+          what="change"
+          scopes={moving.scopes}
+          onClose={() => setMoving(null)}
+          onConfirm={(scope) => {
+            void changeRoutine(moving.event, moving.day, scope, moving.patch);
+            setMoving(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Where an event was dragged to: a day, and its times (null for all day). */
+interface EventMove {
+  day: Day;
+  starts: string | null;
+  ends: string | null;
+}
+
+/** Whether the person may change an event: their own, or one on a calendar page they may change. */
+const mayChange = (e: CalendarEvent) => !e.calendarId || mayChangePage("calendar", e.calendarId);
 
 function DayNumber({ day, today }: { day: Day; today: boolean }) {
   return (
@@ -353,8 +385,10 @@ function WeekGrid(props: {
   onOpenEvent: (e: CalendarEvent, day: Day) => void;
   /** Opens a new event; none when the person may not add one here. */
   onCreate?: (d: EventDraft) => void;
+  /** An event dragged to another time or day, or made longer or shorter (from: the day it was on). */
+  onMove: (e: CalendarEvent, from: Day, to: EventMove) => void;
 }) {
-  const { days, items, areas, selected, draft, onSelect, onOpenEvent, onCreate } = props;
+  const { days, items, areas, selected, draft, onSelect, onOpenEvent, onCreate, onMove } = props;
   const calendars = useVault((s) => s.calendars);
   const now = todayOf();
   const scroller = useRef<HTMLDivElement>(null);
@@ -369,7 +403,52 @@ function WeekGrid(props: {
   // Dragging over the hours of a day picks them, in quarters of an hour, from the one where it started; picked says
   // the click that ends a drag is not one that makes a one-hour event
   const [picking, setPicking] = useState<{ day: Day; anchor: number; from: number; to: number } | null>(null);
-  const picked = useRef(false);
+  // A drag ends with a click that must neither open the event dragged nor make a new one
+  const swallowClick = useRef(false);
+  const swallowNextClick = () => {
+    swallowClick.current = true;
+    setTimeout(() => (swallowClick.current = false));
+  };
+  // Dragging an event by its middle moves it, in quarters of an hour and across days; by its bottom edge, it ends
+  // earlier or later. grab is how far below its start it was taken.
+  const grid = useRef<HTMLDivElement>(null);
+  const [moving, setMoving] = useState<{ event: CalendarEvent; from: Day; resize: boolean; grab: number; day: Day; start: number; end: number; x: number; y: number; moved: boolean } | null>(null);
+  const movingNow = useRef(moving);
+  movingNow.current = moving;
+  const pointAt = (clientX: number, clientY: number) => {
+    const r = grid.current!.getBoundingClientRect();
+    const column = Math.floor((clientX - r.left - 52) / ((r.width - 52) / 7));
+    return { day: days[Math.max(0, Math.min(6, column))], minute: ((clientY - r.top) / HOUR) * 60 };
+  };
+  const startMove = (ev: React.PointerEvent<HTMLElement>, event: CalendarEvent, day: Day, resize: boolean) => {
+    ev.stopPropagation();
+    if (ev.button !== 0 || ev.pointerType !== "mouse" || !mayChange(event)) return;
+    ev.preventDefault();
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+    const start = minutes(event.starts!);
+    const { minute } = pointAt(ev.clientX, ev.clientY);
+    setMoving({ event, from: day, resize, grab: minute - start, day, start, end: minutes(event.ends!), x: ev.clientX, y: ev.clientY, moved: false });
+  };
+  const dragMove = (ev: React.PointerEvent<HTMLElement>) => {
+    const m = movingNow.current;
+    if (!m) return;
+    const moved = m.moved || Math.abs(ev.clientX - m.x) + Math.abs(ev.clientY - m.y) > 4;
+    if (!moved) return;
+    const { day, minute } = pointAt(ev.clientX, ev.clientY);
+    const quarter = (n: number) => Math.round(n / 15) * 15;
+    if (m.resize) return setMoving({ ...m, moved, end: Math.min(Math.max(quarter(minute), m.start + 15), 24 * 60) });
+    const length = m.end - m.start;
+    const start = Math.max(0, Math.min(quarter(minute - m.grab), 24 * 60 - length));
+    setMoving({ ...m, moved, day, start, end: start + length });
+  };
+  const dragEnd = () => {
+    const m = movingNow.current;
+    setMoving(null);
+    if (!m?.moved) return;
+    swallowNextClick();
+    if (m.day === m.from && m.start === minutes(m.event.starts!) && m.end === minutes(m.event.ends!)) return;
+    onMove(m.event, m.from, { day: m.day, starts: clock(m.start), ends: clock(Math.min(m.end, 23 * 60 + 59)) });
+  };
   const quarterAt = (e: React.PointerEvent<HTMLElement>) => {
     const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
     return Math.max(0, Math.min(Math.floor((y / HOUR) * 4) * 15, 24 * 60 - 15));
@@ -412,7 +491,7 @@ function WeekGrid(props: {
       </div>
       {/* isolate keeps the events' stacking inside the grid, under dialogs */}
       <div ref={scroller} className="isolate min-h-0 flex-1 overflow-y-auto">
-        <div className={cx("relative grid", cols)} style={{ height: HOUR * 24 }}>
+        <div ref={grid} className={cx("relative grid", cols, moving?.moved && "cursor-grabbing select-none")} style={{ height: HOUR * 24 }}>
           <div className="relative">
             {Array.from({ length: 23 }, (_, h) => (
               <span key={h} className="absolute right-2 -translate-y-1/2 font-mono text-[11.5px] text-muted" style={{ top: HOUR * (h + 1) }}>
@@ -445,17 +524,14 @@ function WeekGrid(props: {
                   setPicking(null);
                   // More than the quarter where it started: the hours picked
                   if (picking.to - picking.from > 15 && onCreate) {
-                    picked.current = true;
+                    swallowNextClick();
                     onSelect(d);
                     onCreate({ day: d, starts: clock(picking.from), ends: clock(Math.min(picking.to, 23 * 60 + 59)) });
                   }
                 }}
                 onPointerCancel={() => setPicking(null)}
                 onClick={(e) => {
-                  if (picked.current) {
-                    picked.current = false;
-                    return;
-                  }
+                  if (swallowClick.current) return;
                   const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
                   const start = Math.min(Math.floor(y / HOUR) * 60, 23 * 60);
                   onSelect(d);
@@ -473,13 +549,20 @@ function WeekGrid(props: {
                       <button
                         key={e.id}
                         type="button"
-                        onPointerDown={(ev) => ev.stopPropagation()}
+                        onPointerDown={(ev) => startMove(ev, e, d, false)}
+                        onPointerMove={dragMove}
+                        onPointerUp={dragEnd}
+                        onPointerCancel={() => setMoving(null)}
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          onOpenEvent(e, d);
+                          if (!swallowClick.current) onOpenEvent(e, d);
                         }}
                         style={{ top, height, zIndex: place.z, ...placeStyle(place), ...eventFill(e, areas, calendars) }}
-                        className={cx(ui.eventCard, "absolute flex flex-col overflow-hidden rounded-md border border-bg px-1.5 py-0.5 leading-tight [&>*]:shrink-0")}
+                        className={cx(
+                          ui.eventCard,
+                          "absolute flex flex-col overflow-hidden rounded-md border border-bg px-1.5 py-0.5 leading-tight [&>*]:shrink-0",
+                          moving?.moved && moving.event.id === e.id && moving.from === d && "opacity-40",
+                        )}
                       >
                         {height < 34 ? (
                           <span className="block truncate">
@@ -492,9 +575,19 @@ function WeekGrid(props: {
                             <span className="block truncate font-mono text-[11.5px] font-normal">{span(e.starts!, e.ends!)}</span>
                           </>
                         )}
+                        {mayChange(e) && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(ev) => startMove(ev, e, d, true)} />}
                       </button>
                     );
                   })}
+                {moving?.moved && moving.day === d && (
+                  <div
+                    className="pointer-events-none absolute right-[3px] left-px z-[95] flex flex-col overflow-hidden rounded-md border border-bg px-1.5 py-0.5 text-[12.5px] leading-tight font-medium"
+                    style={{ top: (moving.start / 60) * HOUR, height: Math.max(((moving.end - moving.start) / 60) * HOUR, 20), ...eventFill(moving.event, areas, calendars) }}
+                  >
+                    <span className="truncate">{moving.event.title}</span>
+                    <span className="truncate font-mono text-[11.5px] font-normal">{span(clock(moving.start), clock(Math.min(moving.end, 23 * 60 + 59)))}</span>
+                  </div>
+                )}
                 {ghost?.day === d && (
                   <div
                     className="pointer-events-none absolute right-[3px] left-px z-[90] flex flex-col overflow-hidden rounded-md border border-bg bg-brand px-1.5 py-0.5 text-[12.5px] leading-tight font-medium text-white"

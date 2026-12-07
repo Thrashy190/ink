@@ -19,7 +19,7 @@ export interface EventDraft {
   calendarId?: string | null;
 }
 
-type EventValues = Parameters<typeof createEvent>[0];
+export type EventValues = Parameters<typeof createEvent>[0];
 
 /** What of an event the values change, times together. */
 function changes(event: CalendarEvent, day: Day, values: EventValues): Partial<EventValues> {
@@ -72,11 +72,7 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
   const [error, setError] = useState<string | null>(null);
   // Which days of the routine: asked before saving or deleting, from the choices that make sense for the change
   const [asking, setAsking] = useState<{ what: "save" | "delete"; scopes: RoutineScope[]; patch?: Partial<EventValues> } | null>(null);
-  const [scope, setScope] = useState<RoutineScope>("day");
-  const ask = (what: "save" | "delete", scopes: RoutineScope[], patch?: Partial<EventValues>) => {
-    setScope(scopes[0]);
-    setAsking({ what, scopes, patch });
-  };
+  const ask = (what: "save" | "delete", scopes: RoutineScope[], patch?: Partial<EventValues>) => setAsking({ what, scopes, patch });
 
   const save = () => {
     if (readOnly) return onClose();
@@ -109,43 +105,20 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
     onClose();
   };
 
-  const confirm = () => {
-    if (!event || !routineDay || !asking) return;
-    void (asking.what === "save" ? changeRoutine(event, routineDay, scope, asking.patch!) : deleteRoutineDays(event, routineDay, scope));
-    onClose();
-  };
-
   if (asking) {
-    const what = asking.what === "save" ? "Change" : "Delete";
     return (
-      <Modal
-        title={`${what} the routine`}
+      <RoutineScopeDialog
+        event={event!}
+        day={routineDay!}
+        what={asking.what === "save" ? "change" : "delete"}
+        scopes={asking.scopes}
+        onBack={() => setAsking(null)}
         onClose={onClose}
-        width={360}
-        footer={
-          <>
-            <span className="flex-1" />
-            <button type="button" className={ui.quiet} onClick={() => setAsking(null)}>
-              Back
-            </button>
-            <button type="button" className={asking.what === "save" ? ui.primary : ui.danger} onClick={confirm} autoFocus>
-              {what}
-            </button>
-          </>
-        }
-      >
-        <p className="text-[14px] text-soft">
-          {event!.title}, {formatDay(routineDay!)}. Which days?
-        </p>
-        <div className="grid gap-1" role="radiogroup" aria-label="Which days">
-          {SCOPES.filter((s) => asking.scopes.includes(s.value)).map((s) => (
-            <label key={s.value} className="flex h-8 items-center gap-2.5 text-[14px] text-fg">
-              <input type="radio" name="scope" checked={scope === s.value} onChange={() => setScope(s.value)} className="accent-[var(--ink-brand)]" />
-              {s.label}
-            </label>
-          ))}
-        </div>
-      </Modal>
+        onConfirm={(scope) => {
+          void (asking.what === "save" ? changeRoutine(event!, routineDay!, scope, asking.patch!) : deleteRoutineDays(event!, routineDay!, scope));
+          onClose();
+        }}
+      />
     );
   }
 
@@ -293,5 +266,51 @@ function EventColor({ value, onChange, fallback, from }: { value: string | null;
         <ColorPicker colors={PALETTE} value={value ?? ""} onChange={onChange} />
       </div>
     </div>
+  );
+}
+
+/** Which days of a routine a change or a deletion is for, from the scopes that make sense for it. */
+export function RoutineScopeDialog(props: {
+  event: CalendarEvent;
+  day: Day;
+  what: "change" | "delete";
+  scopes: RoutineScope[];
+  onConfirm: (scope: RoutineScope) => void;
+  onClose: () => void;
+  /** Back to what asked; without it, Cancel closes. */
+  onBack?: () => void;
+}) {
+  const { event, day, what, scopes, onConfirm, onClose, onBack } = props;
+  const [scope, setScope] = useState<RoutineScope>(scopes[0]);
+  const verb = what === "change" ? "Change" : "Delete";
+  return (
+    <Modal
+      title={`${verb} the routine`}
+      onClose={onClose}
+      width={360}
+      footer={
+        <>
+          <span className="flex-1" />
+          <button type="button" className={ui.quiet} onClick={onBack ?? onClose}>
+            {onBack ? "Back" : "Cancel"}
+          </button>
+          <button type="button" className={what === "change" ? ui.primary : ui.danger} onClick={() => onConfirm(scope)} autoFocus>
+            {verb}
+          </button>
+        </>
+      }
+    >
+      <p className="text-[14px] text-soft">
+        {event.title}, {formatDay(day)}. Which days?
+      </p>
+      <div className="grid gap-1" role="radiogroup" aria-label="Which days">
+        {SCOPES.filter((s) => scopes.includes(s.value)).map((s) => (
+          <label key={s.value} className="flex h-8 items-center gap-2.5 text-[14px] text-fg">
+            <input type="radio" name="scope" checked={scope === s.value} onChange={() => setScope(s.value)} className="accent-[var(--ink-brand)]" />
+            {s.label}
+          </label>
+        ))}
+      </div>
+    </Modal>
   );
 }
