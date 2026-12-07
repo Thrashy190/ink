@@ -1,6 +1,7 @@
 import { CalendarBlank, CheckSquare, Command, Graph, MagnifyingGlass, NotePencil, Plus, SidebarSimple, SquaresFour, type Icon } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { today as todayOf } from "../lib/dates";
+import { folderPath } from "../lib/folders";
 import { keys } from "../lib/shortcuts";
 import { doneOn, onDay } from "../lib/tasks";
 import { cx, ui } from "../lib/ui";
@@ -75,29 +76,32 @@ function TodayCount() {
   return left > 0 ? <span className="font-mono text-[12.5px] text-muted tabular-nums">{left}</span> : null;
 }
 
-/** The person's own boards; boards for others are pages of the notes tree. */
+/** Every board the person reaches: their own, and those in the notes tree, which say where they are. */
 function Boards() {
-  const boards = (useBoards().data ?? []).filter((b) => b.place !== "tree");
+  const boards = useBoards().data ?? [];
+  const folders = useVault((s) => s.folders);
   const areas = useAreas().data ?? [];
   const view = useVault((s) => s.view);
   const activeBoardId = useVault((s) => s.activeBoardId);
   const [adding, setAdding] = useState(false);
   const s = useVault.getState();
   return (
-    <section className="pb-3" aria-label="My boards">
+    <section className="pb-3" aria-label="Boards">
       <div className="group/head flex h-7 items-center pr-2 pl-4">
-        <span className={cx(ui.sectionTitle, "flex-1")}>My boards</span>
+        <span className={cx(ui.sectionTitle, "flex-1")}>Boards</span>
         <IconButton icon={Plus} label="New board" className="opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100" onClick={() => setAdding(true)} />
       </div>
       <div className="flex max-h-44 flex-col gap-px overflow-y-auto px-2">
         {boards.map((b) => {
           const area = areas.find((a) => a.id === b.areaId);
           const on = view === "board" && activeBoardId === b.id;
+          const where = b.place === "tree" ? (b.folderId ? folderPath(b.folderId, folders).at(-1) : "Notes") : undefined;
           return (
-            <button key={b.id} type="button" className={ui.row} data-on={on || undefined} onClick={() => s.openBoard(b.id)}>
+            <button key={b.id} type="button" className={ui.row} data-on={on || undefined} onClick={() => s.openBoard(b.id)} title={where ? `In ${where}` : undefined}>
               <SquaresFour className={cx("size-4 shrink-0", on ? "text-accent" : "text-muted")} />
               <span className="flex-1 truncate">{b.name}</span>
               {area && <span className={ui.dot} style={{ background: area.color }} title={area.name} />}
+              {where && <span className="max-w-24 shrink-0 truncate text-[12.5px] text-muted">{where}</span>}
             </button>
           );
         })}
