@@ -1,4 +1,4 @@
-import { FilePdf, Image as ImageIcon } from "@phosphor-icons/react";
+import { CalendarBlank, FilePdf, Image as ImageIcon, SquaresFour } from "@phosphor-icons/react";
 import { useDeferredValue, useMemo, type ReactNode } from "react";
 import { editorBridge } from "../editor/bridge";
 import { isImage } from "../lib/attachments";
@@ -7,7 +7,7 @@ import { linksTo } from "../lib/links";
 import { lineAround, parseHeadings, plainLine } from "../lib/markdown";
 import type { Note, PanelTab } from "../lib/types";
 import { cx, ui } from "../lib/ui";
-import { currentFiles, useActiveNote, useLinkIndex } from "../stores/selectors";
+import { currentFiles, currentPages, useActiveNote, useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 import { openGraphNode } from "../views/Graph";
 import { GraphCanvas } from "./GraphCanvas";
@@ -58,11 +58,13 @@ function Links({ note }: { note: Note }) {
     .sort((a, b) => a.title.localeCompare(b.title))
     .map((source) => ({ source, mentions: linksTo(source, note.title).slice(0, 3) }));
   const outgoing = [...(index.outgoing.get(note.id) ?? [])].map((id) => notes[id]).filter(Boolean);
-  // Links to attachments are not notes to create: they open the file
+  // Links to attachments, boards and calendars are not notes to create: they open what they name
   const named = [...(index.unresolved.get(note.id)?.values() ?? [])];
   const fileOf = (title: string) => currentFiles().get(title.toLowerCase());
+  const pageOf = (title: string) => currentPages().get(title.toLowerCase());
   const files = named.map(fileOf).filter((a) => !!a);
-  const missing = named.filter((title) => !fileOf(title));
+  const pages = named.filter((title) => !fileOf(title)).map(pageOf).filter((p) => !!p);
+  const missing = named.filter((title) => !fileOf(title) && !pageOf(title));
 
   return (
     <>
@@ -89,8 +91,8 @@ function Links({ note }: { note: Note }) {
         ))}
       </Section>
 
-      <Section title="Links to" count={outgoing.length + files.length + missing.length}>
-        {outgoing.length + files.length + missing.length === 0 && <p className={ui.empty}>This note doesn't link anywhere.</p>}
+      <Section title="Links to" count={outgoing.length + files.length + pages.length + missing.length}>
+        {outgoing.length + files.length + pages.length + missing.length === 0 && <p className={ui.empty}>This note doesn't link anywhere.</p>}
         {outgoing.map((n) => (
           <button key={n.id} onClick={() => s.openNote(n.id)} className={ui.row}>
             <span className="truncate">{n.title}</span>
@@ -100,6 +102,12 @@ function Links({ note }: { note: Note }) {
           <button key={a.id} onClick={() => s.openAttachment(a.id)} className={ui.row}>
             {isImage(a) ? <ImageIcon className="size-4 shrink-0 text-faint" /> : <FilePdf className="size-4 shrink-0 text-faint" />}
             <span className="truncate">{a.name}</span>
+          </button>
+        ))}
+        {pages.map((p) => (
+          <button key={p.id} onClick={() => (p.kind === "board" ? s.openBoard(p.id) : s.openCalendar(p.id))} className={ui.row}>
+            {p.kind === "board" ? <SquaresFour className="size-4 shrink-0 text-faint" /> : <CalendarBlank className="size-4 shrink-0 text-faint" />}
+            <span className="truncate">{p.name}</span>
           </button>
         ))}
         {missing.map((title) => (
@@ -139,6 +147,7 @@ function LocalGraph({ note }: { note: Note }) {
         showTags: false,
         attachments: Object.values(useVault.getState().attachments),
         showAttachments: useVault.getState().graph.showAttachments,
+        pages: currentPages(),
         focusId: note.id,
         depth: 1,
       }),

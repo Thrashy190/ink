@@ -41,19 +41,26 @@ function insertLink(title: string) {
 export function wikilinkCompletions(ctx: CompletionContext): CompletionResult | null {
   const match = ctx.matchBefore(/\[\[[^[\]|#\n]*$/);
   if (!match) return null;
-  const { notes, folders, activeNoteId } = useVault.getState();
-  const options: InkCompletion[] = Object.values(notes)
-    .filter((n) => n.id !== activeNoteId)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .map((n, i) => ({
-      label: n.title,
-      detail: folderPath(n.folderId, folders).join(" / "),
-      glyph: "◇",
-      type: "note",
-      // Recently edited notes first while nothing is typed
-      boost: -Math.min(i, 99) / 10,
-      apply: insertLink(n.title),
-    }));
+  const { notes, folders, activeNoteId, attachments, boardPages, calendars } = useVault.getState();
+  const where = (folderId: string | null) => folderPath(folderId, folders).join(" / ");
+  // ![[ shows something in the note: an attachment, a board or a calendar; [[ links to a note, a board or a calendar
+  const embed = ctx.state.sliceDoc(match.from - 1, match.from) === "!";
+  const options: InkCompletion[] = embed
+    ? Object.values(attachments).map((a) => ({ label: a.name, detail: where(a.folderId), glyph: "▣", type: "file", apply: insertLink(a.name) }))
+    : Object.values(notes)
+        .filter((n) => n.id !== activeNoteId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map((n, i) => ({
+          label: n.title,
+          detail: where(n.folderId),
+          glyph: "◇",
+          type: "note",
+          // Recently edited notes first while nothing is typed
+          boost: -Math.min(i, 99) / 10,
+          apply: insertLink(n.title),
+        }));
+  for (const b of Object.values(boardPages)) options.push({ label: b.name, detail: `Board${b.folderId ? ` in ${where(b.folderId)}` : ""}`, glyph: "▦", type: "board", apply: insertLink(b.name) });
+  for (const c of Object.values(calendars)) options.push({ label: c.name, detail: `Calendar${c.folderId ? ` in ${where(c.folderId)}` : ""}`, glyph: "◫", type: "calendar", apply: insertLink(c.name) });
   // A title that matches nothing simply links to a note that doesn't exist yet; clicking it creates it.
   return { from: match.from + 2, options, validFor: /^[^[\]|#\n]*$/ };
 }
@@ -180,6 +187,18 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     run: insertInline(
       () => "[[]]",
       () => 2,
+      (view) => startCompletion(view),
+    ),
+  },
+  {
+    label: "Board or calendar",
+    keywords: "board kanban calendar embed page show",
+    glyph: "▦",
+    detail: "Show one from the notes tree here",
+    section: INSERT,
+    run: insertInline(
+      () => "![[]]",
+      () => 3,
       (view) => startCompletion(view),
     ),
   },

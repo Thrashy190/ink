@@ -91,7 +91,7 @@ type Store interface {
 	Boards(ctx context.Context, sc store.Scope, folders *[]string) ([]store.Board, error)
 	Board(ctx context.Context, sc store.Scope, id string) (store.BoardDetail, error)
 	CreateBoard(ctx context.Context, sc store.Scope, in store.NewBoard) (store.Board, error)
-	UpdateBoard(ctx context.Context, sc store.Scope, id string, patch store.BoardPatch) (store.Board, error)
+	UpdateBoard(ctx context.Context, sc store.Scope, id string, patch store.BoardPatch) (store.Board, []store.Note, error)
 	DeleteBoard(ctx context.Context, sc store.Scope, id string) error
 	CreateColumn(ctx context.Context, sc store.Scope, boardID, id, name, category string) (store.Column, error)
 	UpdateColumn(ctx context.Context, sc store.Scope, id string, name *string, position *float64, category *string, today string) (store.Column, error)
@@ -105,7 +105,7 @@ type Store interface {
 	DueStories(ctx context.Context, sc store.Scope, from, to string, folders *[]string) ([]store.DueStory, error)
 	Calendars(ctx context.Context, sc store.Scope, folders *[]string) ([]store.Calendar, error)
 	CreateCalendar(ctx context.Context, sc store.Scope, in store.NewCalendar) (store.Calendar, error)
-	UpdateCalendar(ctx context.Context, sc store.Scope, id string, p store.CalendarPatch) (store.Calendar, error)
+	UpdateCalendar(ctx context.Context, sc store.Scope, id string, p store.CalendarPatch) (store.Calendar, []store.Note, error)
 	DeleteCalendar(ctx context.Context, sc store.Scope, id string) error
 	PageOf(ctx context.Context, vaultID, kind, id string) (store.Page, error)
 	TodayStories(ctx context.Context, sc store.Scope, day string) ([]store.DueStory, error)

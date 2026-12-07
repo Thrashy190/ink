@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -415,7 +416,11 @@ func (h *handlers) updateBoard(c *gin.Context) {
 		patch.Personal = true
 	}
 	old := pageOf(c)
-	board, err := h.store.UpdateBoard(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
+	var board store.Board
+	err := h.renamingPage(c, req.Name != nil && old.Tree, func(ctx context.Context) (changed []store.Note, err error) {
+		board, changed, err = h.store.UpdateBoard(ctx, scopeOf(c), c.Param("id"), patch)
+		return changed, err
+	})
 	if err == nil && (old.Tree || board.Place == "tree") {
 		h.treeChanged(c)
 		// What the others see change: the vault's pages

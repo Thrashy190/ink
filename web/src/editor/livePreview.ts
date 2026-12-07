@@ -5,7 +5,8 @@ import type { SyntaxNode } from "@lezer/common";
 import { parseWikiLinkInner, titleKey } from "../lib/markdown";
 import { attachmentUrl } from "../lib/api";
 import { isImage } from "../lib/attachments";
-import { currentFiles, currentTitles } from "../stores/selectors";
+import { currentFiles, currentPages, currentTitles } from "../stores/selectors";
+import { PageEmbedWidget } from "./embeds";
 import { focusedField, refreshDecorations, setFocused } from "./state";
 import {
   BulletWidget,
@@ -56,6 +57,7 @@ function buildDecorations(view: EditorView): DecorationSet {
   const decos: Range<Decoration>[] = [];
   const titles = currentTitles();
   const files = currentFiles();
+  const pages = currentPages();
 
   const active = (from: number, to: number) => selectionTouches(state, from, to);
   const lineActive = (pos: number) => {
@@ -159,8 +161,16 @@ function buildDecorations(view: EditorView): DecorationSet {
             else decos.push(Decoration.replace({ widget }).range(from - 1, to));
             return false;
           }
+          // ![[board]] or ![[calendar]] shows a page of the tree
+          const page = pages.get(target.toLowerCase());
+          if (page && !titles.has(titleKey(target)) && doc.sliceString(from - 1, from) === "!") {
+            const widget = new PageEmbedWidget(page.kind, page.id);
+            if (active(from - 1, to)) decos.push(Decoration.widget({ widget, side: 1 }).range(to));
+            else decos.push(Decoration.replace({ widget }).range(from - 1, to));
+            return false;
+          }
           const rendered = !active(from, to);
-          const cls = ["cm-md-wikilink", rendered && "cm-md-wikilink-rendered", !titles.has(titleKey(target)) && !file && "cm-md-wikilink-unresolved"]
+          const cls = ["cm-md-wikilink", rendered && "cm-md-wikilink-rendered", !titles.has(titleKey(target)) && !file && !page && "cm-md-wikilink-unresolved"]
             .filter(Boolean)
             .join(" ");
           const mark = Decoration.mark({ class: cls, attributes: { "data-target": target } });

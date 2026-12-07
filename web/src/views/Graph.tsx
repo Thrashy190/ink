@@ -1,7 +1,7 @@
 import { Crosshair, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { buildCombined, buildGraphData, buildHierarchy, type GraphNode } from "../lib/graph";
-import { useLinkIndex } from "../stores/selectors";
+import { currentPages, useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 import { useOpenVault } from "../stores/vaults";
 import type { GraphSettings } from "../lib/types";
@@ -36,10 +36,12 @@ export function GraphView() {
   const { mode } = settings;
 
   const linked = useMemo(() => {
-    if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, attachments, search: filter });
-    if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, search: filter, collapsed, root });
+    const pages = currentPages();
+    if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, attachments, pages, search: filter });
+    if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, pages, search: filter, collapsed, root });
     return null;
-  }, [mode, notes, folders, index, settings, filter, collapsed, root, attachments]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, notes, folders, index, settings, filter, collapsed, root, attachments, structureVersion]);
   // The hierarchy alone only changes with titles and folders, not with typing
   const tree = useMemo(
     () => (mode === "hierarchy" ? buildHierarchy(Object.values(useVault.getState().notes), folders, { search: filter, collapsed, root }) : null),

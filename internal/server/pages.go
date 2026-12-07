@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -107,6 +108,28 @@ func (h *handlers) treeChanged(c *gin.Context) {
 	h.hub.ToVault(scopeOf(c).VaultID, connOf(c), map[string]any{"t": "tree"})
 }
 
+// renamingPage runs a change to a page; one that may rename it goes through the hub, since renaming rewrites the
+// links to the page in notes that may be open (Hub.Rename), and everyone hears of the notes changed. Guests, as for
+// any change, hear only that their tree may have changed.
+func (h *handlers) renamingPage(c *gin.Context, renaming bool, change func(ctx context.Context) ([]store.Note, error)) error {
+	ctx := c.Request.Context()
+	if !renaming {
+		_, err := change(ctx)
+		return err
+	}
+	var changed []store.Note
+	err := h.hub.Rename(ctx, scopeOf(c).VaultID, func() ([]store.Note, error) {
+		var err error
+		changed, err = change(ctx)
+		return changed, err
+	})
+	// Including the tab that renamed the page: its notes changed too
+	for _, n := range changed {
+		h.hub.ToVault(scopeOf(c).VaultID, "", map[string]any{"t": "note", "note": n})
+	}
+	return err
+}
+
 // ---- Calendars ----
 
 type calendarRequest struct {
@@ -140,8 +163,12 @@ func (h *handlers) updateCalendar(c *gin.Context) {
 		return
 	}
 	old := pageOf(c)
-	cal, err := h.store.UpdateCalendar(c.Request.Context(), scopeOf(c), c.Param("id"), store.CalendarPatch{
-		Name: req.Name, Color: req.Color, Move: req.FolderID.Set, FolderID: req.FolderID.Value,
+	var cal store.Calendar
+	err := h.renamingPage(c, req.Name != nil, func(ctx context.Context) (changed []store.Note, err error) {
+		cal, changed, err = h.store.UpdateCalendar(ctx, scopeOf(c), c.Param("id"), store.CalendarPatch{
+			Name: req.Name, Color: req.Color, Move: req.FolderID.Set, FolderID: req.FolderID.Value,
+		})
+		return changed, err
 	})
 	if err == nil {
 		h.treeChanged(c)

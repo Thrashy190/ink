@@ -892,6 +892,11 @@ export const useVault = create<VaultState>()(
           if (existing) return get().openNote(existing.id);
           const file = Object.values(get().attachments).find((a) => a.name.toLowerCase() === title.toLowerCase());
           if (file) return get().openAttachment(file.id);
+          // A board or calendar of the tree by its name
+          const board = Object.values(get().boardPages).find((b) => b.name.toLowerCase() === title.toLowerCase());
+          if (board) return get().openBoard(board.id);
+          const calendar = Object.values(get().calendars).find((c) => c.name.toLowerCase() === title.toLowerCase());
+          if (calendar) return get().openCalendar(calendar.id);
           if (!mayCreateIn(fromNoteId ? (get().notes[fromNoteId]?.folderId ?? null) : null)) {
             return get().toast(`There is no note named “${title}” ${get().guest ? "shared with you" : "in this vault"} yet`);
           }

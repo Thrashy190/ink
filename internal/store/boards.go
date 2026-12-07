@@ -295,13 +295,15 @@ func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, 
 	return b, tx.Commit(ctx)
 }
 
-func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch BoardPatch) (Board, error) {
+// UpdateBoard changes a board. Renaming a page of the tree points the links and embeds that name it at the new name,
+// in the same transaction, and returns the notes it changed (renamePageLinks).
+func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch BoardPatch) (Board, []Note, error) {
 	var u update
 	var name string
 	if patch.Name != nil {
 		var err error
 		if name, err = requireText(*patch.Name, 80, "the name"); err != nil {
-			return Board{}, err
+			return Board{}, nil, err
 		}
 		u.set("name", name)
 	}
@@ -314,13 +316,27 @@ func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch Boar
 	if patch.Personal {
 		u.raw("place = 'personal', folder_id = NULL")
 	}
-	if u.empty() {
-		b, err := scanBoard(s.pool.QueryRow(ctx, selectRow("boards", pageBoard, boardColumns), id, sc.VaultID, sc.UserID))
-		return b, orNotFound(err, "board")
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Board{}, nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	old, err := scanBoard(tx.QueryRow(ctx, selectRow("boards", pageBoard, boardColumns)+" FOR UPDATE", id, sc.VaultID, sc.UserID))
+	if err != nil || u.empty() {
+		return old, nil, orNotFound(err, "board")
 	}
 	u.raw("updated_at = now()")
-	b, err := scanBoard(s.pool.QueryRow(ctx, u.sql("boards", pageBoard, boardColumns), u.params(id, sc)...))
-	return b, mapErr(orNotFound(err, "board"), boardTaken(name), "the area or the folder doesn't exist")
+	b, err := scanBoard(tx.QueryRow(ctx, u.sql("boards", pageBoard, boardColumns), u.params(id, sc)...))
+	if err != nil {
+		return Board{}, nil, mapErr(orNotFound(err, "board"), boardTaken(name), "the area or the folder doesn't exist")
+	}
+	var changed []Note
+	if b.Name != old.Name && old.Place == "tree" && b.Place == "tree" {
+		if changed, err = renamePageLinks(ctx, tx, sc, id, old.Name, b.Name); err != nil {
+			return Board{}, nil, err
+		}
+	}
+	return b, changed, tx.Commit(ctx)
 }
 
 // DeleteBoard removes a board with its columns, epics and stories.

@@ -25,7 +25,7 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 - **Commits are the release notes** (Conventional Commits): `fix:` gives a patch release, `feat:` a minor one, `docs:`/`ci:`/`test:`/`refactor:`/`chore:` none. CI releases with semantic-release (`.releaserc.json`): never tag by hand. One change per commit.
 - **The web app is embedded** (`web/embed.go`, `//go:embed all:dist`). Editing `web/src/**` changes nothing in `bin/ink` until `make web` (or `make build`) runs again and the server restarts. `web/dist/` is git-ignored except `.gitkeep`, which `go:embed` needs before the first build; the `keepDist` plugin in `web/vite.config.ts` puts it back after each build.
-- **Links point at titles**, so titles are unique ignoring case, and a rename rewrites links on the server in one transaction (`UpdateNote`). Never rename a note from the client by editing other notes' text.
+- **Links point at titles**, so titles are unique ignoring case, and a rename rewrites links on the server in one transaction (`UpdateNote`; attachments and pages of the tree do the same, `renamePageLinks`). Never rename a note from the client by editing other notes' text.
 - **`folderId: null` in a PATCH means "move to the root"; leaving it out means "do not move"** (`optional[T]` in `internal/server/handlers.go`, tested).
 - **The editor keeps one `EditorView`** and caches an `EditorState` per note. Changes that come from the API are applied with the `remoteChange` annotation so they stay out of undo history and do not trigger a save.
 - **Unfinished one-off tasks carry over to today; repeating ones never pile up** (`onDay` in `web/src/lib/tasks.ts` and `Tasks` in `internal/store/tasks.go`, both tested with the maintainer's case: five tasks, two done, three still there the next day). Change both sides together.
@@ -59,4 +59,4 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 - **Repeat rules live in two places that must agree**: `CleanRepeat` and the `repeat` CHECK constraints on the server, `occurs` in `web/src/lib/recurrence.ts` in the browser. A new rule changes all three, with a test on each side.
 
-Nothing is half-built. Decided and next, in order: boards and calendars embedded in notes (`![[name]]`), stories assigned to people on board pages, then the remaining customization and the in-app guide, then a full security review. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.
+Nothing is half-built. Decided and next, in order: stories assigned to people on board pages, then the remaining customization and the in-app guide, then a full security review. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.

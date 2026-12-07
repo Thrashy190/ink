@@ -36,6 +36,8 @@ export interface GraphOptions {
   /** The vault's attachments: links to them are never "notes that don't exist yet", and show when showAttachments. */
   attachments?: Attachment[];
   showAttachments?: boolean;
+  /** The names of the boards and calendars in the tree, in lower case: links to them are not to missing notes. */
+  pages?: { has(name: string): boolean };
   /** Keep only nodes whose label contains this text. */
   search?: string;
   /** Keep only the neighbourhood of this note (the local graph). */
@@ -72,7 +74,7 @@ export function buildGraphData(notes: Note[], folders: Record<string, Folder>, i
         addLink(n.id, id);
         continue;
       }
-      if (opts.showUnresolved) {
+      if (opts.showUnresolved && !opts.pages?.has(title.toLowerCase())) {
         const id = unresolvedId(key);
         if (!nodes.has(id)) nodes.set(id, { id, label: title, kind: "unresolved", group: null, degree: 0 });
         addLink(n.id, id);
@@ -234,7 +236,9 @@ export function buildCombined(notes: Note[], folders: Record<string, Folder>, in
       const other = byId.get(target);
       if (other) addLink(from, drawnAs(other));
     }
-    if (opts.showUnresolved) for (const [key, title] of index.unresolved.get(n.id) ?? []) addExtra(from, unresolvedId(key), title, "unresolved");
+    if (opts.showUnresolved) {
+      for (const [key, title] of index.unresolved.get(n.id) ?? []) if (!opts.pages?.has(title.toLowerCase())) addExtra(from, unresolvedId(key), title, "unresolved");
+    }
     if (opts.showTags) for (const [key, tag] of index.tags.get(n.id) ?? []) addExtra(from, tagId(key), `#${tag}`, "tag");
   }
   return withDegrees({ nodes, links });

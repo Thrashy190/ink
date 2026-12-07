@@ -279,3 +279,11 @@
   color: var(--ink-muted);
   font-size: 0.85em;
 }
+
+/* A board or calendar of the tree inside a note (embeds.ts) */
+.cm-ink-embed {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  cursor: default;
+}

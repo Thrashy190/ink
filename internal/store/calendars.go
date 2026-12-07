@@ -70,28 +70,59 @@ func (s *Store) CreateCalendar(ctx context.Context, sc Scope, in NewCalendar) (C
 	return c, mapErr(err, calendarTaken(name), "the folder doesn't exist")
 }
 
-func (s *Store) UpdateCalendar(ctx context.Context, sc Scope, id string, p CalendarPatch) (Calendar, error) {
-	c, err := scanCalendar(s.pool.QueryRow(ctx, `SELECT `+calendarColumns+` FROM calendars WHERE id = $1 AND vault_id = $2`, id, sc.VaultID))
+// UpdateCalendar renames, recolours or moves a calendar. Renaming points the links and embeds that name it at the new
+// name, in the same transaction, and returns the notes it changed.
+func (s *Store) UpdateCalendar(ctx context.Context, sc Scope, id string, p CalendarPatch) (Calendar, []Note, error) {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return c, orNotFound(err, "calendar")
+		return Calendar{}, nil, err
 	}
-	name, color, folder := c.Name, c.Color, c.FolderID
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	old, err := scanCalendar(tx.QueryRow(ctx, `SELECT `+calendarColumns+` FROM calendars WHERE id = $1 AND vault_id = $2 FOR UPDATE`, id, sc.VaultID))
+	if err != nil {
+		return old, nil, orNotFound(err, "calendar")
+	}
+	name, color, folder := old.Name, old.Color, old.FolderID
 	if p.Name != nil {
 		if name, err = requireText(*p.Name, 80, "the name"); err != nil {
-			return c, err
+			return old, nil, err
 		}
 	}
 	if p.Color != nil {
 		if color, err = cleanColor(*p.Color); err != nil {
-			return c, err
+			return old, nil, err
 		}
 	}
 	if p.Move {
 		folder = p.FolderID
 	}
-	c, err = scanCalendar(s.pool.QueryRow(ctx, `UPDATE calendars SET name = $3, color = $4, folder_id = $5, updated_at = now()
+	c, err := scanCalendar(tx.QueryRow(ctx, `UPDATE calendars SET name = $3, color = $4, folder_id = $5, updated_at = now()
 		WHERE id = $1 AND vault_id = $2 RETURNING `+calendarColumns, id, sc.VaultID, name, color, folder))
-	return c, mapErr(orNotFound(err, "calendar"), calendarTaken(name), "the folder doesn't exist")
+	if err != nil {
+		return c, nil, mapErr(orNotFound(err, "calendar"), calendarTaken(name), "the folder doesn't exist")
+	}
+	var changed []Note
+	if c.Name != old.Name {
+		if changed, err = renamePageLinks(ctx, tx, sc, id, old.Name, c.Name); err != nil {
+			return c, nil, err
+		}
+	}
+	return c, changed, tx.Commit(ctx)
+}
+
+// renamePageLinks points [[oldName]] and ![[oldName]] at a renamed board or calendar of the tree, unless something
+// else in the vault answers to the old name (a note, an attachment, another page): the links were that one's. Notes
+// win over pages when a link is followed, and the browser looks for a board before a calendar.
+func renamePageLinks(ctx context.Context, tx pgx.Tx, sc Scope, id, oldName, newName string) ([]Note, error) {
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notes WHERE vault_id = $1 AND lower(title) = lower($2))
+		OR EXISTS (SELECT 1 FROM attachments WHERE vault_id = $1 AND lower(name) = lower($2))
+		OR EXISTS (SELECT 1 FROM boards WHERE vault_id = $1 AND place = 'tree' AND lower(name) = lower($2) AND id <> $3)
+		OR EXISTS (SELECT 1 FROM calendars WHERE vault_id = $1 AND lower(name) = lower($2) AND id <> $3)`,
+		sc.VaultID, oldName, id).Scan(&taken); err != nil || taken {
+		return nil, err
+	}
+	return rewriteLinks(ctx, tx, sc, "", oldName, newName)
 }
 
 // DeleteCalendar removes a calendar page with its events.

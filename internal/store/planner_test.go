@@ -335,3 +335,43 @@ func TestBoardDetails(t *testing.T) {
 		t.Errorf("settings: %+v", got)
 	}
 }
+
+// Renaming a board or calendar of the tree points the links and embeds that name it at the new name, as renaming a
+// note does; a board of one's own, or a name a note also answers to, keeps its links.
+func TestPageRenamesRewriteLinks(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	board := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Roadmap", Tree: true}))
+	cal := must[Calendar](t)(st.CreateCalendar(ctx, sc, NewCalendar{Name: "Team days", Color: "#4aaeaf"}))
+	mine := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Errands"}))
+	page := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Ideas", Tree: true}))
+	must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Ideas"}))
+	note := must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Plan", Content: "![[Roadmap]] and [[roadmap|the plan]]\n![[Team days]]\n[[Errands]] [[Ideas]]"}))
+
+	rename := func(b Board, name string) []Note {
+		t.Helper()
+		_, changed, err := st.UpdateBoard(ctx, sc, b.ID, BoardPatch{Name: &name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	if changed := rename(board, "Plan of record"); len(changed) != 1 || changed[0].ID != note.ID {
+		t.Errorf("renaming the board changed %v, want the note that names it", changed)
+	}
+	newName := "Holidays"
+	if _, changed, err := st.UpdateCalendar(ctx, sc, cal.ID, CalendarPatch{Name: &newName}); err != nil || len(changed) != 1 {
+		t.Errorf("renaming the calendar: %v, %d notes changed", err, len(changed))
+	}
+	if changed := rename(mine, "Chores"); len(changed) != 0 {
+		t.Errorf("renaming a board of one's own changed %d notes", len(changed))
+	}
+	if changed := rename(page, "Someday"); len(changed) != 0 {
+		t.Errorf("renaming a board named like a note changed %d notes", len(changed))
+	}
+	got := must[Note](t)(st.Note(ctx, sc, note.ID)).Content
+	if want := "![[Plan of record]] and [[Plan of record|the plan]]\n![[Holidays]]\n[[Errands]] [[Ideas]]"; got != want {
+		t.Errorf("the note reads %q, want %q", got, want)
+	}
+}

@@ -1,7 +1,7 @@
 import { useDeferredValue } from "react";
 import { buildLinkIndex, buildTitleIndex, type LinkIndex } from "../lib/links";
 import type { Attachment, Note } from "../lib/types";
-import { useVault } from "./vault";
+import { type PageKind, useVault } from "./vault";
 
 let linkCache: { notes: Record<string, Note>; index: LinkIndex } | null = null;
 
@@ -27,6 +27,27 @@ export function currentFiles(): Map<string, Attachment> {
   const { structureVersion, attachments } = useVault.getState();
   if (fileCache?.version !== structureVersion) fileCache = { version: structureVersion, files: new Map(Object.values(attachments).map((a) => [a.name.toLowerCase(), a])) };
   return fileCache.files;
+}
+
+let pageCache: { version: number; pages: Map<string, PageRef> } | null = null;
+
+/** A board or calendar of the tree, as ![[its name]] finds it. */
+export interface PageRef {
+  kind: PageKind;
+  id: string;
+  name: string;
+}
+
+/** The open vault's boards and calendars in the tree by name, in lower case (a board first, when both share one). */
+export function currentPages(): Map<string, PageRef> {
+  const { structureVersion, boardPages, calendars } = useVault.getState();
+  if (pageCache?.version !== structureVersion) {
+    const pages = new Map<string, PageRef>();
+    for (const c of Object.values(calendars)) pages.set(c.name.toLowerCase(), { kind: "calendar", id: c.id, name: c.name });
+    for (const b of Object.values(boardPages)) pages.set(b.name.toLowerCase(), { kind: "board", id: b.id, name: b.name });
+    pageCache = { version: structureVersion, pages };
+  }
+  return pageCache.pages;
 }
 
 export function currentTitles(): Map<string, Note> {
