@@ -8,11 +8,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 )
 
 type handlers struct {
-	store Store
+	store     Store
+	hub       *live.Hub
+	publicURL string
 }
 
 // optional tells a field that was left out of the JSON apart from one sent as null.
@@ -121,17 +124,40 @@ func (h *handlers) createNote(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.toVault(c, map[string]any{"t": "note", "note": note})
 	c.JSON(http.StatusCreated, note)
 }
 
+// updateNote renames, moves or rewrites a note. A rename rewrites the links to it in other notes, while every note
+// open for editing is held still (live.Hub.Rename). Text sent here goes through the hub when the note is open, so
+// whoever is editing it sees the change.
 func (h *handlers) updateNote(c *gin.Context) {
 	var req updateNoteRequest
 	if !bind(c, &req) || !validOptionalID(c, req.FolderID.Value) {
 		return
 	}
-	note, updated, err := h.store.UpdateNote(c.Request.Context(), scopeOf(c), c.Param("id"), store.NotePatch{
-		Title: req.Title, Content: req.Content, Move: req.FolderID.Set, FolderID: req.FolderID.Value,
-	})
+	ctx, sc, id := c.Request.Context(), scopeOf(c), c.Param("id")
+	patch := store.NotePatch{Title: req.Title, Content: req.Content, Move: req.FolderID.Set, FolderID: req.FolderID.Value}
+	if patch.Content != nil && h.hub.Replace(sc.VaultID, id, *patch.Content) {
+		patch.Content = nil // the hub saves it
+	}
+	var note store.Note
+	var updated []store.Note
+	var err error
+	switch {
+	case patch.Title != nil:
+		err = h.hub.Rename(ctx, sc.VaultID, func() ([]store.Note, error) {
+			note, updated, err = h.store.UpdateNote(ctx, sc, id, patch)
+			return append(append([]store.Note{}, updated...), note), err
+		})
+	case patch.Content == nil && !patch.Move:
+		note, err = h.store.Note(ctx, sc, id)
+		if req.Content != nil {
+			note.Content = *req.Content
+		}
+	default:
+		note, updated, err = h.store.UpdateNote(ctx, sc, id, patch)
+	}
 	if err != nil {
 		fail(c, err)
 		return
@@ -139,14 +165,20 @@ func (h *handlers) updateNote(c *gin.Context) {
 	if updated == nil {
 		updated = []store.Note{}
 	}
+	for _, n := range append([]store.Note{note}, updated...) {
+		h.toVault(c, map[string]any{"t": "note", "note": n})
+	}
 	c.JSON(http.StatusOK, updateNoteResponse{Note: note, Updated: updated})
 }
 
 func (h *handlers) deleteNote(c *gin.Context) {
-	if err := h.store.DeleteNote(c.Request.Context(), scopeOf(c), c.Param("id")); err != nil {
+	id := c.Param("id")
+	if err := h.store.DeleteNote(c.Request.Context(), scopeOf(c), id); err != nil {
 		fail(c, err)
 		return
 	}
+	h.hub.Forget(id)
+	h.toVault(c, map[string]any{"t": "note-deleted", "id": id})
 	c.Status(http.StatusNoContent)
 }
 
@@ -167,6 +199,7 @@ func (h *handlers) createFolder(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.toVault(c, map[string]any{"t": "folder", "folder": folder})
 	c.JSON(http.StatusCreated, folder)
 }
 
@@ -182,13 +215,18 @@ func (h *handlers) updateFolder(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.toVault(c, map[string]any{"t": "folder", "folder": folder})
 	c.JSON(http.StatusOK, folder)
 }
 
+// deleteFolder removes a folder and everything in it. The others remove the same from their copy of the tree; the
+// notes in it that the hub holds are let go when it next tries to save them.
 func (h *handlers) deleteFolder(c *gin.Context) {
-	if err := h.store.DeleteFolder(c.Request.Context(), scopeOf(c), c.Param("id")); err != nil {
+	id := c.Param("id")
+	if err := h.store.DeleteFolder(c.Request.Context(), scopeOf(c), id); err != nil {
 		fail(c, err)
 		return
 	}
+	h.toVault(c, map[string]any{"t": "folder-deleted", "id": id})
 	c.Status(http.StatusNoContent)
 }

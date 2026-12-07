@@ -101,7 +101,7 @@ From Authentik's documentation ([OAuth2 provider](https://docs.goauthentik.io/ad
 Ink does not do TLS itself: put it behind a reverse proxy that does (Caddy, Traefik, nginx…).
 
 - Set `INK_PUBLIC_URL` to the address people open, such as `https://ink.example.com`. With `https`, the session cookie is only sent over HTTPS. SSO needs it in any case.
-- The proxy must pass the `Host` header through unchanged.
+- The proxy must pass the `Host` header through unchanged, and **WebSockets**: each open vault keeps one at `/api/vaults/…/live`, for editing together. Caddy and Traefik pass them on their own; nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";`, and a `proxy_read_timeout` over a minute (Ink pings every 30 seconds). Without them Ink works, but changes made by others only show after a reload and the sidebar says "Connecting…".
 - To log and limit sign-in attempts by each person's address rather than the proxy's, set `INK_TRUSTED_PROXIES` to the address Ink sees the proxy's connections come from. Each request in Ink's log carries an `ip`: without the setting, it is the proxy's. With Ink in Docker and the proxy on the same machine, that is usually Docker's gateway, in `172.16.0.0/12`. Ink then believes that proxy's `X-Forwarded-For` and `X-Forwarded-Proto`, and nobody else's.
 
 ## Commands on the server

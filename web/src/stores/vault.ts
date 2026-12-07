@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { editingNoteId, flushEditor, forgetKeptStates } from "../editor/sync";
 import { api, errorMessage } from "../lib/api";
-import { Autosaver, type SaveState } from "../lib/autosave";
 import { ancestorsOf, folderWithDescendants, newId } from "../lib/folders";
 import { buildTitleIndex } from "../lib/links";
 import { sanitizeFolderName, sanitizeTitle, titleKey } from "../lib/markdown";
-import type { Folder, GraphSettings, MainView, Note, PanelTab, SidebarTab } from "../lib/types";
+import type { Folder, GraphSettings, MainView, Note, PanelTab, SaveState, SidebarTab } from "../lib/types";
 
 type Status = "loading" | "ready" | "error";
 
@@ -60,7 +60,15 @@ interface VaultState {
   /** Forgets the vault that was open, before another one opens. */
   reset(canWrite: boolean): void;
   createNote(opts?: { title?: string; folderId?: string | null; content?: string; focus?: FocusTarget }): Promise<Note | null>;
-  updateContent(id: string, content: string): void;
+  /** The open note's text, from its editor (typed here, or arriving from the server). */
+  setContent(id: string, content: string): void;
+  /** Keeps text that could not be merged with the server's as a copy of the note, and says so. */
+  keepConflict(id: string, text: string): Promise<void>;
+  /** A change someone else made, from the live connection. */
+  upsertNote(note: Note): void;
+  upsertFolder(folder: Folder): void;
+  removeNote(id: string): void;
+  removeFolder(id: string): void;
   /** Resolves to an error message, or null when the rename worked. */
   renameNote(id: string, title: string): Promise<string | null>;
   moveNote(id: string, folderId: string | null): Promise<void>;
@@ -211,22 +219,29 @@ export async function openLayout(userId: string, vaultId: string) {
   await useVault.persist.rehydrate();
 }
 
-export const autosaver = new Autosaver(
-  (saveState) => useVault.setState({ saveState }),
-  // Only the timestamp comes back: the text may have changed again while the request was out.
-  (saved) =>
-    useVault.setState((s) => (s.notes[saved.id] ? { notes: { ...s.notes, [saved.id]: { ...s.notes[saved.id], updatedAt: saved.updatedAt } } } : {})),
-);
-
 export const useVault = create<VaultState>()(
   persist(
     (set, get) => {
-      /** Puts notes from the API in the store, keeping local text that hasn't been saved yet. */
+      /** Puts notes from the API in the store. The open note's text comes from its editor, which the server keeps in
+       * step, so the copy here may be older: it is left alone. */
       const mergeNotes = (incoming: Note[]) =>
         set((s) => {
           const notes = { ...s.notes };
-          for (const n of incoming) notes[n.id] = autosaver.hasPending(n.id) && notes[n.id] ? { ...n, content: notes[n.id].content } : n;
+          const editing = editingNoteId();
+          for (const n of incoming) notes[n.id] = n.id === editing && notes[n.id] ? { ...n, content: notes[n.id].content } : n;
           return { notes, structureVersion: s.structureVersion + 1 };
+        });
+
+      /** Takes notes and folders out of the store, with the history that leads to them. */
+      const forget = (noteIds: string[], folderIds: string[] = []) =>
+        set((s) => {
+          const notes = { ...s.notes };
+          const folders = { ...s.folders };
+          noteIds.forEach((id) => delete notes[id]);
+          folderIds.forEach((id) => delete folders[id]);
+          const history = s.history.filter((h) => placeExists(h, notes));
+          const activeNoteId = s.activeNoteId && notes[s.activeNoteId] ? s.activeNoteId : lastNote(history);
+          return { notes, folders, history, historyIndex: history.length - 1, activeNoteId, structureVersion: s.structureVersion + 1 };
         });
 
       const expandTo = (folderId: string | null) =>
@@ -305,6 +320,7 @@ export const useVault = create<VaultState>()(
           generation++;
           loading = null;
           layoutScope = "";
+          forgetKeptStates();
           set({ ...initialData, ...defaultLayout, canWrite });
         },
 
@@ -329,11 +345,31 @@ export const useVault = create<VaultState>()(
           }
         },
 
-        updateContent(id, content) {
+        setContent(id, content) {
           const note = get().notes[id];
-          if (!note || note.content === content || !get().canWrite) return;
+          if (!note || note.content === content) return;
           set((s) => ({ notes: { ...s.notes, [id]: { ...note, content } } }));
-          autosaver.schedule(id, content);
+        },
+
+        async keepConflict(id, text) {
+          const note = get().notes[id];
+          if (!note) return;
+          const copy = await get().createNote({ title: `${note.title} (unsaved copy)`, folderId: note.folderId, content: text, focus: "editor" });
+          if (copy) get().toast(`Some changes to “${note.title}” could not be merged with others' and are kept in “${copy.title}”`);
+        },
+
+        upsertNote: (note) => mergeNotes([note]),
+        upsertFolder: (folder) => set((s) => ({ folders: { ...s.folders, [folder.id]: folder }, structureVersion: s.structureVersion + 1 })),
+        removeNote: (id) => get().notes[id] && forget([id]),
+        removeFolder(id) {
+          const removed = folderWithDescendants(id, get().folders);
+          if (!get().folders[id]) return;
+          forget(
+            Object.values(get().notes)
+              .filter((n) => n.folderId && removed.has(n.folderId))
+              .map((n) => n.id),
+            [...removed],
+          );
         },
 
         async renameNote(id, raw) {
@@ -345,8 +381,8 @@ export const useVault = create<VaultState>()(
           if (title === note.title) return null;
           const clash = Object.values(get().notes).find((n) => n.id !== id && titleKey(n.title) === titleKey(title));
           if (clash) return `A note named “${clash.title}” already exists`;
-          // Renaming rewrites links in other notes on the server, so it has to see their latest text.
-          await autosaver.flushAll();
+          // Renaming rewrites links in other notes on the server, so it has to have the latest text typed here
+          await flushEditor();
           const still = sameVault();
           try {
             const res = await api.updateNote(id, { title });
@@ -374,7 +410,6 @@ export const useVault = create<VaultState>()(
 
         async deleteNote(id) {
           if (!get().canWrite) return get().toast(readOnly);
-          autosaver.discard(id);
           const still = sameVault();
           try {
             await api.deleteNote(id);
@@ -453,7 +488,6 @@ export const useVault = create<VaultState>()(
           if (!get().canWrite) return get().toast(readOnly);
           const removed = folderWithDescendants(id, get().folders);
           const notesInside = Object.values(get().notes).filter((n) => n.folderId && removed.has(n.folderId));
-          notesInside.forEach((n) => autosaver.discard(n.id));
           const still = sameVault();
           try {
             await api.deleteFolder(id);

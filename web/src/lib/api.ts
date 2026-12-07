@@ -38,10 +38,18 @@ export const whenSignedOut = (fn: () => void) => {
   onSignedOut = fn;
 };
 
+/** The live connection of this tab (lib/live.ts): the server tells everyone else about the changes this tab makes. */
+let liveConnection: string | null = null;
+export const setLiveConnection = (id: string | null) => {
+  liveConnection = id;
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (liveConnection) headers["X-Ink-Conn"] = liveConnection;
   try {
-    res = await fetch(BASE + path, { ...init, headers: { "Content-Type": "application/json", ...init.headers } });
+    res = await fetch(BASE + path, { ...init, headers: { ...headers, ...init.headers } });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(0, "Can't reach the Ink API. Is it running?");

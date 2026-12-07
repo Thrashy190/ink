@@ -5,6 +5,7 @@ import { keys } from "../lib/shortcuts";
 import { doneOn, onDay } from "../lib/tasks";
 import { cx, ui } from "../lib/ui";
 import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
+import { usePresence } from "../stores/presence";
 import { currentFolderId, useVault } from "../stores/vault";
 import { AccountButton } from "./Account";
 import { FileTree } from "./FileTree";
@@ -125,14 +126,17 @@ function Boards() {
 
 function SaveStatus() {
   const state = useVault((s) => s.saveState);
+  const connected = usePresence((s) => s.connected);
   const { label, dot } =
     state === "error"
-      ? { label: "Couldn't save. Retrying…", dot: "bg-danger" }
+      ? { label: "Offline: changes wait here", dot: "bg-danger" }
       : state === "saving"
         ? { label: "Saving…", dot: "bg-accent animate-pulse" }
         : state === "pending"
           ? { label: "Unsaved changes", dot: "bg-muted" }
-          : { label: "All changes saved", dot: "bg-faint" };
+          : !connected
+            ? { label: "Connecting…", dot: "bg-muted animate-pulse" }
+            : { label: "All changes saved", dot: "bg-faint" };
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-t border-line px-4 text-[13px] text-muted" role="status">
       <span className={cx("size-1.5 rounded-full", dot)} />

@@ -1,12 +1,14 @@
 // The vaults someone is in, and the one open. Everything else the app shows (notes in stores/vault.ts, the planner in
 // stores/planner.ts) belongs to the open vault: opening another starts both over.
 import { create } from "zustand";
+import { flushEditor } from "../editor/sync";
 import { errorMessage, setOpenVault, vaults as vaultsApi } from "../lib/api";
 import { newId } from "../lib/folders";
+import { live } from "../lib/live";
 import { queryClient } from "../lib/query";
-import type { Vault } from "../lib/types";
+import type { Vault, VaultRole } from "../lib/types";
 import { useSession } from "./session";
-import { autosaver, openLayout, useVault } from "./vault";
+import { openLayout, useVault } from "./vault";
 
 interface VaultsState {
   status: "loading" | "ready" | "error";
@@ -16,9 +18,12 @@ interface VaultsState {
 
   /** Loads the list and opens the vault open last time, or the first. */
   load(): Promise<void>;
-  /** Reloads the list, keeping the open vault: after its members change. */
+  /** Reloads the list, keeping the open vault while it is still in it. */
   refresh(): Promise<void>;
-  open(id: string): Promise<void>;
+  /** Someone changed this person's role in the open vault: it opens again, with what the new role allows. */
+  roleChanged(role: VaultRole): Promise<void>;
+  /** Opens a vault; again reopens the one open, keeping nothing of it (after a change of role). */
+  open(id: string, again?: boolean): Promise<void>;
   create(name: string): Promise<string | null>;
   rename(id: string, name: string): Promise<string | null>;
   /** Deletes a vault with everything in it, or leaves it; then opens another. */
@@ -49,28 +54,45 @@ export const useVaults = create<VaultsState>()((set, get) => ({
   },
 
   async refresh() {
+    let list: Vault[];
     try {
-      set({ list: await vaultsApi.list() });
+      list = await vaultsApi.list();
     } catch {
-      // The list on screen stays until the next try
+      return; // the list on screen stays until the next try
+    }
+    set({ list });
+    const openId = get().openId;
+    if (openId && !list.some((v) => v.id === openId)) {
+      useVault.getState().toast("You are no longer in that vault");
+      set({ openId: null });
+      await get().open(list[0].id);
     }
   },
 
-  async open(id) {
+  async roleChanged(role) {
+    const open = get().list.find((v) => v.id === get().openId);
+    if (!open || open.role === role) return;
+    set((s) => ({ list: s.list.map((v) => (v.id === open.id ? { ...v, role } : v)) }));
+    const id = open.id;
+    set({ openId: null });
+    await get().open(id, true);
+    useVault.getState().toast(role === "reader" ? "You can now read this vault, not change it" : `You are now ${role === "owner" ? "an owner" : "an editor"} of this vault`);
+  },
+
+  async open(id, again = false) {
     const vault = get().list.find((v) => v.id === id);
     if (!vault) return;
-    if (get().openId) {
-      // What was typed in the vault before is saved there before it closes
-      await autosaver.flushAll();
-      if (autosaver.state === "error") {
-        useVault.getState().toast("Some changes can't be saved right now: try again once they are");
-        return;
-      }
+    // What was typed in the vault before reaches the server before it closes
+    if (get().openId && !again && !(await flushEditor())) {
+      useVault.getState().toast("Some changes can't be saved right now: try again once Ink can be reached");
+      return;
     }
+    live.disconnect();
     void queryClient.cancelQueries();
     queryClient.clear();
     useVault.getState().reset(vault.role !== "reader");
     setOpenVault(id);
+    live.connect(id);
     await openLayout(userId(), id);
     localStorage.setItem(lastKey(), id);
     set({ openId: id });
@@ -115,6 +137,12 @@ export const useVaults = create<VaultsState>()((set, get) => ({
     return null;
   },
 }));
+
+// Signing in again after the session ended over the open app connects to the vault again
+useSession.subscribe((s, prev) => {
+  const openId = useVaults.getState().openId;
+  if (prev.expired && !s.expired && openId) live.connect(openId);
+});
 
 /** The open vault. */
 export const useOpenVault = () => useVaults((s) => s.list.find((v) => v.id === s.openId) ?? null);

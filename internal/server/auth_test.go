@@ -16,6 +16,7 @@ import (
 	"github.com/Thrashy190/ink/internal/auth"
 	"github.com/Thrashy190/ink/internal/auth/authtest"
 	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 	"github.com/Thrashy190/ink/internal/store/storetest"
 )
@@ -44,7 +45,7 @@ func startInk(t *testing.T, cfg config.Config) *ink {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Config.Handler = NewRouter(st, a, fstest.MapFS{"index.html": {Data: []byte("<title>Ink</title>")}})
+	srv.Config.Handler = NewRouter(st, a, live.NewHub(st), fstest.MapFS{"index.html": {Data: []byte("<title>Ink</title>")}})
 	return &ink{t: t, srv: srv, st: st, auth: a, web: newBrowser(t)}
 }
 

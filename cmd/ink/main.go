@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/server"
 	"github.com/Thrashy190/ink/internal/store"
 	"github.com/Thrashy190/ink/web"
@@ -115,9 +116,14 @@ func serve(cfg config.Config) error {
 	}
 	go auth.Run(ctx)
 
+	hub := live.NewHub(st)
+	go hub.Run(ctx)
+	// Text typed in the last moments before a stop is saved once the server stops taking requests
+	defer hub.Stop()
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.NewRouter(st, auth, web.Static()),
+		Handler:           server.NewRouter(st, auth, hub, web.Static()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errs := make(chan error, 1)

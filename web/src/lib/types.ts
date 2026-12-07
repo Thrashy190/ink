@@ -1,3 +1,6 @@
+/** Whether what was typed has reached the server: "error" when it can't be reached and changes wait here. */
+export type SaveState = "saved" | "pending" | "saving" | "error";
+
 /** What a member may do in a vault: owners also choose the members; readers only read the notes. */
 export type VaultRole = "owner" | "editor" | "reader";
 

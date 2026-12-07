@@ -1,95 +1,85 @@
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { editorBridge } from "../editor/bridge";
+import { remoteCursors, setRemoteCursors } from "../editor/cursors";
 import { createExtensions } from "../editor/extensions";
-import { refreshDecorations, remoteChange, setFocused } from "../editor/state";
+import { refreshDecorations, setFocused } from "../editor/state";
+import { NoteSync, setCurrentSync } from "../editor/sync";
+import { colorFor, usePresence } from "../stores/presence";
+import { useSession } from "../stores/session";
 import { useVault } from "../stores/vault";
 
-/** The smallest single edit that turns `a` into `b`, so the cursor stays put when text arrives from the API. */
-function diff(a: string, b: string) {
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let endA = a.length;
-  let endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  return { from: start, to: endA, insert: b.slice(start, endB) };
-}
-
 /**
- * One CodeMirror view for the whole session. Switching notes swaps its state, and the state of each
- * note is kept so that undo history and the cursor survive going back and forth.
+ * One CodeMirror view for the open vault. Switching notes swaps its state; each note's state is kept (editor/sync.ts),
+ * so undo history and the cursor survive going back and forth. The text is kept in step with the server and with
+ * whoever else has the note open.
  */
 export const Editor = memo(function Editor({ noteId }: { noteId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const noteIdRef = useRef(noteId);
-  /** Text known to be both in the editor and in the store. */
-  const syncedRef = useRef("");
-  const statesRef = useRef(new Map<string, EditorState>());
-
-  // The workspace mounts again for each vault, so whether it can be changed is known here once
-  const extensions = useMemo(() => {
-    const canWrite = useVault.getState().canWrite;
-    return [
-      createExtensions((content) => {
-        syncedRef.current = content;
-        useVault.getState().updateContent(noteIdRef.current, content);
-      }),
-      // A reader's editor takes no typing, and no change from a checkbox or a command either: only text from the API
-      EditorView.editable.of(canWrite),
-      EditorState.readOnly.of(!canWrite),
-      EditorState.changeFilter.of((tr) => canWrite || tr.annotation(remoteChange) === true),
-    ];
-  }, []);
+  const syncRef = useRef<NoteSync | null>(null);
 
   useEffect(() => {
+    // The workspace mounts again for each vault, so whether it can be changed is known here once
+    const canWrite = useVault.getState().canWrite;
+    let sync: NoteSync | null = null;
+    const extensions = [
+      createExtensions((u) => sync?.update(u)),
+      remoteCursors,
+      // A reader's editor takes no typing, and no change from a checkbox or a command either: only the server's
+      EditorView.editable.of(canWrite),
+      EditorState.readOnly.of(!canWrite),
+      EditorState.changeFilter.of((tr) => canWrite || tr.annotation(Transaction.remote) === true),
+    ];
     const view = new EditorView({ parent: hostRef.current! });
+    sync = new NoteSync({
+      view,
+      extensions,
+      onContent: (id, content) => useVault.getState().setContent(id, content),
+      onSaveState: (saveState) => useVault.setState({ saveState }),
+      onConflict: (id, text) => void useVault.getState().keepConflict(id, text),
+      onError: (message) => useVault.getState().toast(message),
+    });
     viewRef.current = view;
+    syncRef.current = sync;
+    setCurrentSync(sync);
     return () => {
+      setCurrentSync(null);
+      sync.destroy();
       editorBridge.detach(view);
       view.destroy();
-      viewRef.current = null;
+      viewRef.current = syncRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const view = viewRef.current!;
-    const previous = noteIdRef.current;
-    if (previous !== noteId) statesRef.current.set(previous, view.state);
-    noteIdRef.current = noteId;
-
-    const content = useVault.getState().notes[noteId]?.content ?? "";
-    const cached = statesRef.current.get(noteId);
-    view.setState(cached && cached.doc.toString() === content ? cached : EditorState.create({ doc: content, extensions }));
+    syncRef.current!.open(noteId, useVault.getState().notes[noteId]?.content ?? "");
     view.dispatch({ effects: setFocused.of(view.hasFocus) });
-    syncedRef.current = content;
     editorBridge.attach(view, noteId);
-  }, [noteId, extensions]);
+    showCursors(view, noteId);
+  }, [noteId]);
 
-  // Text can change without typing: a rename elsewhere rewrites links in this note.
-  useEffect(
-    () =>
-      useVault.subscribe((s, prev) => {
-        const view = viewRef.current;
-        if (!view) return;
-        const id = noteIdRef.current;
-        const note = s.notes[id];
-        if (note && note !== prev.notes[id] && note.content !== syncedRef.current) {
-          syncedRef.current = note.content;
-          const current = view.state.doc.toString();
-          if (current !== note.content) {
-            view.dispatch({ changes: diff(current, note.content), annotations: [remoteChange.of(true), Transaction.addToHistory.of(false)] });
-          }
-        }
-        // A [[link]] may have started or stopped resolving
-        if (s.structureVersion !== prev.structureVersion) view.dispatch({ effects: refreshDecorations.of(null) });
-      }),
-    [],
-  );
+  // A [[link]] may have started or stopped resolving; and other people's cursors move
+  useEffect(() => {
+    const offVault = useVault.subscribe((s, prev) => {
+      if (s.structureVersion !== prev.structureVersion) viewRef.current?.dispatch({ effects: refreshDecorations.of(null) });
+    });
+    const offPresence = usePresence.subscribe(() => viewRef.current && showCursors(viewRef.current, noteId));
+    return () => {
+      offVault();
+      offPresence();
+    };
+  }, [noteId]);
 
   return <div ref={hostRef} className="ink-editor" />;
 });
+
+function showCursors(view: EditorView, noteId: string) {
+  const me = useSession.getState().info?.user?.id;
+  const cursors = Object.values(usePresence.getState().people)
+    .filter((p) => p.note === noteId && p.user.id !== me)
+    .map((p) => ({ name: p.user.displayName || p.user.username, color: colorFor(p.user.id), anchor: p.anchor, head: p.head }));
+  view.dispatch({ effects: setRemoteCursors.of(cursors) });
+}

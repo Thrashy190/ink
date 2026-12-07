@@ -20,6 +20,7 @@ import (
 
 	"github.com/Thrashy190/ink/internal/auth"
 	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 )
 
@@ -72,6 +73,9 @@ type Auth struct {
 
 	flowsMu sync.Mutex
 	flows   map[string]pendingFlow
+
+	// hub disconnects an account disabled or deleted (set by NewRouter)
+	hub *live.Hub
 }
 
 type pendingFlow struct {
@@ -1007,6 +1011,9 @@ func (a *Auth) updateUser(c *gin.Context) {
 		return
 	}
 	slog.Info("account changed", "username", u.Username, "admin", u.IsAdmin, "disabled", u.Disabled, "by", userOf(c).Username)
+	if u.Disabled {
+		a.hub.Kick("", u.ID)
+	}
 	c.JSON(http.StatusOK, u)
 }
 
@@ -1040,6 +1047,7 @@ func (a *Auth) deleteUser(c *gin.Context) {
 		return
 	}
 	slog.Info("account deleted", "id", id, "by", userOf(c).Username)
+	a.hub.Kick("", id)
 	c.Status(http.StatusNoContent)
 }
 

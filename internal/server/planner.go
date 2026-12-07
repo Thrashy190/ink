@@ -11,38 +11,56 @@ import (
 // Areas, tasks, events and boards: the planning side of Ink.
 
 func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
+	// A change tells the person's other tabs which of their data to load again (the react-query keys in
+	// web/src/stores/planner.ts)
+	areas := h.notifyPlanner([]string{"areas"}, []string{"tasks"}, []string{"events"}, []string{"boards"})
+	tasks := h.notifyPlanner([]string{"tasks"})
+	events := h.notifyPlanner([]string{"events"})
+	boards := h.notifyPlanner([]string{"boards"}, []string{"board"}, []string{"due"})
+	board := h.notifyPlanner([]string{"board"}, []string{"due"})
+
 	api.GET("/areas", h.areas)
-	api.POST("/areas", h.createArea)
-	api.PATCH("/areas/:id", validID, h.updateArea)
-	api.DELETE("/areas/:id", validID, h.deleteArea)
+	api.POST("/areas", areas, h.createArea)
+	api.PATCH("/areas/:id", validID, areas, h.updateArea)
+	api.DELETE("/areas/:id", validID, areas, h.deleteArea)
 
 	api.GET("/tasks", h.tasks)
-	api.POST("/tasks", h.createTask)
-	api.PATCH("/tasks/:id", validID, h.updateTask)
-	api.DELETE("/tasks/:id", validID, h.deleteTask)
-	api.PUT("/tasks/:id/done/:day", validID, h.setTaskDone(true))
-	api.DELETE("/tasks/:id/done/:day", validID, h.setTaskDone(false))
+	api.POST("/tasks", tasks, h.createTask)
+	api.PATCH("/tasks/:id", validID, tasks, h.updateTask)
+	api.DELETE("/tasks/:id", validID, tasks, h.deleteTask)
+	api.PUT("/tasks/:id/done/:day", validID, tasks, h.setTaskDone(true))
+	api.DELETE("/tasks/:id/done/:day", validID, tasks, h.setTaskDone(false))
 
 	api.GET("/events", h.events)
-	api.POST("/events", h.createEvent)
-	api.PATCH("/events/:id", validID, h.updateEvent)
-	api.DELETE("/events/:id", validID, h.deleteEvent)
+	api.POST("/events", events, h.createEvent)
+	api.PATCH("/events/:id", validID, events, h.updateEvent)
+	api.DELETE("/events/:id", validID, events, h.deleteEvent)
 
 	api.GET("/boards", h.boards)
-	api.POST("/boards", h.createBoard)
+	api.POST("/boards", boards, h.createBoard)
 	api.GET("/boards/:id", validID, h.board)
-	api.PATCH("/boards/:id", validID, h.updateBoard)
-	api.DELETE("/boards/:id", validID, h.deleteBoard)
-	api.POST("/boards/:id/columns", validID, h.createColumn)
-	api.POST("/boards/:id/epics", validID, h.createEpic)
-	api.POST("/boards/:id/stories", validID, h.createStory)
-	api.PATCH("/columns/:id", validID, h.updateColumn)
-	api.DELETE("/columns/:id", validID, h.deleteColumn)
-	api.PATCH("/epics/:id", validID, h.updateEpic)
-	api.DELETE("/epics/:id", validID, h.deleteEpic)
+	api.PATCH("/boards/:id", validID, boards, h.updateBoard)
+	api.DELETE("/boards/:id", validID, boards, h.deleteBoard)
+	api.POST("/boards/:id/columns", validID, board, h.createColumn)
+	api.POST("/boards/:id/epics", validID, board, h.createEpic)
+	api.POST("/boards/:id/stories", validID, board, h.createStory)
+	api.PATCH("/columns/:id", validID, board, h.updateColumn)
+	api.DELETE("/columns/:id", validID, board, h.deleteColumn)
+	api.PATCH("/epics/:id", validID, board, h.updateEpic)
+	api.DELETE("/epics/:id", validID, board, h.deleteEpic)
 	api.GET("/stories/due", h.dueStories)
-	api.PATCH("/stories/:id", validID, h.updateStory)
-	api.DELETE("/stories/:id", validID, h.deleteStory)
+	api.PATCH("/stories/:id", validID, board, h.updateStory)
+	api.DELETE("/stories/:id", validID, board, h.deleteStory)
+}
+
+// notifyPlanner runs the handler, then, when it changed something, tells the person's other tabs (plannerChanged).
+func (h *handlers) notifyPlanner(keys ...[]string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Next()
+		if c.Writer.Status() < 300 {
+			h.plannerChanged(c, keys...)
+		}
+	}
 }
 
 // respond answers with v, or with the status err calls for.

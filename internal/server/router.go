@@ -19,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 )
 
@@ -38,6 +39,7 @@ type Store interface {
 	People(ctx context.Context) ([]store.Person, error)
 
 	Tree(ctx context.Context, sc store.Scope) (store.Tree, error)
+	Note(ctx context.Context, sc store.Scope, id string) (store.Note, error)
 	CreateNote(ctx context.Context, sc store.Scope, in store.NewNote) (store.Note, error)
 	UpdateNote(ctx context.Context, sc store.Scope, id string, patch store.NotePatch) (store.Note, []store.Note, error)
 	DeleteNote(ctx context.Context, sc store.Scope, id string) error
@@ -108,8 +110,8 @@ type Store interface {
 const maxBodyBytes = 8 << 20
 
 // NewRouter serves the API and, when web is not nil, the web app. Everything but the health check and signing in
-// needs a session.
-func NewRouter(st Store, a *Auth, web fs.FS) http.Handler {
+// needs a session. hub keeps the browsers with a vault open in step (live.go).
+func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// Gin believes every X-Forwarded-For by default; only the proxies named in INK_TRUSTED_PROXIES are believed here
@@ -118,7 +120,8 @@ func NewRouter(st Store, a *Auth, web fs.FS) http.Handler {
 	}
 	r.Use(gin.Recovery(), secure())
 
-	h := &handlers{store: st}
+	h := &handlers{store: st, hub: hub, publicURL: a.Settings().PublicURL}
+	a.hub = hub
 	open := r.Group("/api", logRequests(), limitBody(), noStore())
 	open.GET("/health", h.health)
 	open.GET("/session", a.session)
@@ -163,6 +166,7 @@ func NewRouter(st Store, a *Auth, web fs.FS) http.Handler {
 
 	v.GET("/tree", h.tree)
 	v.GET("/search", h.search)
+	v.GET("/live", h.live)
 
 	// Readers read the notes and folders; owners and editors change them
 	w := v.Group("", requireRole(store.RoleEditor))

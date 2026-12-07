@@ -224,3 +224,22 @@
   color: var(--ink-faint);
   pointer-events: none;
 }
+
+/* Other people's cursors (cursors.ts). The colour is each person's, set inline. */
+.cm-remote-caret {
+  position: relative;
+  margin: 0 -1px;
+  border-left: 2px solid;
+  pointer-events: none;
+}
+.cm-remote-name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  color: var(--ink-sidebar);
+  font: 500 11px/1.5 var(--font-sans);
+  white-space: nowrap;
+  opacity: 0.95;
+}

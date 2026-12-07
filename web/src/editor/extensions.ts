@@ -5,12 +5,12 @@ import { indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { search, searchKeymap } from "@codemirror/search";
 import { EditorState, type Extension, Prec } from "@codemirror/state";
-import { drawSelection, dropCursor, EditorView, keymap } from "@codemirror/view";
+import { drawSelection, dropCursor, EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import { useVault } from "../stores/vault";
 import { exitEmptyBlock, formattingKeymap } from "./commands";
 import { inkCompletions, renderGlyph } from "./completions";
 import { livePreview } from "./livePreview";
-import { focusTracking, remoteChange } from "./state";
+import { focusTracking } from "./state";
 import { TagSyntax, WikiLinkSyntax } from "./syntax";
 import { inkHighlightStyle, inkTheme } from "./theme";
 
@@ -71,7 +71,8 @@ const interactions = EditorView.domEventHandlers({
   },
 });
 
-export function createExtensions(onDocChange: (content: string) => void): Extension[] {
+/** Everything a note's editor has. onUpdate sees every update: editor/sync.ts sends what was typed. */
+export function createExtensions(onUpdate: (u: ViewUpdate) => void): Extension[] {
   return [
     focusTracking,
     history(),
@@ -99,8 +100,6 @@ export function createExtensions(onDocChange: (content: string) => void): Extens
     interactions,
     inkTheme,
     EditorView.contentAttributes.of({ spellcheck: "true", autocapitalize: "sentences", "aria-label": "Note content" }),
-    EditorView.updateListener.of((u) => {
-      if (u.docChanged && !u.transactions.some((tr) => tr.annotation(remoteChange))) onDocChange(u.state.doc.toString());
-    }),
+    EditorView.updateListener.of(onUpdate),
   ];
 }

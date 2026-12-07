@@ -28,6 +28,12 @@ type NotePatch struct {
 	FolderID *string
 }
 
+// Note is one note of the vault.
+func (s *Store) Note(ctx context.Context, sc Scope, id string) (Note, error) {
+	n, err := scanNote(s.pool.QueryRow(ctx, `SELECT `+noteColumns+` FROM notes WHERE id = $1 AND vault_id = $2`, id, sc.VaultID))
+	return n, orNotFound(err, "note")
+}
+
 func titleTaken(title string) string { return fmt.Sprintf("a note named %q already exists", title) }
 
 func (s *Store) CreateNote(ctx context.Context, sc Scope, in NewNote) (Note, error) {

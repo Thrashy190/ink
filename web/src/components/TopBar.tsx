@@ -4,7 +4,9 @@ import { keys } from "../lib/shortcuts";
 import { cx, ui } from "../lib/ui";
 import { useBoards } from "../stores/planner";
 import { useActiveNote } from "../stores/selectors";
+import { colorFor, usePeopleIn } from "../stores/presence";
 import { placeExists, useVault } from "../stores/vault";
+import { Avatar } from "../views/People";
 import { IconButton } from "./ui";
 
 /** The page's header: going back and forward, where the page is, and the details panel. */
@@ -48,6 +50,7 @@ export function TopBar() {
           </>
         ) : null}
       </nav>
+      {view === "editor" && note && <PeopleHere noteId={note.id} />}
       {view === "editor" && note && (
         <IconButton
           icon={SidebarSimple}
@@ -58,5 +61,22 @@ export function TopBar() {
         />
       )}
     </header>
+  );
+}
+
+/** Who else has this note open, each in the colour of their cursor. */
+function PeopleHere({ noteId }: { noteId: string }) {
+  const people = usePeopleIn(noteId);
+  if (!people.length) return null;
+  const names = people.map((p) => p.user.displayName || p.user.username).join(", ");
+  return (
+    <div className="mr-1 flex items-center -space-x-1.5" role="group" aria-label={`Also here: ${names}`} title={`Also here: ${names}`}>
+      {people.slice(0, 4).map((p) => (
+        <span key={p.user.id} className="rounded-full ring-2" style={{ ["--tw-ring-color" as string]: colorFor(p.user.id) }}>
+          <Avatar user={p.user} size={22} />
+        </span>
+      ))}
+      {people.length > 4 && <span className="pl-2.5 text-[12.5px] text-muted">+{people.length - 4}</span>}
+    </div>
   );
 }

@@ -6,7 +6,8 @@ import { folderPath } from "../lib/folders";
 import { plainSnippet } from "../lib/markdown";
 import type { SearchHit } from "../lib/types";
 import { cx, ui } from "../lib/ui";
-import { autosaver, useVault } from "../stores/vault";
+import { flushEditor } from "../editor/sync";
+import { useVault } from "../stores/vault";
 import { Highlighted, IconButton } from "./ui";
 
 /** Full-text search, done by Postgres through the API. It takes the place of the notes in the sidebar. */
@@ -33,8 +34,8 @@ export function SearchPanel() {
     const timer = setTimeout(async () => {
       setBusy(true);
       try {
-        // Edits waiting for autosave aren't on the server yet
-        await autosaver.flushAll();
+        // What was just typed may not be on the server yet
+        await flushEditor(1000);
         setHits(await api.search(q, ctrl.signal));
         setError(null);
       } catch (err) {

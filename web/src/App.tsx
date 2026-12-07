@@ -16,7 +16,8 @@ import { TopBar } from "./components/TopBar";
 import { useShortcuts } from "./lib/shortcuts";
 import { ui } from "./lib/ui";
 import { useSession } from "./stores/session";
-import { autosaver, useVault } from "./stores/vault";
+import "./stores/liveEvents";
+import { useVault } from "./stores/vault";
 import { useVaults } from "./stores/vaults";
 
 /** What to show before the notes: the setup screen, signing in, or setting a password from a link. */
@@ -68,14 +69,12 @@ function Workspace() {
 
   useEffect(() => {
     void useVaults.getState().load();
-    const flush = () => autosaver.flushOnExit();
-    const onHide = () => document.visibilityState === "hidden" && void autosaver.flushAll();
-    window.addEventListener("pagehide", flush);
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      document.removeEventListener("visibilitychange", onHide);
+    // Changes go to the server as they are typed; the browser asks before closing while some have not arrived
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (useVault.getState().saveState !== "saved") e.preventDefault();
     };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
   }, []);
 
   if (status === "error") return <Failed title="Ink can't load your vaults" message={error} retry={() => void useVaults.getState().load()} />;

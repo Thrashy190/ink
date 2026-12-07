@@ -1,8 +1,5 @@
-import { Annotation, StateEffect, StateField } from "@codemirror/state";
+import { StateEffect, StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-
-/** Marks changes that came from the API (a rename elsewhere rewrote this note's links), so they aren't saved back. */
-export const remoteChange = Annotation.define<boolean>();
 
 /** Asks the live preview to redraw, e.g. after a note is created and a [[link]] to it now resolves. */
 export const refreshDecorations = StateEffect.define<null>();

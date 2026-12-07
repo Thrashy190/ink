@@ -2,10 +2,11 @@
 
 Ink is one Go program and a Postgres database. The program serves a JSON API under `/api` and the web app, which is built with Vite and compiled into the binary (`web/embed.go`).
 
-Everything written and planned lives in a **vault**. The web app opens one at a time (`stores/vaults.ts`) and every request for its contents goes under `/api/vaults/:vault/`. Inside it, the app keeps two kinds of data. **Notes and folders** are loaded once and kept in a zustand store (`stores/vault.ts`): links, backlinks, the graph and the outline are computed in the browser, and changes go back to the API as they happen. **Areas, tasks, events and boards** are read per screen with react-query (`stores/planner.ts`), by date range or by board, and changed through functions that update the cached copy first and refetch afterwards.
+Everything written and planned lives in a **vault**. The web app opens one at a time (`stores/vaults.ts`) and every request for its contents goes under `/api/vaults/:vault/`, beside a WebSocket that keeps it live (`/api/vaults/:vault/live`). Inside it, the app keeps two kinds of data. **Notes and folders** are loaded once and kept in a zustand store (`stores/vault.ts`): links, backlinks, the graph and the outline are computed in the browser, and changes go back to the API as they happen. **Areas, tasks, events and boards** are read per screen with react-query (`stores/planner.ts`), by date range or by board, and changed through functions that update the cached copy first and refetch afterwards.
 
 ```
 browser ──HTTP──▶ ink (Go + Gin) ──pgx──▶ Postgres
+        ◀──WS──▶   ├─ /api/vaults/:vault/live   the open vault, live (internal/live)
                    ├─ /api/*        JSON API, behind a session
                    ├─ /auth/oidc/*  signing in with an OpenID Connect provider ──▶ the provider
                    └─ /*            web app, embedded in the binary
@@ -17,15 +18,16 @@ browser ──HTTP──▶ ink (Go + Gin) ──pgx──▶ Postgres
 |---|---|
 | `cmd/ink` | The `ink` command: `serve`, `healthcheck` (used by the Docker image), `version`; `user` and `auth` to manage accounts from the server, and `vault` to give a vault an owner again |
 | `internal/server` | Gin routes and handlers, signing in and sessions (`auth.go`), vaults and who may do what in them (`vaults.go`), security headers, and serving the embedded web app |
+| `internal/live` | The hub every open vault is connected to: the text of the notes being edited, who is where, and messages about what changed |
 | `internal/auth` | Password hashing (Argon2id), random tokens, the limit on wrong guesses, and the OpenID Connect client; `authtest` is a fake provider for tests |
 | `internal/store` | Postgres: accounts and sessions, vaults and their members, notes and folders, areas, tasks, events, boards; migrations (`migrations/*.sql`, applied on start) and the welcome notes (`seed/`) |
 | `internal/markdown` | Reading `[[links]]` and rewriting them when a note is renamed |
 | `internal/config` | Settings from the environment ([configuration.md](configuration.md)) |
-| `web/src/editor` | The CodeMirror editor: live preview, slash commands, link suggestions, shortcuts |
+| `web/src/editor` | The CodeMirror editor: live preview, slash commands, link suggestions, shortcuts; keeping the open note in step with the server (`sync.ts`) and other people's cursors (`cursors.ts`) |
 | `web/src/components` | Sidebar, file tree, search, header, details panel, graph canvas, quick switcher |
 | `web/src/views` | Whole screens: Today, the calendar, a board, a note and the graph; setting up and signing in (`Auth.tsx`); the admin's People screen |
-| `web/src/stores` | Who is signed in (`session.ts`), their vaults and the open one (`vaults.ts`), its notes and navigation (`vault.ts`, zustand), the planner's data (`planner.ts`, react-query), daily notes (`daily.ts`) |
-| `web/src/lib` | API client, autosave, dates (`dates.ts`), what a task means on a day (`tasks.ts`), Markdown helpers, link index, graph data (mentions, hierarchy and both together), shared styles (`ui.ts`) |
+| `web/src/stores` | Who is signed in (`session.ts`), their vaults and the open one (`vaults.ts`), its notes and navigation (`vault.ts`, zustand), the planner's data (`planner.ts`, react-query), daily notes (`daily.ts`), who else is in the vault (`presence.ts`), and what the live connection says changed (`liveEvents.ts`) |
+| `web/src/lib` | API client, the live connection (`live.ts`), dates (`dates.ts`), what a task means on a day (`tasks.ts`), Markdown helpers, link index, graph data (mentions, hierarchy and both together), shared styles (`ui.ts`) |
 | `web/src/styles.css` | Design tokens (colours, fonts) and base rules |
 
 ## How signing in works
@@ -50,12 +52,20 @@ A vault has members, each an **owner**, **editor** or **reader**. Its notes and 
 - **Each account starts with a vault** of its own, made in the transaction that creates the account (`startVaults`), with the welcome notes when `INK_SEED` is on. Migrating from Ink 0.3, everything it held went to the first admin's vault.
 - **In the browser**, switching vaults saves what was typed, forgets the vault before (notes, cached planner data, the editor's per-note state) and mounts the workspace again for the new one. The layout (open note, folders open, panels) is kept in localStorage for each person and vault.
 
-## How saving works
+## How editing together works
 
-1. Typing changes the note in the browser at once. `lib/autosave.ts` waits 600 ms after the last key, then sends the text with `PATCH /api/vaults/:vault/notes/:id`, one request per note at a time and in order.
-2. A failed save is retried every 4 seconds, and the latest text always wins. The sidebar says whether everything is saved.
-3. When the tab is hidden or closed, what is still waiting is sent with `keepalive`, so it arrives even as the page goes away.
-4. Creating, renaming, moving and deleting wait for the server's answer instead, because they can fail for reasons the browser cannot see, such as a title that is already taken.
+Each tab with a vault open keeps a WebSocket to it (`lib/live.ts`), which reconnects by itself. Ink's server is the authority for every note someone has open, with the protocol of [@codemirror/collab](https://codemirror.net/examples/collab/):
+
+1. Opening a note asks the hub for it (`open`). The hub reads it from Postgres the first time and answers with its text, a version, and an **epoch** that names this copy in memory.
+2. What is typed is sent at once as changes (`push`, CodeMirror's `ChangeSet` in JSON), with the version they start from. The hub takes them only if that is its latest version, applies them to its copy (counting positions in UTF-16 units, as JavaScript does), and sends them to everyone with the note open, the sender too: that is how the sender knows they were taken.
+3. If someone else's changes came first, the hub says no; the browser receives theirs, moves its own over them (`receiveUpdates`) and sends again. Nobody's typing is lost and everyone ends with the same text.
+4. The hub saves a note to Postgres 1.5 s after its last change, and everything unsaved when Ink stops. It remembers the last thousand changes of each note, so a browser that reconnects gets only what it missed (`open` with the version and epoch it has); otherwise it gets the whole text again. Text typed while disconnected stays in the editor and is sent on reconnecting. If the server's copy changed in a way it cannot be merged with (Ink restarted while two people kept typing offline), the browser keeps its text as a copy of the note and says so.
+5. A rename holds every note of the vault still (`Hub.Rename`): it saves what is in memory, rewrites the links in Postgres, then gives the rewritten text to the open editors as changes from the server. `PATCH` with `content` goes through the hub too when the note is open.
+6. Readers get the changes and cannot send any: the hub checks the role of each connection, and an owner changing someone's role reaches their open tabs at once.
+
+The same connection carries **presence** (who has which note open, and their cursor and selection, drawn in each person's colour) and **what changed**: notes and folders created, renamed, moved or deleted by someone else; a person's own areas, tasks, events and boards changed in another of their tabs (the server names the react-query keys to load again); vaults renamed or shared; a role changed. A request that changes something carries its tab's connection (`X-Ink-Conn`), so that tab is not told about its own change. Taking someone out of a vault, disabling their account or ending their session closes their connection; the server also checks the session every minute.
+
+Creating, renaming, moving and deleting go through the REST API and wait for its answer, because they can fail for reasons the browser cannot see, such as a title that is already taken.
 
 ## How renaming works
 
@@ -80,4 +90,6 @@ Days are plain dates (`2026-12-05`) and times are plain wall-clock times (`09:30
 - **The month view counts one-off tasks**, because a daily task would fill every cell; the week view and the day panel list them all.
 - **Sessions in Postgres, not signed cookies.** Signing out, disabling someone or changing a password ends sessions at once, everywhere.
 - **The OIDC flows in progress live in memory.** A sign-in started before a restart has to start again; Ink runs as one process, so nothing else needs them.
+- **The open notes live in memory too**, in the hub, because Ink runs as one process. Running two copies of Ink against one database would give each its own idea of a note's latest version.
+- **A WebSocket, not server-sent events.** Browsers allow six HTTP/1.1 connections to a server; a WebSocket does not count against them, so many tabs work even without HTTP/2. It carries both directions, so typing does not wait for a request each time. Being a GET, it is not covered by the cross-site protection: the upgrade checks that the `Origin` is Ink's own.
 - **One binary serves everything.** The web app is embedded with `go:embed`, so there is no separate web server to configure and the image is a single static binary on a distroless base. Paths that are not files get `index.html`, so the app's own addresses work when reloaded.

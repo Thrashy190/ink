@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/Thrashy190/ink/internal/live"
+
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,7 +19,7 @@ var builtApp = fstest.MapFS{
 
 func testRouter(t *testing.T, web fstest.MapFS) http.Handler {
 	st := &fakeStore{}
-	return NewRouter(st, fakeAuth(t, st), web)
+	return NewRouter(st, fakeAuth(t, st), live.NewHub(st), web)
 }
 
 func get(t *testing.T, web http.Handler, path string) *httptest.ResponseRecorder {

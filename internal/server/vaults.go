@@ -108,6 +108,9 @@ func (h *handlers) renameVault(c *gin.Context) {
 		return
 	}
 	v, err := h.store.RenameVault(c.Request.Context(), scopeOf(c), req.Name)
+	if err == nil {
+		h.hub.ToVault(v.ID, "", map[string]any{"t": "vaults"})
+	}
 	respond(c, http.StatusOK, v, err)
 }
 
@@ -115,6 +118,7 @@ func (h *handlers) deleteVault(c *gin.Context) {
 	err := h.store.DeleteVault(c.Request.Context(), scopeOf(c))
 	if err == nil {
 		slog.Info("vault deleted", "vault", scopeOf(c).VaultID, "by", userOf(c).Username)
+		h.hub.CloseVault(scopeOf(c).VaultID)
 	}
 	deleted(c, err)
 }
@@ -133,6 +137,10 @@ func (h *handlers) setMember(c *gin.Context) {
 	m, err := h.store.SetMember(c.Request.Context(), scopeOf(c).VaultID, userID, req.Role)
 	if err == nil {
 		slog.Info("vault member set", "vault", scopeOf(c).VaultID, "member", m.Username, "role", m.Role, "by", userOf(c).Username)
+		// Their open tabs learn their new role; everyone's list of vaults shows the new count
+		h.hub.SetRole(scopeOf(c).VaultID, userID, m.Role)
+		h.hub.ToUser("", userID, "", map[string]any{"t": "vaults"})
+		h.hub.ToVault(scopeOf(c).VaultID, "", map[string]any{"t": "vaults"})
 	}
 	respond(c, http.StatusOK, m, err)
 }
@@ -150,6 +158,8 @@ func (h *handlers) removeMember(c *gin.Context) {
 	err := h.store.RemoveMember(c.Request.Context(), scopeOf(c).VaultID, userID)
 	if err == nil {
 		slog.Info("vault member removed", "vault", scopeOf(c).VaultID, "member", userID, "by", userOf(c).Username)
+		h.hub.Kick(scopeOf(c).VaultID, userID)
+		h.hub.ToVault(scopeOf(c).VaultID, "", map[string]any{"t": "vaults"})
 	}
 	deleted(c, err)
 }
