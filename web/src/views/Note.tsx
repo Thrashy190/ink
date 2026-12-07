@@ -2,6 +2,7 @@ import { Clock, Command, Graph, Kanban, NotePencil } from "@phosphor-icons/react
 import { type RefObject, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { editorBridge } from "../editor/bridge";
 import { formatDay } from "../lib/dates";
+import { dailyDayOf } from "../lib/templates";
 import { folderPath } from "../lib/folders";
 import { countWords } from "../lib/markdown";
 import { keys } from "../lib/shortcuts";
@@ -10,6 +11,7 @@ import { useActiveNote, useLinkIndex } from "../stores/selectors";
 import { currentFolderId, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
 import type { Note, NoteTie } from "../lib/types";
 import { tieTarget } from "../stores/ties";
+import { DailyAgenda } from "../components/DailyAgenda";
 import { Editor } from "../components/Editor";
 import { Kbd } from "../components/ui";
 
@@ -53,6 +55,7 @@ function NoteView({ note }: { note: Note }) {
         <article className="mx-auto max-w-[var(--ink-note-width,740px)] px-8 pt-16 pb-[40vh] sm:px-12">
           <TitleInput key={note.id} note={note} inputRef={titleRef} />
           <Details note={note} />
+          <DayOfNote note={note} />
           <Editor noteId={note.id} />
         </article>
       </div>
@@ -118,6 +121,15 @@ function TitleInput({ note, inputRef }: { note: Note; inputRef: RefObject<HTMLTe
       {error && <p className="mt-1 text-[15px] text-danger">{error}</p>}
     </div>
   );
+}
+
+/** A daily note shows what its day holds, above its text. */
+function DayOfNote({ note }: { note: Note }) {
+  const format = useVault((s) => s.settings.daily?.format ?? "YYYY-MM-DD");
+  const guest = useVault((s) => s.guest !== null);
+  const day = dailyDayOf(note.title, format);
+  // A guest has no tasks or events in the vault
+  return day && !guest ? <DailyAgenda day={day} /> : null;
 }
 
 /** The line under the title: where the note is, how long it is, how many notes link to it, and when it last changed. */
