@@ -81,6 +81,8 @@ interface VaultState {
   /** The calendar page open; null: the calendar of everything. */
   activeCalendarId: string | null;
   activeDiagramId: string | null;
+  /** The folder open as a project. */
+  activeProjectId: string | null;
   /** The calendars hidden from the calendar of everything and from Today (MY_EVENTS, lib/calendars.ts, for the
    * person's own events). */
   hiddenCalendars: Record<string, true>;
@@ -188,6 +190,8 @@ interface VaultState {
   go(place: Place): void;
   openBoard(id: string): void;
   openStory(boardId: string, storyId: string): void;
+  /** Opens a folder as a project: its notes, boards, calendars and how far along it is. */
+  openProject(folderId: string): void;
   /** Opens a card a link names: a story on its board, or an epic's page. */
   openCard(card: CardRef): void;
   /** Opens an event in the calendar, on a day of it (a routine's next, when none is given). */
@@ -256,6 +260,7 @@ const defaultLayout = {
   activeBoardId: null,
   activeCalendarId: null,
   activeDiagramId: null,
+  activeProjectId: null,
   hiddenCalendars: {},
   foldedSections: {},
   view: "today" as MainView,
@@ -309,6 +314,7 @@ export const notePlace = (id: string): Place => `note:${id}`;
 export const boardPlace = (id: string): Place => `board:${id}`;
 export const calendarPlace = (id: string): Place => `calendar:${id}`;
 export const diagramPlace = (id: string): Place => `diagram:${id}`;
+export const projectPlace = (id: string): Place => `project:${id}`;
 
 /** Opens Settings at what is the person's own: theme, notes, clock, keys… */
 export function openMySettings() {
@@ -325,6 +331,7 @@ function placeState(place: Place, notes: Record<string, Note>): Partial<VaultSta
   if (place.startsWith("board:")) return { view: "board", activeBoardId: place.slice(6) };
   if (place.startsWith("calendar:")) return { view: "calendar", activeCalendarId: place.slice(9) };
   if (place.startsWith("diagram:")) return { view: "diagram", activeDiagramId: place.slice(8) };
+  if (place.startsWith("project:")) return { view: "project", activeProjectId: place.slice(8) };
   if (place === "calendar") return { view: "calendar", activeCalendarId: null };
   if (place === "today" || place === "graph" || place === "people" || place === "activity" || place === "settings") return { view: place };
   return null;
@@ -439,6 +446,7 @@ export const useVault = create<VaultState>()(
         activeBoardId: null,
         activeCalendarId: null,
         activeDiagramId: null,
+        activeProjectId: null,
         hiddenCalendars: {},
         foldedSections: {},
         view: "today",
@@ -499,6 +507,7 @@ export const useVault = create<VaultState>()(
                   s.activeBoardId,
                   s.activeCalendarId && vault.calendars.some((c) => c.id === s.activeCalendarId) ? s.activeCalendarId : null,
                   s.activeDiagramId && vault.diagrams.some((d) => d.id === s.activeDiagramId) ? s.activeDiagramId : null,
+                  s.activeProjectId && folders[s.activeProjectId] ? s.activeProjectId : null,
                 ),
               }));
               if (active) {
@@ -1006,6 +1015,10 @@ export const useVault = create<VaultState>()(
           set({ focusStoryId: storyId });
         },
 
+        openProject(folderId) {
+          get().go(projectPlace(folderId));
+        },
+
         openCard(card) {
           get().go(boardPlace(card.boardId));
           set(card.kind === "epic" ? { focusEpicId: card.id } : { focusStoryId: card.id });
@@ -1111,6 +1124,7 @@ export const useVault = create<VaultState>()(
         activeBoardId: s.activeBoardId,
         activeCalendarId: s.activeCalendarId,
         activeDiagramId: s.activeDiagramId,
+        activeProjectId: s.activeProjectId,
         hiddenCalendars: s.hiddenCalendars,
         view: s.view,
         expanded: s.expanded,
@@ -1147,6 +1161,7 @@ function startingPlace(
   boardId: string | null,
   calendarId: string | null,
   diagramId: string | null,
+  projectId: string | null = null,
 ): Pick<VaultState, "view" | "history" | "historyIndex" | "activeCalendarId"> {
   if (start === "today" || start === "calendar") return { view: start, history: [start], historyIndex: 0, activeCalendarId: null };
   if (start === "note") view = "editor";
@@ -1157,6 +1172,8 @@ function startingPlace(
         ? boardId && boardPlace(boardId)
         : view === "diagram"
           ? diagramId && diagramPlace(diagramId)
+          : view === "project"
+            ? projectId && projectPlace(projectId)
           : view === "calendar" && calendarId
             ? calendarPlace(calendarId)
             : view;

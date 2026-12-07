@@ -1,21 +1,22 @@
 import {
-  ArrowSquareOut,
   ArrowsInLineVertical,
+  ArrowSquareOut,
   CalendarBlank,
-  FlowArrow,
-  PushPin,
-  PushPinSlash,
   CaretRight,
   Eye,
   EyeSlash,
   FilePdf,
   FilePlus,
   FileText,
+  FlowArrow,
   Folder as FolderIcon,
   FolderOpen,
   FolderPlus,
   Image as ImageIcon,
+  Kanban,
   PencilSimple,
+  PushPin,
+  PushPinSlash,
   Share as ShareIcon,
   SquaresFour,
   Trash,
@@ -212,6 +213,10 @@ export function FileTree() {
       );
     }
     if (row?.kind === "file") add({ label: "Open", icon: ArrowSquareOut, onSelect: () => s.openAttachment(row.id) });
+    if (row?.kind === "folder") {
+      if (items.length) add("separator");
+      add({ label: "Open as a project", icon: Kanban, onSelect: () => s.openProject(row.id) });
+    }
     if (row && row.kind !== "folder" && row.kind !== "file") {
       const pin = { kind: row.kind, id: row.id };
       const pinned = isPinned(queryClient.getQueryData<Pin[]>(["pins"]), pin);

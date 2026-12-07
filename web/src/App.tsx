@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { BoardView } from "./views/Board";
 import { CalendarView } from "./views/Calendar";
 import { DiagramView } from "./views/Diagram";
+import { ProjectView } from "./views/Project";
 import { GraphView } from "./views/Graph";
 import { NotePane } from "./views/Note";
 import { TodayView } from "./views/Today";
@@ -122,6 +123,8 @@ function VaultWorkspace() {
           <BoardView />
         ) : view === "diagram" ? (
           <DiagramView />
+        ) : view === "project" ? (
+          <ProjectView />
         ) : view === "people" ? (
           <PeopleView />
         ) : view === "activity" ? (

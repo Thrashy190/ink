@@ -26,13 +26,25 @@ export function TopBar() {
   const boardPage = useVault((s) => (s.activeBoardId ? s.boardPages[s.activeBoardId] : undefined));
   const calendar = useVault((s) => (s.view === "calendar" && s.activeCalendarId ? s.calendars[s.activeCalendarId] : undefined));
   const diagram = useVault((s) => (s.view === "diagram" && s.activeDiagramId ? s.diagrams[s.activeDiagramId] : undefined));
+  const project = useVault((s) => (s.view === "project" && s.activeProjectId ? s.folders[s.activeProjectId] : undefined));
   const board = useBoards().data?.find((b) => b.id === activeBoardId) ?? boardPage;
   const s = useVault.getState();
   const sidebarKeys = useKeys("sidebar");
   const backKeys = useKeys("back");
   const forwardKeys = useKeys("forward");
   // A page of the tree shows where it is, as a note does
-  const page = view === "editor" ? note && { folderId: note.folderId, name: note.title } : view === "board" && board?.place === "tree" ? board : view === "calendar" ? calendar : view === "diagram" ? diagram : undefined;
+  const page =
+    view === "editor"
+      ? note && { folderId: note.folderId, name: note.title }
+      : view === "board" && board?.place === "tree"
+        ? board
+        : view === "calendar"
+          ? calendar
+          : view === "diagram"
+            ? diagram
+            : view === "project"
+              ? project && { folderId: project.parentId, name: project.name }
+              : undefined;
   const path = page ? folderPath(page.folderId, folders) : [];
   const place = page ? undefined : { graph: "Graph", today: "Today", calendar: "Calendar", people: "People", activity: "Activity", settings: "Settings" }[view as string];
 
