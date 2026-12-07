@@ -64,6 +64,8 @@ interface Props {
   data: GraphData;
   activeId: string | null;
   colorByFolder?: boolean;
+  /** Colours of the vault's groups, by node (lib/graph.ts groupColors); before those by folder. */
+  groupColors?: Map<string, string>;
   repel?: number;
   linkDistance?: number;
   /** The small graph in the side panel: tighter fit and labels always on. */
@@ -77,7 +79,7 @@ interface Props {
  * A force-directed graph drawn on a canvas: drag nodes, drag the background to pan, scroll to zoom. Folders are
  * squares; when the graph has both kinds of links, the ones from a folder to what it holds are dashed.
  */
-export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180, linkDistance = 70, compact = false, fitKey, onNodeClick }: Props) {
+export function GraphCanvas({ data, activeId, colorByFolder = false, groupColors, repel = 180, linkDistance = 70, compact = false, fitKey, onNodeClick }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const simRef = useRef<Simulation<SimNode, SimLink> | null>(null);
@@ -99,12 +101,12 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
     frame: 0,
     drag: null as null | { mode: "pan" | "node"; node?: SimNode; x: number; y: number; moved: boolean },
   }).current;
-  const props = useRef({ activeId, colorByFolder, compact, onNodeClick });
+  const props = useRef({ activeId, colorByFolder, groupColors, compact, onNodeClick });
   const shown = useTheme((s) => s.shown);
   const accent = useTheme((s) => s.accent);
   const colors = useRef<Colors | null>(null);
   useLayoutEffect(() => {
-    props.current = { activeId, colorByFolder, compact, onNodeClick };
+    props.current = { activeId, colorByFolder, groupColors, compact, onNodeClick };
   });
 
   const draw = useCallback(() => {
@@ -114,7 +116,7 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
     const { w, h } = st.size;
     const dpr = window.devicePixelRatio || 1;
     const { x, y, k } = st.transform;
-    const { activeId, colorByFolder, compact } = props.current;
+    const { activeId, colorByFolder, groupColors, compact } = props.current;
     const COLORS = (colors.current ??= readColors());
     const focus = st.hover;
     const near = focus ? st.neighbors.get(focus.id) : undefined;
@@ -155,7 +157,7 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
     for (const n of st.nodes) {
       const lit = !focus || n === focus || near?.has(n.id);
       ctx.globalAlpha = lit ? 1 : 0.22;
-      const groupColor = colorByFolder && n.group ? st.groupColor.get(n.group) : undefined;
+      const groupColor = groupColors?.get(n.id) ?? (colorByFolder && n.group ? st.groupColor.get(n.group) : undefined);
       ctx.fillStyle =
         n === focus || n.id === activeId || n.kind === "root"
           ? COLORS.accent
@@ -333,7 +335,7 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
     // `data` is read through `signature`, so a new object with the same graph doesn't restart the layout.
   }, [signature, fitKey, st, fit, requestDraw]);
 
-  useEffect(() => requestDraw(), [activeId, colorByFolder, requestDraw]);
+  useEffect(() => requestDraw(), [activeId, colorByFolder, groupColors, requestDraw]);
   useEffect(() => {
     colors.current = readColors();
     requestDraw();

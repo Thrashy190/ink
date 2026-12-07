@@ -167,6 +167,22 @@ type VaultSettings struct {
 	Daily DailyNotes `json:"daily"`
 	// BoardColumns are the columns new boards start with
 	BoardColumns []ColumnTemplate `json:"boardColumns"`
+	// Graph is how the vault's graph looks for everyone in it
+	Graph GraphLook `json:"graph"`
+}
+
+// GraphLook: groups colour the notes that match them (the first one wins), and the forces lay the graph out; 0 is
+// Ink's.
+type GraphLook struct {
+	Groups       []GraphGroup `json:"groups"`
+	Repel        int          `json:"repel"`
+	LinkDistance int          `json:"linkDistance"`
+}
+
+// GraphGroup is a search, "folder:Projects" for what is in a folder or words of a title, and its colour.
+type GraphGroup struct {
+	Query string `json:"query"`
+	Color string `json:"color"`
 }
 
 // ColumnTemplate is a column new boards start with: its name, and whether its cards are to do, in progress or done.
@@ -259,6 +275,9 @@ func (s *Store) VaultSettings(ctx context.Context, sc Scope) (VaultSettings, err
 	if len(out.BoardColumns) == 0 {
 		out.BoardColumns = DefaultSettings.BoardColumns
 	}
+	if out.Graph.Groups == nil {
+		out.Graph.Groups = []GraphGroup{}
+	}
 	return out, nil
 }
 
@@ -305,6 +324,28 @@ func (s *Store) SetVaultSettings(ctx context.Context, sc Scope, v VaultSettings)
 	}
 	if len(v.BoardColumns) > 12 {
 		return VaultSettings{}, invalid("new boards start with up to 12 columns")
+	}
+	if len(v.Graph.Groups) > 20 {
+		return VaultSettings{}, invalid("the graph has up to 20 groups")
+	}
+	for i, g := range v.Graph.Groups {
+		query, err := requireText(g.Query, 200, "a group's search")
+		if err != nil {
+			return VaultSettings{}, err
+		}
+		if v.Graph.Groups[i].Color, err = cleanColor(g.Color); err != nil {
+			return VaultSettings{}, err
+		}
+		v.Graph.Groups[i].Query = query
+	}
+	if v.Graph.Groups == nil {
+		v.Graph.Groups = []GraphGroup{}
+	}
+	if r := v.Graph.Repel; r != 0 && (r < 40 || r > 600) {
+		return VaultSettings{}, invalid("the graph's repel force is from 40 to 600")
+	}
+	if d := v.Graph.LinkDistance; d != 0 && (d < 20 || d > 220) {
+		return VaultSettings{}, invalid("the graph's link distance is from 20 to 220")
 	}
 	for i, col := range v.BoardColumns {
 		name, err := requireText(col.Name, 60, "a column's name")

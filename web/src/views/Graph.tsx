@@ -1,6 +1,7 @@
-import { Crosshair, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
-import { buildCombined, buildGraphData, buildHierarchy, type GraphNode } from "../lib/graph";
+import { Crosshair, MagnifyingGlass, Plus, SlidersHorizontal, X } from "@phosphor-icons/react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { buildCombined, buildGraphData, buildHierarchy, type GraphGroup, type GraphNode, groupColors } from "../lib/graph";
+import { PALETTE } from "../lib/palette";
 import { currentPages, useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 import { useOpenVault } from "../stores/vaults";
@@ -25,8 +26,21 @@ export function GraphView() {
   const files = useVault((s) => s.attachments);
   const attachments = useMemo(() => Object.values(files), [files]);
   const activeId = useVault((s) => s.activeNoteId);
-  const settings = useVault((s) => s.graph);
+  const local = useVault((s) => s.graph);
   const setGraph = useVault((s) => s.setGraph);
+  // The vault's look, chosen by its owners: groups, and forces that win over each person's own
+  const look = useVault((s) => s.settings.graph);
+  const owner = useVault((s) => s.role === "owner" && !s.guest);
+  const settings = useMemo(() => ({ ...local, repel: look?.repel || local.repel, linkDistance: look?.linkDistance || local.linkDistance }), [local, look]);
+  const groups = useMemo(() => look?.groups ?? [], [look]);
+  const saveLook = usePatchSaver((patch: Partial<NonNullable<typeof look>>) => {
+    const current = useVault.getState().settings.graph ?? { groups: [], repel: 0, linkDistance: 0 };
+    void useVault.getState().setSettings({ graph: { ...current, ...patch } });
+  }, 400);
+  const setForce = (patch: { repel?: number; linkDistance?: number }) => {
+    setGraph(patch);
+    if (owner) saveLook(patch);
+  };
   const [filter, setFilter] = useState("");
   const [panelOpen, setPanelOpen] = useState(true);
   const [fitSignal, setFitSignal] = useState(0);
@@ -49,6 +63,7 @@ export function GraphView() {
     [mode, structureVersion, folders, filter, collapsed, root],
   );
   const data = (linked ?? tree)!;
+  const colors = useMemo(() => groupColors(data.nodes, useVault.getState().notes, folders, groups), [data, folders, groups]);
   const count = (kind: string) => data.nodes.filter((n) => n.kind === kind).length;
   const mentions = data.links.filter((l) => l.kind === "mention").length;
   const stats = [
@@ -73,6 +88,7 @@ export function GraphView() {
         data={data}
         activeId={activeId}
         colorByFolder={settings.colorByFolder}
+        groupColors={colors}
         repel={settings.repel}
         linkDistance={settings.linkDistance}
         fitKey={`${mode}:${fitSignal}`}
@@ -117,8 +133,13 @@ export function GraphView() {
             )}
             {mode === "mentions" && <Toggle label="Notes without links" checked={settings.showOrphans} onChange={(v) => setGraph({ showOrphans: v })} />}
             <Toggle label="Colour by folder" checked={settings.colorByFolder} onChange={(v) => setGraph({ colorByFolder: v })} />
-            <Slider label="Repel force" value={settings.repel} min={40} max={600} onChange={(repel) => setGraph({ repel })} />
-            <Slider label="Link distance" value={settings.linkDistance} min={20} max={220} onChange={(linkDistance) => setGraph({ linkDistance })} />
+            <Slider label="Repel force" value={settings.repel} min={40} max={600} disabled={!owner && !!look?.repel} onChange={(repel) => setForce({ repel })} />
+            <Slider label="Link distance" value={settings.linkDistance} min={20} max={220} disabled={!owner && !!look?.linkDistance} onChange={(linkDistance) => setForce({ linkDistance })} />
+            {owner && <p className="text-[12.5px] text-muted">The forces and groups are the vault's, for everyone in it.</p>}
+            <Groups groups={groups} editable={owner} onChange={(g) => {
+              useVault.setState((s) => ({ settings: { ...s.settings, graph: { ...(s.settings.graph ?? { repel: 0, linkDistance: 0 }), groups: g } } }));
+              saveLook({ groups: g.filter((x) => x.query.trim()) });
+            }} />
             {mode !== "mentions" && (
               <p className="text-[13px] leading-relaxed text-muted">
                 {mode === "both" ? "Click a folder to fold it. The links of the notes inside then end at the folder." : "Click a folder to fold or unfold it."}
@@ -193,9 +214,10 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   );
 }
 
-function Slider({ label, value, min, max, onChange }: { label: string; value: GraphSettings["repel"]; min: number; max: number; onChange: (v: number) => void }) {
+function Slider(props: { label: string; value: GraphSettings["repel"]; min: number; max: number; disabled?: boolean; onChange: (v: number) => void }) {
+  const { label, value, min, max, disabled, onChange } = props;
   return (
-    <label className="block text-[14px] text-soft">
+    <label className={cx("block text-[14px] text-soft", disabled && "opacity-60")} title={disabled ? "Chosen by the vault's owners" : undefined}>
       <span className="flex justify-between">
         {label}
         <span className="font-mono text-[13px] text-muted tabular-nums">{value}</span>
@@ -205,9 +227,67 @@ function Slider({ label, value, min, max, onChange }: { label: string; value: Gr
         min={min}
         max={max}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
         className="mt-1 w-full accent-[var(--ink-brand)]"
       />
     </label>
+  );
+}
+
+/** Groups that colour the notes and folders they match, in order: the first one wins. */
+function Groups({ groups, editable, onChange }: { groups: GraphGroup[]; editable: boolean; onChange: (g: GraphGroup[]) => void }) {
+  if (!editable && !groups.length) return null;
+  return (
+    <div className="grid gap-1.5 border-t border-line pt-2.5">
+      <span className="text-[14px] text-soft">Groups</span>
+      {groups.map((g, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!editable}
+            aria-label="Colour: click for the next one"
+            title="Click for the next colour"
+            onClick={() => onChange(groups.map((x, j) => (j === i ? { ...x, color: PALETTE[(PALETTE.indexOf(x.color) + 1) % PALETTE.length] } : x)))}
+            className="size-5 shrink-0 rounded-full transition-transform enabled:hover:scale-110"
+            style={{ background: g.color }}
+          />
+          <input
+            aria-label="Search"
+            value={g.query}
+            readOnly={!editable}
+            placeholder="folder:Projects, or words of titles"
+            onChange={(e) => onChange(groups.map((x, j) => (j === i ? { ...x, query: e.target.value } : x)))}
+            className={cx(ui.textField, "h-7 text-[13px]")}
+          />
+          {editable && <IconButton icon={X} label="Remove the group" onClick={() => onChange(groups.filter((_, j) => j !== i))} />}
+        </div>
+      ))}
+      {editable && groups.length < 20 && (
+        <button type="button" className={cx(ui.quiet, "justify-self-start")} onClick={() => onChange([...groups, { query: "", color: PALETTE[groups.length % PALETTE.length] }])}>
+          <Plus className="size-4" /> Group
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Saves patches a moment after the last one, all of them together. */
+function usePatchSaver<P extends object>(save: (patch: P) => void, ms: number) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pending = useRef<P | null>(null);
+  const latest = useRef(save);
+  latest.current = save;
+  return useCallback(
+    (patch: P) => {
+      pending.current = { ...(pending.current ?? {}), ...patch } as P;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        const all = pending.current!;
+        pending.current = null;
+        latest.current(all);
+      }, ms);
+    },
+    [ms],
   );
 }

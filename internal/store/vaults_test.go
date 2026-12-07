@@ -300,3 +300,27 @@ func TestBoardColumnsOfAVault(t *testing.T) {
 		t.Errorf("a column that is neither to do, doing nor done: %v", err)
 	}
 }
+
+// A vault's graph colours its notes by groups, and keeps its forces, for everyone in it.
+func TestGraphLookOfAVault(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	settings := must[VaultSettings](t)(st.VaultSettings(ctx, sc))
+	settings.Graph = GraphLook{Groups: []GraphGroup{{Query: " folder:Projects ", Color: "#D4707F"}}, Repel: 300, LinkDistance: 90}
+	saved := must[VaultSettings](t)(st.SetVaultSettings(ctx, sc, settings))
+	if g := saved.Graph.Groups[0]; g.Query != "folder:Projects" || g.Color != "#d4707f" {
+		t.Errorf("a group, tidied: %+v", g)
+	}
+	for name, look := range map[string]GraphLook{
+		"a group with no search":    {Groups: []GraphGroup{{Query: " ", Color: "#d4707f"}}},
+		"a group with no colour":    {Groups: []GraphGroup{{Query: "x", Color: "pink"}}},
+		"a repel force too strong":  {Repel: 9000},
+		"a link distance too short": {LinkDistance: 5},
+	} {
+		settings.Graph = look
+		if _, err := st.SetVaultSettings(ctx, sc, settings); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

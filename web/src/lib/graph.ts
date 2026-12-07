@@ -1,5 +1,5 @@
 import type { Attachment, Folder, Note } from "./types";
-import { rootFolderOf } from "./folders";
+import { folderPath, rootFolderOf } from "./folders";
 import type { LinkIndex } from "./links";
 
 export type NodeKind = "note" | "unresolved" | "tag" | "folder" | "root" | "attachment";
@@ -251,4 +251,36 @@ function withDegrees({ nodes, links }: GraphData): GraphData {
     degree.set(l.target, (degree.get(l.target) ?? 0) + 1);
   }
   return { nodes: nodes.map((n) => ({ ...n, degree: degree.get(n.id) ?? 0 })), links };
+}
+
+/** A group of the vault's graph: a search ("folder:Projects" for what is in a folder, or words of a title) and its
+ * colour. */
+export interface GraphGroup {
+  query: string;
+  color: string;
+}
+
+/**
+ * The colour each note and folder of the graph takes from the first group it matches: "folder:Path/Inside" matches
+ * what is in that folder or the folders inside it, other words a note's title. Case is ignored.
+ */
+export function groupColors(nodes: GraphNode[], notes: Record<string, Note>, folders: Record<string, Folder>, groups: GraphGroup[]): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!groups.length) return out;
+  const path = (folderId: string | null) => folderPath(folderId, folders).join("/").toLowerCase();
+  for (const node of nodes) {
+    const note = node.kind === "note" ? notes[node.id] : undefined;
+    const where = note ? path(note.folderId) : node.kind === "folder" && folders[node.id] ? path(node.id) : null;
+    if (where === null) continue;
+    const group = groups.find((g) => {
+      const q = g.query.trim().toLowerCase();
+      if (q.startsWith("folder:")) {
+        const f = q.slice(7).trim().replace(/^\/+|\/+$/g, "");
+        return !!f && (where === f || where.startsWith(`${f}/`));
+      }
+      return !!note && !!q && note.title.toLowerCase().includes(q);
+    });
+    if (group) out.set(node.id, group.color);
+  }
+  return out;
 }

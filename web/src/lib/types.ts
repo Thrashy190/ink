@@ -167,6 +167,8 @@ export interface VaultSettings {
   daily?: { folder: string; format: string; template: string };
   /** The columns new boards start with. */
   boardColumns?: { name: string; category: ColumnCategory }[];
+  /** How the vault's graph looks for everyone: groups that colour notes (lib/graph.ts), and its forces (0: Ink's). */
+  graph?: { groups: { query: string; color: string }[]; repel: number; linkDistance: number };
   /** The largest attachment Ink accepts, in megabytes (from the server, not a vault setting). */
   uploadMaxMB?: number;
 }
