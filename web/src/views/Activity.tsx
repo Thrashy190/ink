@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import type { Activity } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { formatStamp } from "../stores/me";
 import { useVault } from "../stores/vault";
 import { useOpenVault } from "../stores/vaults";
 import { Avatar } from "./People";
@@ -76,7 +77,6 @@ function says(a: Activity): string {
 }
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** For a vault's owners: what happened in it, newest first, by day. A deleted note can be brought back from here. */
 export function ActivityView() {
@@ -150,7 +150,7 @@ export function ActivityView() {
                         <ArrowCounterClockwise className="size-4" /> Bring back
                       </button>
                     )}
-                    <span className="shrink-0 font-mono text-[12.5px] text-muted tabular-nums">{timeFormat.format(new Date(a.createdAt))}</span>
+                    <span className="shrink-0 font-mono text-[12.5px] text-muted tabular-nums">{formatStamp(a.createdAt, "time")}</span>
                   </li>
                 );
               })}

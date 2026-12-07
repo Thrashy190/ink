@@ -82,6 +82,10 @@
 - Full-text search across titles and text, with the matches highlighted. Clicking a `#tag` searches for it.
 - `Ctrl O` jumps to any note by title, or creates it.
 
+**Make it yours**
+
+- Each person chooses, in Settings, the day weeks start on (Monday, Sunday or Saturday) and a 24- or 12-hour clock. Their choices follow them to any browser.
+
 ## How it fits together
 
 ```

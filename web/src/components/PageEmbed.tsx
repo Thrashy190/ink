@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { addDays, relativeDay, today as todayOf } from "../lib/dates";
 import type { CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { useClock } from "../stores/me";
 import { isDone, useBoard, useEvents } from "../stores/planner";
 import { useVault } from "../stores/vault";
 import { KINDS } from "../views/Board";
@@ -86,6 +87,7 @@ export function BoardEmbed({ id }: { id: string }) {
 /** A calendar's events over the next two weeks, by day; the calendar opens from any of them. */
 export function CalendarEmbed({ id }: { id: string }) {
   const calendar = useVault((s) => s.calendars[id]);
+  const clock = useClock();
   const now = todayOf();
   const to = addDays(now, CALENDAR_DAYS - 1);
   const events = (useEvents(now, to).data ?? []).filter((e) => e.calendarId === id);
@@ -109,7 +111,9 @@ export function CalendarEmbed({ id }: { id: string }) {
                 {events.map((e) => (
                   <button key={e.id} type="button" onClick={() => v.openCalendar(id)} className="flex min-w-0 items-center gap-2 text-left hover:underline">
                     <span className={ui.dot} style={{ background: calendar?.color }} />
-                    <span className="w-[92px] shrink-0 font-mono text-[12.5px] text-muted">{e.starts ? `${e.starts}–${e.ends}` : "All day"}</span>
+                    <span className={cx(clock.style === "12h" ? "w-[124px]" : "w-[92px]", "shrink-0 font-mono text-[12.5px] whitespace-nowrap text-muted")}>
+                      {e.starts ? clock.span(e.starts, e.ends!) : "All day"}
+                    </span>
                     <span className="truncate text-fg">{e.title}</span>
                   </button>
                 ))}

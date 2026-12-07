@@ -1,6 +1,8 @@
 // What the person signed in chooses for themselves, in every vault (kept on the server, so it follows them).
+import { useMemo } from "react";
 import { create } from "zustand";
 import { auth, errorMessage } from "../lib/api";
+import { showHour, showSpan, showTime } from "../lib/dates";
 import type { UserSettings } from "../lib/types";
 import { useVault } from "./vault";
 
@@ -11,10 +13,10 @@ interface MeState {
 }
 
 export const useMe = create<MeState>()((set, get) => ({
-  settings: { storiesInToday: false },
+  settings: { storiesInToday: false, weekStart: 1, clock: "24h" },
   async load() {
     try {
-      set({ settings: await auth.settings() });
+      set({ settings: { ...get().settings, ...(await auth.settings()) } });
     } catch {
       // The defaults stay
     }
@@ -31,3 +33,35 @@ export const useMe = create<MeState>()((set, get) => ({
     }
   },
 }));
+
+/** Times as the person reads them, on the clock they chose. */
+export function useClock() {
+  const style = useMe((s) => s.settings.clock);
+  return useMemo(
+    () => ({
+      style,
+      time: (clock: string) => showTime(clock, style),
+      span: (from: string, to: string) => showSpan(from, to, style),
+      hour: (hour: number) => showHour(hour, style),
+    }),
+    [style],
+  );
+}
+
+const STAMPS = {
+  time: { hour: "2-digit", minute: "2-digit" },
+  dayTime: { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" },
+  full: { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+const stampFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** A moment the server recorded, in the browser's language and on the clock the person chose. */
+export function formatStamp(iso: string, kind: keyof typeof STAMPS): string {
+  const style = useMe.getState().settings.clock;
+  let format = stampFormats.get(kind + style);
+  if (!format) {
+    format = new Intl.DateTimeFormat(undefined, { ...STAMPS[kind], hourCycle: style === "12h" ? "h12" : "h23" });
+    stampFormats.set(kind + style, format);
+  }
+  return format.format(new Date(iso));
+}

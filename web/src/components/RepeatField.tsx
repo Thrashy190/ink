@@ -1,8 +1,9 @@
 import { X } from "@phosphor-icons/react";
-import { weekday } from "../lib/dates";
+import { weekday, weekOrder } from "../lib/dates";
 import { kindOf, type RepeatKind, WEEKDAY_NAMES } from "../lib/recurrence";
 import type { Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { useMe } from "../stores/me";
 import { Field } from "./forms";
 import { IconButton } from "./ui";
 
@@ -12,6 +13,7 @@ import { IconButton } from "./ui";
  */
 export function RepeatField({ day, repeat, until, onChange }: { day: Day; repeat: string; until: Day | null; onChange: (repeat: string, until: Day | null) => void }) {
   const kind = kindOf(repeat);
+  const weekStart = useMe((s) => s.settings.weekStart);
   const n = repeat.startsWith("every:") ? Number(repeat.slice(6)) : 2;
   const chosen = repeat.startsWith("weekly:") ? repeat.slice(7).split(",").map(Number) : [weekday(day)];
   const set = (next: string) => onChange(next, next ? until : null);
@@ -71,9 +73,9 @@ export function RepeatField({ day, repeat, until, onChange }: { day: Day; repeat
       </Field>
       {kind === "days" && (
         <div className="flex gap-1" role="group" aria-label="On these days">
-          {WEEKDAY_NAMES.map((name, i) => (
-            <button key={name} type="button" aria-pressed={chosen.includes(i + 1)} title={name} className={cx(ui.segment, "h-7 border border-line px-2")} onClick={() => toggle(i + 1)}>
-              {name.slice(0, 2)}
+          {weekOrder(weekStart).map((d) => (
+            <button key={d} type="button" aria-pressed={chosen.includes(d)} title={WEEKDAY_NAMES[d - 1]} className={cx(ui.segment, "h-7 border border-line px-2")} onClick={() => toggle(d)}>
+              {WEEKDAY_NAMES[d - 1].slice(0, 2)}
             </button>
           ))}
         </div>

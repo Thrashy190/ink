@@ -2,7 +2,8 @@ import { Plus, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
-import type { AttachmentPlace, VaultSettings } from "../lib/types";
+import type { ClockStyle, WeekStart } from "../lib/dates";
+import type { AttachmentPlace, UserSettings, VaultSettings } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { useMe } from "../stores/me";
 import { useVault } from "../stores/vault";
@@ -15,6 +16,17 @@ const PLACES: { value: AttachmentPlace["where"]; label: string }[] = [
   { value: "root", label: "At the root of the vault" },
 ];
 
+const WEEK_STARTS = [
+  { value: "1", label: "Monday" },
+  { value: "7", label: "Sunday" },
+  { value: "6", label: "Saturday" },
+];
+
+const CLOCKS = [
+  { value: "24h", label: "24-hour (14:30)" },
+  { value: "12h", label: "12-hour (2:30 PM)" },
+];
+
 /** Settings: for the open vault, chosen by its owners; and for this browser. */
 export function SettingsView() {
   const vault = useOpenVault();
@@ -22,7 +34,8 @@ export function SettingsView() {
   const settings = useVault((s) => s.settings);
   const showFiles = useVault((s) => s.showAttachments);
   const graph = useVault((s) => s.graph);
-  const storiesInToday = useMe((s) => s.settings.storiesInToday);
+  const me = useMe((s) => s.settings);
+  const setMine = (patch: Partial<UserSettings>) => void useMe.getState().set(patch);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -35,10 +48,12 @@ export function SettingsView() {
         </Section>
 
         <Section title="Just for you" note="Kept with your account, in every vault.">
+          <Choice label="Weeks start on" value={String(me.weekStart)} options={WEEK_STARTS} onChange={(v) => setMine({ weekStart: Number(v) as WeekStart })} />
+          <Choice label="Clock" value={me.clock} options={CLOCKS} onChange={(v) => setMine({ clock: v as ClockStyle })} />
           <Check
             label="Show in Today the stories in progress or due on your boards, and those given to you"
-            checked={storiesInToday}
-            onChange={(v) => void useMe.getState().set({ storiesInToday: v })}
+            checked={me.storiesInToday}
+            onChange={(v) => setMine({ storiesInToday: v })}
           />
         </Section>
 
@@ -58,6 +73,21 @@ function Section({ title, note, children }: { title: string; note?: string; chil
       {note && <p className="mt-1 text-[13.5px] text-muted">{note}</p>}
       <div className="mt-4 grid gap-3">{children}</div>
     </section>
+  );
+}
+
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
+  return (
+    <label className="flex items-center gap-2.5 text-[14px] text-soft">
+      <span className="w-40 shrink-0">{label}</span>
+      <select className={ui.select} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

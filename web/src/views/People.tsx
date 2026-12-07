@@ -8,6 +8,7 @@ import { auth, errorMessage } from "../lib/api";
 import { queryClient } from "../lib/query";
 import type { AuthInfo, User } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { formatStamp } from "../stores/me";
 import { useUser } from "../stores/session";
 import { useVault } from "../stores/vault";
 
@@ -35,8 +36,7 @@ export function Avatar({ user, size = 28 }: { user: Pick<User, "displayName" | "
   );
 }
 
-const when = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never";
+const when = (iso: string | null) => (iso ? formatStamp(iso, "full") : "Never");
 
 const Badge = ({ children, tone = "muted" }: { children: string; tone?: "muted" | "accent" | "danger" }) => (
   <span

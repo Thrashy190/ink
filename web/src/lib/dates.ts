@@ -31,21 +31,27 @@ export const addMonths = (day: Day, n: number): Day => {
 /** ISO weekday: Monday is 1, Sunday is 7. */
 export const weekday = (day: Day) => fromDay(day).getDay() || 7;
 
-/** The Monday of the week day is in. */
-export const startOfWeek = (day: Day) => addDays(day, 1 - weekday(day));
+/** The ISO weekday weeks start on, as each person chooses: Monday (1), Saturday (6) or Sunday (7). */
+export type WeekStart = 1 | 6 | 7;
+
+/** The first day of the week day is in. */
+export const startOfWeek = (day: Day, first: WeekStart = 1) => addDays(day, -((weekday(day) - first + 7) % 7));
+
+/** The ISO weekdays in the order a week shows them: [7, 1, 2, 3, 4, 5, 6] when it starts on Sunday. */
+export const weekOrder = (first: WeekStart = 1) => Array.from({ length: 7 }, (_, i) => ((first - 1 + i) % 7) + 1);
 
 export const startOfMonth = (day: Day) => `${day.slice(0, 8)}01`;
 
-/** The days a month view shows: whole weeks, Monday first, from the week of the 1st to the week of the last day. */
-export function monthGrid(day: Day): Day[] {
-  const first = startOfMonth(day);
-  const last = addDays(addMonths(first, 1), -1);
+/** The days a month view shows: whole weeks, from the week of the 1st to the week of the last day. */
+export function monthGrid(day: Day, first: WeekStart = 1): Day[] {
+  const start = startOfMonth(day);
+  const last = addDays(addMonths(start, 1), -1);
   const days: Day[] = [];
-  for (let d = startOfWeek(first); d <= last || weekday(d) !== 1; d = addDays(d, 1)) days.push(d);
+  for (let d = startOfWeek(start, first); d <= last || weekday(d) !== first; d = addDays(d, 1)) days.push(d);
   return days;
 }
 
-export const weekDays = (day: Day): Day[] => Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(day), i));
+export const weekDays = (day: Day, first: WeekStart = 1): Day[] => Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(day, first), i));
 
 export const daysBetween = (from: Day, to: Day) => Math.round((fromDay(to).getTime() - fromDay(from).getTime()) / 86_400_000);
 
@@ -73,3 +79,21 @@ export function relativeDay(day: Day, now: Day = today()): string {
 export const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
 
 export const clock = (mins: number) => `${pad(Math.floor(mins / 60) % 24)}:${pad(mins % 60)}`;
+
+/** How each person reads times: "14:30", or "2:30 PM". */
+export type ClockStyle = "24h" | "12h";
+
+const half = (clock: string) => (Number(clock.slice(0, 2)) < 12 ? "AM" : "PM");
+const twelve = (clock: string) => `${Number(clock.slice(0, 2)) % 12 || 12}:${clock.slice(3, 5)}`;
+
+/** A wall-clock time ("14:30") as the person reads it. */
+export const showTime = (clock: string, style: ClockStyle) => (style === "24h" ? clock : `${twelve(clock)} ${half(clock)}`);
+
+/** From one time to another: "09:00–10:30", "9:00–10:30 AM" or "11:30 AM–1:00 PM". */
+export function showSpan(from: string, to: string, style: ClockStyle): string {
+  if (style === "24h") return `${from}–${to}`;
+  return half(from) === half(to) ? `${twelve(from)}–${twelve(to)} ${half(to)}` : `${showTime(from, style)}–${showTime(to, style)}`;
+}
+
+/** The mark of an hour on a day's grid: "13:00", or "1 PM". */
+export const showHour = (hour: number, style: ClockStyle) => (style === "24h" ? clock(hour * 60) : `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`);

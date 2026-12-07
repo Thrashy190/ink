@@ -5,7 +5,7 @@ import { EventDialog, type EventDraft } from "../components/EventDialog";
 import { ColorPicker, QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
-import { addDays, addMonths, clock, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekDays } from "../lib/dates";
+import { addDays, addMonths, clock, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
 import { doneOn, onDay } from "../lib/tasks";
 import { eventColor, MY_EVENTS } from "../lib/calendars";
 import { folderPath } from "../lib/folders";
@@ -13,6 +13,7 @@ import { PALETTE } from "../lib/palette";
 import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, Task } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
+import { useClock, useMe } from "../stores/me";
 import { createTask, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 
@@ -66,7 +67,8 @@ export function CalendarView() {
   const canAdd = useVault((s) => !page || mayCreateIn(page.folderId, s));
   const calendarId = page?.id ?? null;
 
-  const days = useMemo(() => (mode === "month" ? monthGrid(cursor) : weekDays(cursor)), [mode, cursor]);
+  const weekStart = useMe((s) => s.settings.weekStart);
+  const days = useMemo(() => (mode === "month" ? monthGrid(cursor, weekStart) : weekDays(cursor, weekStart)), [mode, cursor, weekStart]);
   const items = useDays(days, !!page);
   const step = (n: number) => setCursor(mode === "month" ? addMonths(startOfMonth(cursor), n) : addDays(cursor, 7 * n));
   const title =
@@ -156,10 +158,11 @@ function MonthGrid(props: {
 }) {
   const { days, month, items, areas, selected, onSelect, onOpenEvent } = props;
   const now = todayOf();
+  const weekStart = useMe((s) => s.settings.weekStart);
   return (
     <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
       <div className="grid grid-cols-7 border-b border-line">
-        {WEEKDAY_NAMES.map((d) => (
+        {weekOrder(weekStart).map((i) => WEEKDAY_NAMES[i - 1]).map((d) => (
           <div key={d} className={cx(ui.sectionTitle, "px-2 pb-2")}>
             {d}
           </div>
@@ -215,6 +218,7 @@ function MonthGrid(props: {
 
 function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: Day; areas: Area[]; onOpen: () => void }) {
   const calendars = useVault((s) => s.calendars);
+  const { time } = useClock();
   const done = event.checkable && event.checks.includes(day);
   return (
     <button
@@ -226,7 +230,7 @@ function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: D
       className="flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12.5px] leading-5 text-fg transition-colors hover:bg-press"
     >
       <span className="h-3 w-0.5 shrink-0 rounded-full" style={{ background: eventColor(event, areas, calendars) }} />
-      {event.starts && <span className="shrink-0 font-mono text-[11.5px] text-muted">{event.starts}</span>}
+      {event.starts && <span className="shrink-0 font-mono text-[11.5px] text-muted">{time(event.starts)}</span>}
       <span className={cx("truncate", done && "text-muted line-through decoration-faint")}>{event.title}</span>
     </button>
   );
@@ -378,6 +382,7 @@ function WeekGrid(props: {
     const timer = setInterval(() => setNowMinutes(new Date().getHours() * 60 + new Date().getMinutes()), 60_000);
     return () => clearInterval(timer);
   }, []);
+  const { time, span, hour } = useClock();
   const cols = "grid-cols-[52px_repeat(7,minmax(0,1fr))]";
 
   return (
@@ -386,7 +391,7 @@ function WeekGrid(props: {
         <span />
         {days.map((d) => (
           <button key={d} type="button" onClick={() => onSelect(d)} className={cx("flex items-center gap-2 px-2 pb-2 text-left", d === selected && "text-fg")}>
-            <span className={ui.sectionTitle}>{WEEKDAY_NAMES[days.indexOf(d)]}</span>
+            <span className={ui.sectionTitle}>{WEEKDAY_NAMES[weekday(d) - 1]}</span>
             <DayNumber day={d} today={d === now} />
           </button>
         ))}
@@ -419,7 +424,7 @@ function WeekGrid(props: {
           <div className="relative">
             {Array.from({ length: 23 }, (_, h) => (
               <span key={h} className="absolute right-2 -translate-y-1/2 font-mono text-[11.5px] text-muted" style={{ top: HOUR * (h + 1) }}>
-                {clock((h + 1) * 60)}
+                {hour(h + 1)}
               </span>
             ))}
           </div>
@@ -459,14 +464,12 @@ function WeekGrid(props: {
                         {height < 34 ? (
                           <span className="block truncate">
                             <span className={cx("font-medium", e.checkable && e.checks.includes(d) && "text-muted line-through")}>{e.title}</span>{" "}
-                            <span className="font-mono text-[11.5px] text-muted">{e.starts}</span>
+                            <span className="font-mono text-[11.5px] text-muted">{time(e.starts!)}</span>
                           </span>
                         ) : (
                           <>
                             <span className={cx("block truncate font-medium", e.checkable && e.checks.includes(d) && "text-muted line-through")}>{e.title}</span>
-                            <span className="block font-mono text-[11.5px] text-muted">
-                              {e.starts}–{e.ends}
-                            </span>
+                            <span className="block font-mono text-[11.5px] text-muted">{span(e.starts!, e.ends!)}</span>
                           </>
                         )}
                       </button>

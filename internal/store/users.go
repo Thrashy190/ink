@@ -412,6 +412,36 @@ func truncate(s string, n int) string {
 type UserSettings struct {
 	// StoriesInToday shows, in Today, the stories in progress or due on the person's boards
 	StoriesInToday bool `json:"storiesInToday"`
+	// WeekStart is the ISO weekday weeks start on: 1 (Monday), 6 (Saturday) or 7 (Sunday)
+	WeekStart int `json:"weekStart"`
+	// Clock is how times read: "24h" (14:30) or "12h" (2:30 PM)
+	Clock string `json:"clock"`
+}
+
+// DefaultUserSettings are what someone who chose nothing gets.
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h"}
+
+// withDefaults fills in what was never chosen, or was saved by an older Ink.
+func (u UserSettings) withDefaults() UserSettings {
+	if u.WeekStart == 0 {
+		u.WeekStart = DefaultUserSettings.WeekStart
+	}
+	if u.Clock == "" {
+		u.Clock = DefaultUserSettings.Clock
+	}
+	return u
+}
+
+func (u UserSettings) validate() error {
+	switch u.WeekStart {
+	case 1, 6, 7:
+	default:
+		return invalid("weeks start on Monday (1), Saturday (6) or Sunday (7)")
+	}
+	if u.Clock != "24h" && u.Clock != "12h" {
+		return invalid(`the clock is "24h" or "12h"`)
+	}
+	return nil
 }
 
 func (s *Store) UserSettings(ctx context.Context, userID string) (UserSettings, error) {
@@ -421,10 +451,14 @@ func (s *Store) UserSettings(ctx context.Context, userID string) (UserSettings, 
 	}
 	var out UserSettings
 	_ = json.Unmarshal(raw, &out)
-	return out, nil
+	return out.withDefaults(), nil
 }
 
 func (s *Store) SetUserSettings(ctx context.Context, userID string, v UserSettings) (UserSettings, error) {
+	v = v.withDefaults()
+	if err := v.validate(); err != nil {
+		return UserSettings{}, err
+	}
 	raw, _ := json.Marshal(v)
 	tag, err := s.pool.Exec(ctx, `UPDATE users SET settings = $2, updated_at = now() WHERE id = $1`, userID, raw)
 	if err == nil && tag.RowsAffected() == 0 {

@@ -5,10 +5,10 @@ import { api, errorMessage } from "../lib/api";
 import { diffLines } from "../lib/diff";
 import type { Note } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { formatStamp } from "../stores/me";
 import { useVault } from "../stores/vault";
 import { Modal } from "./forms";
 
-const when = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** For a vault's owners: a note's earlier versions, each compared with the text now, and restoring one. */
 export function HistoryDialog({ note, onClose }: { note: Note; onClose: () => void }) {
@@ -25,7 +25,7 @@ export function HistoryDialog({ note, onClose }: { note: Note; onClose: () => vo
     try {
       await api.restoreVersion(note.id, id);
       onClose();
-      useVault.getState().toast(`Restored the version of ${when.format(new Date(version.data!.createdAt))}`);
+      useVault.getState().toast(`Restored the version of ${formatStamp(version.data!.createdAt, "dayTime")}`);
     } catch (err) {
       useVault.getState().toast(errorMessage(err));
       setBusy(false);
@@ -66,7 +66,7 @@ export function HistoryDialog({ note, onClose }: { note: Note; onClose: () => vo
                   onClick={() => setChosen(v.id)}
                   className="w-full rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-hover aria-pressed:bg-accent-soft"
                 >
-                  <span className="block text-[13.5px] text-fg">{when.format(new Date(v.createdAt))}</span>
+                  <span className="block text-[13.5px] text-fg">{formatStamp(v.createdAt, "dayTime")}</span>
                   <span className="block truncate text-[12.5px] text-muted">
                     {v.user ? `before ${v.user.displayName || v.user.username}'s changes` : "kept"} · {v.length} characters
                   </span>

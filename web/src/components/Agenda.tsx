@@ -5,6 +5,7 @@ import { plainLine } from "../lib/markdown";
 import type { Area, CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
+import { useClock } from "../stores/me";
 import { describeRepeat, occurs } from "../lib/recurrence";
 import { eventColor } from "../lib/calendars";
 import { setEventDone, useDueStories, useLog, useShownEvents } from "../stores/planner";
@@ -57,6 +58,7 @@ export function eventsOn(events: CalendarEvent[], day: Day): CalendarEvent[] {
 export function Schedule({ day, areas, calendarId = null }: { day: Day; areas: Area[]; calendarId?: string | null }) {
   const events = eventsOn(useShownEvents(day, day) ?? [], day);
   const calendars = useVault((s) => s.calendars);
+  const clock = useClock();
   const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
   return (
     <section>
@@ -76,7 +78,9 @@ export function Schedule({ day, areas, calendarId = null }: { day: Day; areas: A
           return (
             <div key={e.id} className="flex items-center gap-2.5 rounded-md py-1 pr-2 transition-colors hover:bg-hover">
               <span className="w-0.5 self-stretch rounded-full" style={{ background: eventColor(e, areas, calendars, "var(--ink-line-strong)") }} />
-              <span className="w-[92px] shrink-0 font-mono text-[12.5px] leading-5 whitespace-nowrap text-muted">{e.starts ? `${e.starts}–${e.ends}` : "All day"}</span>
+              <span className={cx(clock.style === "12h" ? "w-[124px]" : "w-[92px]", "shrink-0 font-mono text-[12.5px] leading-5 whitespace-nowrap text-muted")}>
+                {e.starts ? clock.span(e.starts, e.ends!) : "All day"}
+              </span>
               {e.checkable && (
                 <button
                   type="button"

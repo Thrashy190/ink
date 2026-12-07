@@ -1,3 +1,5 @@
+import type { ClockStyle, WeekStart } from "./dates";
+
 /** Whether what was typed has reached the server: "error" when it can't be reached and changes wait here. */
 export type SaveState = "saved" | "pending" | "saving" | "error";
 
@@ -360,6 +362,9 @@ export interface BoardDetail {
 export interface UserSettings {
   /** Today lists the stories in progress or due on their boards. */
   storiesInToday: boolean;
+  /** The ISO weekday weeks start on: Monday (1), Saturday (6) or Sunday (7). */
+  weekStart: WeekStart;
+  clock: ClockStyle;
 }
 
 /** A story with a due date, for the calendar. Done means it is in a done column. */

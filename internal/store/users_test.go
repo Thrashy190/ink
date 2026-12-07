@@ -190,3 +190,32 @@ func TestTruncateKeepsWholeCharacters(t *testing.T) {
 		t.Errorf("truncate(añb, 2) = %q, want a", got)
 	}
 }
+
+// What each person chooses for themselves starts at the defaults, also when an older Ink saved fewer of them, and
+// keeps only the values the web app knows how to show.
+func TestUserSettings(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	ada := newUser(t, st, "ada", false)
+	if got, _ := st.UserSettings(ctx, ada.ID); got != DefaultUserSettings {
+		t.Errorf("someone who chose nothing: %+v, want %+v", got, DefaultUserSettings)
+	}
+	_, err := st.pool.Exec(ctx, `UPDATE users SET settings = '{"storiesInToday": true}' WHERE id = $1`, ada.ID)
+	noErr(t, err)
+	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h"}) {
+		t.Errorf("settings saved by an older Ink: %+v", got)
+	}
+
+	want := UserSettings{WeekStart: 7, Clock: "12h"}
+	if got, err := st.SetUserSettings(ctx, ada.ID, want); err != nil || got != want {
+		t.Errorf("set %+v: got %+v, %v", want, got, err)
+	}
+	if got, _ := st.UserSettings(ctx, ada.ID); got != want {
+		t.Errorf("read back %+v, want %+v", got, want)
+	}
+	for _, bad := range []UserSettings{{WeekStart: 3, Clock: "24h"}, {WeekStart: 1, Clock: "am/pm"}} {
+		if _, err := st.SetUserSettings(ctx, ada.ID, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("set %+v: err %v, want invalid", bad, err)
+		}
+	}
+}

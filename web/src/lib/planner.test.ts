@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addMonths, monthGrid, relativeDay, startOfWeek, weekday } from "./dates";
+import { addDays, addMonths, monthGrid, relativeDay, showHour, showSpan, showTime, startOfWeek, weekday, weekDays, weekOrder } from "./dates";
 import { doneOn, groupByArea, isOverdue, occursOn, onDay } from "./tasks";
 import type { Area, Task } from "./types";
 
@@ -36,6 +36,33 @@ describe("dates", () => {
     expect(grid[0]).toBe("2026-11-30");
     expect(grid.at(-1)).toBe("2027-01-03");
     expect(grid.length % 7).toBe(0);
+  });
+
+  it("starts weeks on the day each person chooses", () => {
+    expect(startOfWeek("2026-12-13", 7)).toBe("2026-12-13"); // a Sunday starts its own week
+    expect(startOfWeek("2026-12-12", 7)).toBe("2026-12-06");
+    expect(startOfWeek("2026-12-12", 6)).toBe("2026-12-12");
+    expect(weekDays("2026-12-09", 7)).toEqual(["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]);
+    expect(weekOrder(7)).toEqual([7, 1, 2, 3, 4, 5, 6]);
+    expect(weekOrder(6)).toEqual([6, 7, 1, 2, 3, 4, 5]);
+    // December 2026 begins on a Tuesday and ends on a Thursday
+    const sundays = monthGrid("2026-12-15", 7);
+    expect(sundays[0]).toBe("2026-11-29");
+    expect(sundays.at(-1)).toBe("2027-01-02");
+    expect(sundays.length % 7).toBe(0);
+  });
+
+  it("reads times on a 24- or 12-hour clock", () => {
+    expect(showTime("00:15", "12h")).toBe("12:15 AM");
+    expect(showTime("12:00", "12h")).toBe("12:00 PM");
+    expect(showTime("14:30", "12h")).toBe("2:30 PM");
+    expect(showTime("14:30", "24h")).toBe("14:30");
+    expect(showSpan("09:00", "10:30", "12h")).toBe("9:00–10:30 AM");
+    expect(showSpan("11:30", "13:00", "12h")).toBe("11:30 AM–1:00 PM");
+    expect(showSpan("09:00", "10:30", "24h")).toBe("09:00–10:30");
+    expect(showHour(0, "12h")).toBe("12 AM");
+    expect(showHour(13, "12h")).toBe("1 PM");
+    expect(showHour(13, "24h")).toBe("13:00");
   });
 
   it("names nearby days", () => {
