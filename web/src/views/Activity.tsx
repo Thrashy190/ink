@@ -29,6 +29,8 @@ function says(a: Activity): string {
       return a.detail === "deleted" ? `brought back ${it}` : `restored an earlier version of ${it}`;
     case "folder.create":
       return `created the folder ${it}`;
+    case "folder.import":
+      return `imported ${a.detail === "1" ? "a note" : `${a.detail} notes`} into the folder ${it}`;
     case "folder.rename":
       return `renamed the folder “${a.detail}” to ${it}`;
     case "folder.move":

@@ -1,7 +1,7 @@
-import { CaretUpDown, ClockCounterClockwise, Plus, SlidersHorizontal, Trash, UserMinus, UserPlus, UsersThree } from "@phosphor-icons/react";
+import { CaretUpDown, ClockCounterClockwise, DownloadSimple, Plus, SlidersHorizontal, Trash, UploadSimple, UserMinus, UserPlus, UsersThree } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { errorMessage, vaults as vaultsApi } from "../lib/api";
+import { useRef, useState } from "react";
+import { api, errorMessage, exportUrl, type ImportResult, vaults as vaultsApi } from "../lib/api";
 import { PALETTE } from "../lib/palette";
 import type { Member, Vault, VaultRole } from "../lib/types";
 import { cx, ui } from "../lib/ui";
@@ -23,7 +23,10 @@ export function VaultMenu() {
   const list = useVaults((s) => s.list);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dialog, setDialog] = useState<"new" | "settings" | null>(null);
+  const [imported, setImported] = useState<ImportResult | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   if (!vault) return null;
+  const writer = vault.role === "owner" || vault.role === "editor";
 
   const items: MenuItem[] = [
     ...list.map(
@@ -39,6 +42,9 @@ export function VaultMenu() {
     { label: "New vault", icon: Plus, onSelect: () => setDialog("new") },
     { label: "Members and sharing", icon: UsersThree, onSelect: () => setDialog("settings") },
     { label: "Settings", icon: SlidersHorizontal, onSelect: () => useVault.getState().go("settings") },
+    "separator",
+    ...(writer ? [{ label: "Import notes from a zip…", icon: UploadSimple, hint: "Obsidian", onSelect: () => picker.current?.click() } as MenuItem] : []),
+    { label: "Export as Markdown", icon: DownloadSimple, onSelect: () => download(exportUrl(), `${vault.name}.zip`) },
   ];
   if (vault.role === "owner") items.push({ label: "Activity", icon: ClockCounterClockwise, onSelect: () => useVault.getState().go("activity") });
 
@@ -60,9 +66,92 @@ export function VaultMenu() {
         <CaretUpDown className="size-3.5 shrink-0 text-muted" />
       </button>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+      <input
+        ref={picker}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void importZip(file).then(setImported);
+        }}
+      />
+      {imported && <Imported result={imported} onClose={() => setImported(null)} />}
       {dialog === "new" && <NewVault onClose={() => setDialog(null)} />}
       {dialog === "settings" && <VaultSettings vault={vault} onClose={() => setDialog(null)} />}
     </>
+  );
+}
+
+const download = (url: string, name: string) => {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+};
+
+/** Imports a zip of notes, saying so while it goes; the tree shows the folder it made. */
+async function importZip(file: File): Promise<ImportResult | null> {
+  const s = useVault.getState();
+  s.toast(`Importing “${file.name}”…`);
+  try {
+    const result = await api.importNotes(file);
+    await s.refreshTree();
+    s.select({ kind: "folder", id: result.folder.id });
+    s.toggleFolder(result.folder.id, true);
+    return result;
+  } catch (err) {
+    s.toast(errorMessage(err));
+    return null;
+  }
+}
+
+/** What an import did: where everything went, what was renamed, and what was left out. */
+function Imported({ result, onClose }: { result: ImportResult; onClose: () => void }) {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return (
+    <Modal
+      title="Imported"
+      onClose={onClose}
+      width={520}
+      footer={
+        <>
+          <span className="flex-1" />
+          <button type="button" className={ui.primary} onClick={onClose}>
+            Done
+          </button>
+        </>
+      }
+    >
+      <p className="text-[14px] text-soft">
+        {plural(result.notes, "note", "notes")} and {plural(result.attachments, "file", "files")} are in the folder “{result.folder.name}”, at the root.
+      </p>
+      {result.renamed.length > 0 && (
+        <div className="grid gap-1.5">
+          <span className="text-[13px] text-muted">Titles taken already, so these were renamed (and the links to them with them):</span>
+          <ul className="max-h-48 overflow-y-auto rounded-md border border-line px-3 py-2 text-[13.5px]">
+            {result.renamed.map((r) => (
+              <li key={r.from} className="truncate">
+                <span className="text-muted">{r.from}</span> → <span className="text-fg">{r.to}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result.left.length > 0 && (
+        <div className="grid gap-1.5">
+          <span className="text-[13px] text-muted">Left out: only notes (.md), images and PDFs come in, each up to the vault's size for files.</span>
+          <ul className="max-h-36 overflow-y-auto rounded-md border border-line px-3 py-2 font-mono text-[12.5px] text-muted">
+            {result.left.map((name) => (
+              <li key={name} className="truncate">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Modal>
   );
 }
 

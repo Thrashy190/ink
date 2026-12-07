@@ -93,6 +93,7 @@ type Store interface {
 	UpdateEvent(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, error)
 	UpdateEventLinks(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, []store.Note, error)
 	Linkables(ctx context.Context, sc store.Scope, folders *[]string) (store.Linkables, error)
+	Import(ctx context.Context, sc store.Scope, name string, notes []store.ImportNote, files []store.ImportFile) (store.ImportResult, error)
 	DeleteEvent(ctx context.Context, sc store.Scope, id string) error
 	SetEventDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Event, error)
 	ChangeRoutine(ctx context.Context, sc store.Scope, id, day string, scope store.RoutineScope, patch store.EventPatch) (store.Event, error)
@@ -255,6 +256,9 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) htt
 	v.DELETE("/icons/:id", requireRole(store.RoleEditor), validID, h.deleteDiagramIcon)
 
 	v.GET("/tree", h.tree)
+	// Notes as Markdown files: what the person sees, out as a zip; an Obsidian vault's zip, in
+	v.GET("/export", h.exportNotes)
+	v.POST("/import", requireRole(store.RoleEditor), h.importNotes)
 	// What each person pinned to the top of their sidebar: their own, whatever their role
 	v.GET("/pins", h.pins)
 	v.PUT("/pins", h.setPins)
@@ -372,13 +376,17 @@ func logRequests() gin.HandlerFunc {
 	}
 }
 
-// limitBody caps request bodies at maxBodyBytes, or, for an upload, at the largest attachment accepted and some room
-// for the form around it.
+// limitBody caps request bodies at maxBodyBytes, or, for an upload, at the largest attachment (or zip to import)
+// accepted and some room for the form around it.
 func limitBody(upload int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		max := int64(maxBodyBytes)
 		if c.Request.Method == http.MethodPost && (strings.HasSuffix(c.Request.URL.Path, "/attachments") || strings.HasSuffix(c.Request.URL.Path, "/icons")) {
 			max = upload + 1<<20
+		}
+		// A zip of notes to import (transfer.go)
+		if c.Request.Method == http.MethodPost && strings.HasSuffix(c.Request.URL.Path, "/import") {
+			max = importMax + 1<<20
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)
 		c.Next()

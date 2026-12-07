@@ -44,6 +44,7 @@ export interface Activity {
     | "note.delete"
     | "note.restore"
     | "folder.create"
+    | "folder.import"
     | "folder.rename"
     | "folder.move"
     | "folder.delete"

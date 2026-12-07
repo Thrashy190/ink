@@ -152,6 +152,19 @@ const v = (path: string) => `/vaults/${openVault}${path}`;
 
 /** Where the browser fetches an attachment of the open vault. */
 export const attachmentUrl = (id: string) => `${BASE}/vaults/${openVault}/attachments/${id}/file`;
+/** A zip of the notes the person sees, as Markdown files in their folders, with the attachments beside them. */
+export const exportUrl = () => `${BASE}/vaults/${openVault}/export`;
+
+/** What importing a zip of notes did. */
+export interface ImportResult {
+  folder: Folder;
+  notes: number;
+  attachments: number;
+  /** Titles and names already taken, and what they became. */
+  renamed: { from: string; to: string }[];
+  /** The files of the zip left out: of other kinds, too large, or unreadable. */
+  left: string[];
+}
 
 /** Where the browser fetches an icon added for the open vault's diagrams. */
 export const diagramIconUrl = (id: string) => `${BASE}/vaults/${openVault}/icons/${id}/file`;
@@ -199,6 +212,12 @@ export const api = {
   /** Icons people added to draw with in the vault's diagrams; members only. */
   diagramIcons: () => request<DiagramIcon[]>(v("/icons")),
   /** Adds a PNG, JPEG, GIF or WebP image as an icon (an SVG is made a PNG first: customIcons.tsx). */
+  /** Imports a zip of Markdown notes (an Obsidian vault) into a new folder at the root. */
+  importNotes: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ImportResult>(v("/import"), { method: "POST", body: form, headers: { "Content-Type": "" } });
+  },
   addDiagramIcon: (file: File) => {
     const form = new FormData();
     form.append("file", file);
