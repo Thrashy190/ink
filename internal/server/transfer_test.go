@@ -140,3 +140,12 @@ func TestImportAndExport(t *testing.T) {
 		t.Errorf("exported %v\nwant %v", names, want)
 	}
 }
+
+// What a title or a folder's name holds never makes a path that climbs out of the export's folder when unpacked.
+func TestExportPathsStayInside(t *testing.T) {
+	for name, want := range map[string]string{"Q1/Q2 plan": "Q1-Q2 plan", "..": "_..", ".": "_.", "a\\..\\b": "a-..-b", " ": "_", "Plan": "Plan"} {
+		if got := segment(name); got != want {
+			t.Errorf("segment(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

@@ -23,10 +23,12 @@ import (
 // the notes the person sees exported as one.
 
 const (
-	// importMax is the largest zip taken; importUnzipped, how much may come out of it, and importEntries how many files,
-	// so a small zip that unpacks into a great deal (a zip bomb) is refused instead of filling the disk
+	// importMax is the largest zip taken; importUnzipped, how much may come out of it, counted as it is read (a zip
+	// can say less than it holds), of it importText at most in notes, held in memory until they are in; and
+	// importEntries how many files. A small zip that unpacks into a great deal (a zip bomb) is refused.
 	importMax      = 256 << 20
 	importUnzipped = 1 << 30
+	importText     = 128 << 20
 	importEntries  = 20000
 	// noteMax is the longest note taken, in bytes
 	noteMax = 4 << 20
@@ -79,7 +81,10 @@ func (h *handlers) importNotes(c *gin.Context) {
 	var notes []store.ImportNote
 	var attached []store.ImportFile
 	var left []string
-	var unzipped int64
+	var unzipped, text int64
+	tooMuch := func() {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("what is in the zip comes to more than %d MB", importUnzipped>>20)})
+	}
 	// The files saved for attachments go if the import does not happen
 	keep := false
 	defer func() {
@@ -100,19 +105,25 @@ func (h *handlers) importNotes(c *gin.Context) {
 		if skipped(name) {
 			continue
 		}
-		unzipped += int64(f.UncompressedSize64)
-		if unzipped > importUnzipped {
-			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("what is in the zip comes to more than %d MB", importUnzipped>>20)})
+		// What it says it holds first, then what came out of it
+		if unzipped+int64(f.UncompressedSize64) > importUnzipped {
+			tooMuch()
 			return
 		}
 		switch ext := strings.ToLower(path.Ext(name)); {
 		case ext == ".md" || ext == ".markdown":
-			text, err := readAtMost(f, noteMax)
-			if err != nil || !utf8.Valid(text) {
+			body, err := readAtMost(f, noteMax)
+			unzipped += int64(len(body))
+			text += int64(len(body))
+			if text > importText {
+				c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("the notes in the zip come to more than %d MB", importText>>20)})
+				return
+			}
+			if err != nil || !utf8.Valid(body) {
 				left = append(left, name)
 				continue
 			}
-			notes = append(notes, store.ImportNote{Path: name, Content: strings.TrimPrefix(string(text), "\ufeff")})
+			notes = append(notes, store.ImportNote{Path: name, Content: strings.TrimPrefix(string(body), "\ufeff")})
 		case ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp" || ext == ".pdf":
 			r, err := f.Open()
 			if err != nil {
@@ -126,6 +137,12 @@ func (h *handlers) importNotes(c *gin.Context) {
 				// Too large, or not what its name says
 				left = append(left, name)
 				continue
+			}
+			unzipped += size
+			if unzipped > importUnzipped {
+				_ = h.files.Remove(sc.VaultID, id)
+				tooMuch()
+				return
 			}
 			attached = append(attached, store.ImportFile{Path: name, ID: id, Mime: mime, Ext: files.Allowed[mime], Size: size})
 		default:
@@ -152,6 +169,16 @@ type importResponse struct {
 	store.ImportResult
 	// Left are the files of the zip not imported: of other kinds, too large, or unreadable
 	Left []string `json:"left"`
+}
+
+// segment is a name as a part of a path in a zip: one part, which no tool unpacking it can read as climbing out of
+// its folder. A title can hold a slash ("Q1/Q2 plan"), and a folder be named "..".
+func segment(name string) string {
+	name = strings.NewReplacer("/", "-", "\\", "-").Replace(strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." {
+		return "_" + name
+	}
+	return name
 }
 
 // commonTop is the folder every file of the zip is in ("My vault/"), when there is one.
@@ -214,7 +241,7 @@ func (h *handlers) exportNotes(c *gin.Context) {
 			if !ok {
 				break
 			}
-			parts = append([]string{f.Name}, parts...)
+			parts = append([]string{segment(f.Name)}, parts...)
 			id = f.ParentID
 		}
 		if len(parts) == 0 {
@@ -248,7 +275,7 @@ func (h *handlers) exportNotes(c *gin.Context) {
 		}
 	}
 	for _, n := range t.Notes {
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: dir(n.FolderID) + n.Title + ".md", Method: zip.Deflate, Modified: n.UpdatedAt})
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: dir(n.FolderID) + segment(n.Title) + ".md", Method: zip.Deflate, Modified: n.UpdatedAt})
 		if err == nil {
 			_, err = io.WriteString(w, n.Content)
 		}
@@ -263,7 +290,7 @@ func (h *handlers) exportNotes(c *gin.Context) {
 			slog.Warn("exporting an attachment whose file is missing", "id", a.ID)
 			continue
 		}
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: dir(a.FolderID) + a.Name, Method: zip.Store, Modified: a.CreatedAt})
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: dir(a.FolderID) + segment(a.Name), Method: zip.Store, Modified: a.CreatedAt})
 		if err == nil {
 			_, err = io.Copy(w, file)
 		}
