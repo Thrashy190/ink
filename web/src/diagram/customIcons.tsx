@@ -24,12 +24,29 @@ export function useDiagramIcons() {
 /** An added icon as drawn: its image, or a plain square once it is gone. */
 export function CustomIcon({ id, className, style }: { id: string; className?: string; style?: CSSProperties }) {
   const [gone, setGone] = useState(false);
-  if (gone) return <span className="size-8 rounded border border-line-strong" />;
+  if (gone) return <span className={cx("rounded border border-line-strong", className ?? "size-8")} />;
   return <img src={diagramIconUrl(id)} alt="" draggable={false} className={cx("object-contain", className)} style={style} onError={() => setGone(true)} />;
 }
 
 const MAX_BYTES = 1 << 20;
-const SIDE = 256;
+// Large enough to stay sharp on an icon drawn big
+const SIDE = 512;
+
+/** An icon's size for an image of that ratio (height over width): side on its longer side. */
+export const iconSize = (ratio: number, side: number) =>
+  ratio >= 1 ? { w: Math.round(side / ratio), h: side } : { w: side, h: Math.round(side * ratio) };
+
+/** How tall an added icon's image is for its width, to draw it at its own shape; 1 until it loads, or if it can't. */
+export async function iconRatio(id: string): Promise<number> {
+  const image = new Image();
+  image.src = diagramIconUrl(id);
+  try {
+    await image.decode();
+    return image.naturalWidth > 0 && image.naturalHeight > 0 ? image.naturalHeight / image.naturalWidth : 1;
+  } catch {
+    return 1;
+  }
+}
 
 /** An SVG as a PNG, SIDE pixels on its longer side: Ink keeps no SVG, which can carry scripts. Drawn through an image,
  * which runs none. */

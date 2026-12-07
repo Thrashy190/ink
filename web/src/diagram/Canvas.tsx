@@ -24,6 +24,7 @@ import {
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { newId } from "../lib/folders";
 import { type Drawing, type LineEdge, type ShapeKind, type ShapeNode, SIZES, fromFlow, newShape, parentsFirst, toFlow } from "./drawing";
+import { customId, iconRatio, iconSize } from "./customIcons";
 import { LineView } from "./edges";
 import { Inspector } from "./Inspector";
 import { guideFor } from "./guides";
@@ -158,9 +159,8 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
   );
 
   /** Adds a shape where it was dropped, or in the middle of what is on screen, chosen and ready to be labelled. */
-  const add = useCallback(
-    (kind: ShapeKind, icon?: string, at?: { x: number; y: number }) => {
-      const size = SIZES[kind];
+  const place = useCallback(
+    (kind: ShapeKind, icon: string | undefined, at: { x: number; y: number } | undefined, size: { w: number; h: number }) => {
       const r = wrapper.current!.getBoundingClientRect();
       const middle = at ?? flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
       let x = snap(middle.x - size.w / 2);
@@ -191,6 +191,15 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
       if (kind !== "icon") setTimeout(() => window.dispatchEvent(new CustomEvent("ink-diagram-label", { detail: id })), 30);
     },
     [flow, containerAt, setNodes, setEdges, commit],
+  );
+  // An added icon takes its image's own shape, so a square one is square and lines meet its edges
+  const add = useCallback(
+    (kind: ShapeKind, icon?: string, at?: { x: number; y: number }) => {
+      const custom = customId(icon);
+      if (kind === "icon" && custom) void iconRatio(custom).then((ratio) => place(kind, icon, at, iconSize(ratio, SIZES.icon.w)));
+      else place(kind, icon, at, SIZES[kind]);
+    },
+    [place],
   );
 
   const onConnect = useCallback(
@@ -349,6 +358,8 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
           panOnScroll={false}
           preventScrolling={!still}
           zoomOnDoubleClick={false}
+          // The label is under the pointer but lets it through, to the shape: double-clicking the shape writes on it
+          onNodeDoubleClick={(_, node) => editable && window.dispatchEvent(new CustomEvent("ink-diagram-label", { detail: node.id }))}
           panOnDrag={still ? false : editable ? [1, 2] : true}
           selectionOnDrag={editable}
           minZoom={0.1}

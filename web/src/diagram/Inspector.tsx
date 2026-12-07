@@ -22,8 +22,8 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { PALETTE } from "../lib/palette";
 import { cx, ui } from "../lib/ui";
 import type { Arrows, LineData, LineEdge, Route, ShapeData, ShapeKind, ShapeNode, TextSize } from "./drawing";
-import { SHAPE_NAMES } from "./drawing";
-import { CustomIcon, customIcon, useDiagramIcons } from "./customIcons";
+import { SHAPE_NAMES, SIZES } from "./drawing";
+import { CustomIcon, customIcon, customId, iconRatio, iconSize, useDiagramIcons } from "./customIcons";
 import { ICON_GROUPS } from "./icons";
 
 const FORMS: [ShapeKind, Icon][] = [
@@ -127,8 +127,21 @@ export function Inspector(props: {
   const forms = nodes.every((n) => FORMS.some(([k]) => k === n.data.kind));
   const withIcons = nodes.filter((n) => n.data.kind === "icon" || n.data.kind === "container");
   const added = useDiagramIcons();
-  const setIcon = (icon: string) => {
-    setNodes((all) => all.map((n) => (n.selected && (n.data.kind === "icon" || n.data.kind === "container") ? { ...n, data: { ...n.data, icon } } : n)));
+  const setIcon = async (icon: string) => {
+    const custom = customId(icon);
+    // An icon shape takes the shape of an added image, as large as it was on its longer side
+    const ratio = custom ? await iconRatio(custom) : null;
+    setNodes((all) =>
+      all.map((n) => {
+        if (!n.selected || (n.data.kind !== "icon" && n.data.kind !== "container")) return n;
+        const data = { ...n.data, icon };
+        if (n.data.kind !== "icon" || ratio === null) return { ...n, data };
+        const w = n.width ?? n.measured?.width ?? SIZES.icon.w;
+        const h = n.height ?? n.measured?.height ?? SIZES.icon.h;
+        const size = iconSize(ratio, Math.max(w, h));
+        return { ...n, data, width: size.w, height: size.h };
+      }),
+    );
     commit();
   };
   const title = nodes.length && !edges.length ? (nodes.length === 1 ? SHAPE_NAMES[nodes[0].data.kind] : `${nodes.length} shapes`) : edges.length && !nodes.length ? (edges.length === 1 ? "Line" : `${edges.length} lines`) : `${nodes.length + edges.length} things`;
@@ -179,7 +192,7 @@ export function Inspector(props: {
                     title={icon.name}
                     aria-label={icon.name}
                     aria-pressed={shared(withIcons, (n) => n.data.icon) === customIcon(icon.id)}
-                    onClick={() => setIcon(customIcon(icon.id))}
+                    onClick={() => void setIcon(customIcon(icon.id))}
                     className="grid aspect-square place-items-center rounded p-0.5 transition-colors hover:bg-hover aria-pressed:bg-accent-soft"
                   >
                     <CustomIcon id={icon.id} className="size-4" />
@@ -192,7 +205,7 @@ export function Inspector(props: {
                     title={name}
                     aria-label={name}
                     aria-pressed={shared(withIcons, (n) => n.data.icon) === name}
-                    onClick={() => setIcon(name)}
+                    onClick={() => void setIcon(name)}
                     className="grid aspect-square place-items-center rounded text-soft transition-colors hover:bg-hover hover:text-fg aria-pressed:bg-accent-soft aria-pressed:text-fg"
                   >
                     <Glyph className="size-4" />

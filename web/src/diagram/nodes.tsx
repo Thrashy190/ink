@@ -4,7 +4,7 @@ import { Handle, NodeResizer, type NodeProps, Position, useReactFlow } from "@xy
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { textOn } from "../lib/palette";
 import { cx } from "../lib/ui";
-import { type ShapeData, type ShapeNode, TEXT_SIZES } from "./drawing";
+import { ICON_LABEL, type ShapeData, type ShapeNode, TEXT_SIZES } from "./drawing";
 import { CustomIcon, customId } from "./customIcons";
 import { ICONS } from "./icons";
 
@@ -151,14 +151,15 @@ export function ShapeView({ id, data, selected, width = 0, height = 0 }: NodePro
   const Glyph = data.icon && !custom ? ICONS[data.icon] : undefined;
   const container = data.kind === "container";
   const icon = data.kind === "icon";
+  const tile = icon && ((data.fill && data.fill !== "none") || !!data.stroke);
   return (
     <div className="relative size-full" style={{ width, height }}>
       {editable && (
         <NodeResizer
           isVisible={selected}
-          minWidth={24}
-          minHeight={icon ? 48 : 20}
-          keepAspectRatio={false}
+          minWidth={icon ? 16 : 24}
+          minHeight={icon ? 16 : 20}
+          keepAspectRatio={icon}
           lineClassName="ink-resize-line"
           handleClassName="ink-resize-handle"
           onResizeEnd={() => setTimeout(commit)}
@@ -171,21 +172,25 @@ export function ShapeView({ id, data, selected, width = 0, height = 0 }: NodePro
           <Label id={id} data={data} color={c.text} className="min-w-12 font-medium leading-tight" />
         </div>
       ) : icon ? (
-        <div className="absolute inset-0 flex flex-col items-center gap-1">
+        // The picture is the shape, edge to edge, so lines meet it; with a fill or a line it sits on a tile. Its label
+        // hangs below.
+        <>
           <div
-            className="grid min-h-0 w-full flex-1 place-items-center rounded-lg"
+            className={cx("absolute inset-0 grid place-items-center", tile && "rounded-lg p-[15%]")}
             style={{ background: data.fill && data.fill !== "none" ? data.fill : undefined, border: data.stroke ? `1.5px solid ${data.stroke}` : undefined }}
           >
             {custom ? (
-              <CustomIcon id={custom} className="size-[70%] max-h-16 max-w-16" />
+              <CustomIcon id={custom} className="size-full" />
             ) : Glyph ? (
-              <Glyph weight="duotone" className="size-[70%] max-h-16 max-w-16" style={{ color: data.fill && data.fill !== "none" ? textOn(data.fill) : (data.stroke ?? "var(--ink-accent)") }} />
+              <Glyph weight="duotone" className="size-full" style={{ color: data.fill && data.fill !== "none" ? textOn(data.fill) : (data.stroke ?? "var(--ink-accent)") }} />
             ) : (
-              <span className="size-8 rounded border border-line-strong" />
+              <span className="size-full rounded border border-line-strong" />
             )}
           </div>
-          <Label id={id} data={data} color="var(--ink-fg)" className="w-[160%] shrink-0 text-center leading-tight" />
-        </div>
+          <div className="absolute top-full left-1/2 mt-1 -translate-x-1/2" style={{ width: `max(100%, ${ICON_LABEL}px)` }}>
+            <Label id={id} data={data} color="var(--ink-fg)" className="w-full text-center leading-tight" />
+          </div>
+        </>
       ) : (
         <div className="absolute inset-0 grid place-items-center overflow-hidden p-2">
           <Label id={id} data={data} color={c.text} className="w-full text-center leading-snug" />

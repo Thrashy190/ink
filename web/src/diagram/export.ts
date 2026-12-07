@@ -1,25 +1,7 @@
 // A diagram as a file: an SVG for the web or another document, a PNG (at twice its size) for anything else. Drawn
 // from what is on screen, in the theme's colours, around every shape and nothing more.
 import { toPng, toSvg } from "html-to-image";
-import type { Drawing } from "./drawing";
-
-/** The box around every shape, through the containers it is in. */
-export function drawingBounds(d: Drawing): { x: number; y: number; w: number; h: number } {
-  const byId = new Map(d.shapes.map((s) => [s.id, s]));
-  const at = (id: string, seen = 0): { x: number; y: number } => {
-    const s = byId.get(id)!;
-    const p = s.parentId && seen < 50 ? at(s.parentId, seen + 1) : { x: 0, y: 0 };
-    return { x: p.x + s.x, y: p.y + s.y };
-  };
-  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const s of d.shapes) {
-    const { x, y } = at(s.id);
-    // An icon's label hangs below it
-    const below = s.kind === "icon" ? 24 : 0;
-    [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x + s.w), Math.max(y1, y + s.h + below)];
-  }
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-}
+import { type Drawing, drawingBounds } from "./drawing";
 
 let fonts: Promise<string> | null = null;
 

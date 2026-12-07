@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Drawing, fromFlow, parentsFirst, readDrawing, toFlow } from "./drawing";
+import { type Drawing, drawingBounds, fromFlow, ICON_LABEL, parentsFirst, readDrawing, toFlow } from "./drawing";
 
 const shape = (id: string, over: Partial<Drawing["shapes"][number]> = {}): Drawing["shapes"][number] => ({
   id,
@@ -54,5 +54,17 @@ describe("drawings", () => {
     expect(order.indexOf("a")).toBeLessThan(order.indexOf("b"));
     expect(order.indexOf("b")).toBeLessThan(order.indexOf("c"));
     expect(order).toHaveLength(5);
+  });
+
+  it("are bounded around shapes inside containers, and the labels hanging below icons", () => {
+    const d: Drawing = {
+      version: 1,
+      shapes: [shape("c", { kind: "container", x: 100, y: 100, w: 400, h: 300 }), shape("in", { parentId: "c", x: 20, y: 250, w: 160, h: 72 })],
+      lines: [],
+    };
+    expect(drawingBounds(d)).toEqual({ x: 100, y: 100, w: 400, h: 322 });
+    const icon = shape("i", { kind: "icon", x: 0, y: 0, w: 64, h: 64, label: "Web\nserver" });
+    expect(drawingBounds({ version: 1, shapes: [icon], lines: [] })).toEqual({ x: -(ICON_LABEL - 64) / 2, y: 0, w: ICON_LABEL, h: 64 + 48 });
+    expect(drawingBounds({ version: 1, shapes: [{ ...icon, label: "" }], lines: [] })).toEqual({ x: 0, y: 0, w: 64, h: 64 });
   });
 });

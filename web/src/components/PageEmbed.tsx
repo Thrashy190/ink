@@ -1,7 +1,7 @@
 import { ArrowSquareOut, CalendarBlank, FlowArrow, PencilSimple, SquaresFour } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
-import { type Drawing, readDrawing } from "../diagram/drawing";
+import { type Drawing, drawingBounds, readDrawing } from "../diagram/drawing";
 import { addDays, relativeDay, today as todayOf } from "../lib/dates";
 import type { CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
@@ -132,10 +132,8 @@ export function CalendarEmbed({ id }: { id: string }) {
 
 /** Where a drawing's shapes are, as a box around those outside any container, which carry the rest. */
 function extent(d: Drawing): { w: number; h: number } {
-  const top = d.shapes.filter((s) => !s.parentId);
-  const x = Math.min(...top.map((s) => s.x));
-  const y = Math.min(...top.map((s) => s.y));
-  return { w: Math.max(...top.map((s) => s.x + s.w)) - x + 60, h: Math.max(...top.map((s) => s.y + s.h)) - y + 60 };
+  const b = drawingBounds(d);
+  return { w: b.w + 60, h: b.h + 60 };
 }
 
 /** A diagram whose editor opens as soon as it shows in a note: one just made with /diagram. */

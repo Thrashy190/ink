@@ -20,17 +20,30 @@
   stroke-width: 1.5;
 }
 
-/* The four sides a line connects to: shown on the shape under the pointer, on the chosen one, and while connecting */
+/* The four sides a line connects to: shown on the shape under the pointer, on the chosen one, and while connecting.
+   The handle itself is a point on the side, since lines end at its outer edge: as large as the dot, they stopped short
+   of the shape. The dot is drawn around it, and is what the pointer takes. */
 .ink-diagram .react-flow__handle.ink-handle {
-  width: 9px;
-  height: 9px;
+  width: 1px;
+  height: 1px;
   min-width: 0;
   min-height: 0;
+  background: transparent;
+  border: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.ink-diagram .react-flow__handle.ink-handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
   border-radius: 9999px;
   background: var(--ink-bg);
   border: 1.5px solid var(--ink-accent);
-  opacity: 0;
-  transition: opacity 0.12s;
 }
 .ink-diagram .react-flow__node:hover .ink-handle,
 .ink-diagram .react-flow__node.selected .ink-handle,

@@ -62,8 +62,11 @@ export const SIZES: Record<ShapeKind, { w: number; h: number }> = {
   hexagon: { w: 150, h: 84 },
   text: { w: 160, h: 40 },
   container: { w: 400, h: 260 },
-  icon: { w: 96, h: 90 },
+  icon: { w: 64, h: 64 },
 };
+
+/** How wide an icon's label below it is, at least: the icon's own width when it is wider. */
+export const ICON_LABEL = 160;
 
 export const SHAPE_NAMES: Record<ShapeKind, string> = {
   box: "Box",
@@ -199,3 +202,23 @@ export function newShape(kind: ShapeKind, icon?: string): ShapeData {
 }
 
 export const TEXT_SIZES: Record<TextSize, number> = { small: 12, medium: 14, large: 18 };
+
+/** The box around every shape, through the containers it is in. */
+export function drawingBounds(d: Drawing): { x: number; y: number; w: number; h: number } {
+  const byId = new Map(d.shapes.map((s) => [s.id, s]));
+  const at = (id: string, seen = 0): { x: number; y: number } => {
+    const s = byId.get(id)!;
+    const p = s.parentId && seen < 50 ? at(s.parentId, seen + 1) : { x: 0, y: 0 };
+    return { x: p.x + s.x, y: p.y + s.y };
+  };
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const s of d.shapes) {
+    const { x, y } = at(s.id);
+    // An icon's label hangs below it, as wide as the icon or ICON_LABEL, whichever is wider
+    const label = s.kind === "icon" && s.label.trim() !== "";
+    const below = label ? 24 * Math.max(1, s.label.split("\n").length) : 0;
+    const side = label ? Math.max(0, (ICON_LABEL - s.w) / 2) : 0;
+    [x0, y0, x1, y1] = [Math.min(x0, x - side), Math.min(y0, y), Math.max(x1, x + s.w + side), Math.max(y1, y + s.h + below)];
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
