@@ -64,18 +64,20 @@ export function BoardView() {
   const [openEpicId, setOpenEpicId] = useState<string | null>(null);
   const [epicFilter, setEpicFilter] = useState<string | null>(null);
 
-  // Arriving from Today or the calendar with a story to show
+  // Another board starts with nothing open. Before the next effect: with the board already loaded, both run at once,
+  // and the story asked for must win
+  useEffect(() => {
+    setEpicFilter(null);
+    setOpenId(null);
+    setOpenEpicId(null);
+  }, [boardId]);
+  // Arriving from Today, the calendar or a note with a story to show
   useEffect(() => {
     if (focusStoryId && data?.stories.some((s) => s.id === focusStoryId)) {
       setOpenId(focusStoryId);
       useVault.setState({ focusStoryId: null });
     }
   }, [focusStoryId, data]);
-  useEffect(() => {
-    setEpicFilter(null);
-    setOpenId(null);
-    setOpenEpicId(null);
-  }, [boardId]);
 
   const editable = useVault((s) => !data || data.board.place !== "tree" || mayCreateIn(data.board.folderId, s));
   if (isLoading) return <div className="flex-1" />;
