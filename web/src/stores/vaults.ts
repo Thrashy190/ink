@@ -28,7 +28,8 @@ interface VaultsState {
   /** Opens a vault; again reopens the one open, keeping nothing of it (after a change of role). */
   open(id: string, again?: boolean): Promise<void>;
   create(name: string): Promise<string | null>;
-  rename(id: string, name: string): Promise<string | null>;
+  /** Changes a vault's name, icon or colour; an error to show, or null. */
+  update(id: string, patch: { name?: string; icon?: string; color?: string | null }): Promise<string | null>;
   /** Deletes a vault with everything in it, or leaves it; then opens another. */
   remove(id: string, how: "delete" | "leave"): Promise<string | null>;
 }
@@ -128,9 +129,9 @@ export const useVaults = create<VaultsState>()((set, get) => ({
     }
   },
 
-  async rename(id, name) {
+  async update(id, patch) {
     try {
-      const vault = await vaultsApi.rename(id, name);
+      const vault = await vaultsApi.update(id, patch);
       set((s) => ({ list: s.list.map((v) => (v.id === id ? vault : v)) }));
       return null;
     } catch (err) {

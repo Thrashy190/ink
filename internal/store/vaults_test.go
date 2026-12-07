@@ -324,3 +324,24 @@ func TestGraphLookOfAVault(t *testing.T) {
 		}
 	}
 }
+
+// A vault's owners give it an icon and a colour, to tell it apart.
+func TestVaultLook(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	pink := "#D4707F"
+	v := must[Vault](t)(st.SetVaultLook(ctx, sc, "briefcase", &pink))
+	if v.Icon != "briefcase" || v.Color == nil || *v.Color != "#d4707f" {
+		t.Errorf("the vault's look: %q %v", v.Icon, v.Color)
+	}
+	if list := must[[]Vault](t)(st.Vaults(ctx, sc.UserID)); list[0].Icon != "briefcase" {
+		t.Errorf("the vault in the list: %+v", list[0])
+	}
+	if v := must[Vault](t)(st.SetVaultLook(ctx, sc, "", nil)); v.Icon != "" || v.Color != nil {
+		t.Errorf("after taking them away: %q %v", v.Icon, v.Color)
+	}
+	if _, err := st.SetVaultLook(ctx, sc, "spaceship", nil); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an icon that is none: %v", err)
+	}
+}

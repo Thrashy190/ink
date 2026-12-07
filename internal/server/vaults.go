@@ -120,13 +120,34 @@ func (h *handlers) createVault(c *gin.Context) {
 
 func (h *handlers) vault(c *gin.Context) { c.JSON(http.StatusOK, vaultOf(c)) }
 
+type updateVaultRequest struct {
+	Name  *string           `json:"name"`
+	Icon  *string           `json:"icon"`
+	Color optional[*string] `json:"color"`
+}
+
+// renameVault renames the vault, or gives it an icon and a colour (both together), for its owners.
 func (h *handlers) renameVault(c *gin.Context) {
-	var req vaultRequest
+	var req updateVaultRequest
 	if !bind(c, &req) {
 		return
 	}
 	before := vaultOf(c).Name
-	v, err := h.store.RenameVault(c.Request.Context(), scopeOf(c), req.Name)
+	v, err := vaultOf(c), error(nil)
+	if req.Icon != nil || req.Color.Set {
+		icon := v.Icon
+		if req.Icon != nil {
+			icon = *req.Icon
+		}
+		color := v.Color
+		if req.Color.Set {
+			color = req.Color.Value
+		}
+		v, err = h.store.SetVaultLook(c.Request.Context(), scopeOf(c), icon, color)
+	}
+	if err == nil && req.Name != nil {
+		v, err = h.store.RenameVault(c.Request.Context(), scopeOf(c), *req.Name)
+	}
 	if err == nil && v.Name != before {
 		h.record(c, store.NewActivity{Action: "vault.rename", Title: v.Name, Detail: before})
 	}

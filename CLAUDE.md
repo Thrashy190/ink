@@ -72,9 +72,8 @@ Done from the requests of 2026-12-07: routines only in the week, a colour for ea
 **Customization, for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; shown in Settings → Just for you; `stores/me.ts`). Done: theme, accent colour, text size, width and font of notes, formatted or plain Markdown, pins and the order of the sidebar's sections, keyboard shortcuts, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
 
 
-**Customization, for each vault** (chosen by its owners: `VaultSettings`, the Settings view). Done: note templates per folder, daily notes' folder, title format and template, new boards' columns, the graph's groups and forces.
+**Customization, for each vault** (chosen by its owners: `VaultSettings`, the Settings view; the icon and colour are columns of `vaults`, set in Members and sharing). Done: note templates per folder, daily notes' folder, title format and template, new boards' columns, the graph's groups and forces, an icon and a colour for each vault (`VaultIcons` in `internal/store/vaults.go` and `lib/vaultIcons.ts` list the same names).
 
-- An icon and a colour for each vault.
 - Not wanted: a setting for where new notes go. They go to the folder selected in the tree, as in a code editor.
 
 **Integration between notes and the planner**

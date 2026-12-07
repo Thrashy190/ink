@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,9 @@ func (r Role) CanWrite() bool { return r == RoleOwner || r == RoleEditor }
 type Vault struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Icon and Color tell it apart at a glance: one of VaultIcons, and a colour; none, Ink's mark
+	Icon  string  `json:"icon"`
+	Color *string `json:"color"`
 	// Role is the member's own.
 	Role    Role `json:"role"`
 	Members int  `json:"members"`
@@ -70,7 +74,7 @@ type Person struct {
 // PersonalVault is the name of the vault each account starts with.
 const PersonalVault = "Personal"
 
-const vaultColumns = `v.id::text, v.name, COALESCE(m.role, 'guest'), (SELECT count(*) FROM vault_members c WHERE c.vault_id = v.id),
+const vaultColumns = `v.id::text, v.name, v.icon, v.color, COALESCE(m.role, 'guest'), (SELECT count(*) FROM vault_members c WHERE c.vault_id = v.id),
 	COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM vault_members o JOIN users u ON u.id = o.user_id
 		WHERE o.vault_id = v.id AND o.role = 'owner' ORDER BY o.created_at LIMIT 1), ''), v.created_at`
 
@@ -81,7 +85,7 @@ const inVaultOf = `FROM vaults v LEFT JOIN vault_members m ON m.vault_id = v.id 
 
 func scanVault(row pgx.Row) (Vault, error) {
 	var v Vault
-	err := row.Scan(&v.ID, &v.Name, &v.Role, &v.Members, &v.Owner, &v.Created)
+	err := row.Scan(&v.ID, &v.Name, &v.Icon, &v.Color, &v.Role, &v.Members, &v.Owner, &v.Created)
 	return v, err
 }
 
@@ -142,6 +146,29 @@ func (s *Store) RenameVault(ctx context.Context, sc Scope, name string) (Vault, 
 	tag, err := s.pool.Exec(ctx, `UPDATE vaults SET name = $2, updated_at = now() WHERE id = $1`, sc.VaultID, name)
 	if err != nil {
 		return Vault{}, mapErr(err, "", "")
+	}
+	if tag.RowsAffected() == 0 {
+		return Vault{}, notFound("vault not found")
+	}
+	return s.VaultOf(ctx, sc)
+}
+
+// VaultIcons are the icons a vault may have, as the web app names them.
+var VaultIcons = []string{"briefcase", "house", "student", "heart", "book", "code", "flask", "palette", "music", "camera", "airplane",
+	"leaf", "barbell", "coins", "users", "star", "rocket", "globe", "cloud", "lightbulb"}
+
+// SetVaultLook gives the vault an icon ("" for none) and a colour (nil for none).
+func (s *Store) SetVaultLook(ctx context.Context, sc Scope, icon string, color *string) (Vault, error) {
+	if icon != "" && !slices.Contains(VaultIcons, icon) {
+		return Vault{}, invalid("that is not one of the icons a vault can have")
+	}
+	color, err := optionalColor(color)
+	if err != nil {
+		return Vault{}, err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE vaults SET icon = $2, color = $3, updated_at = now() WHERE id = $1`, sc.VaultID, icon, color)
+	if err != nil {
+		return Vault{}, err
 	}
 	if tag.RowsAffected() == 0 {
 		return Vault{}, notFound("vault not found")

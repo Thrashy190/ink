@@ -67,7 +67,7 @@
 
 **Share**
 
-- Notes live in **vaults**. Each account starts with one of its own; make more for other parts of your life, and switch between them from the top of the sidebar. Everything you see belongs to the open vault: its notes and graph, and your Today, calendar and boards in it.
+- Notes live in **vaults**. Each account starts with one of its own; make more for other parts of your life, and switch between them from the top of the sidebar. Its owners give each an icon and a colour, so you tell them apart at a glance. Everything you see belongs to the open vault: its notes and graph, and your Today, calendar and boards in it.
 - Share a vault with other people as an **owner** (also chooses who is in it), **editor** or **reader**. They share its notes and folders, and the boards and calendars in them; areas, tasks, events and boards of your own stay yours.
 - Or share just part of it: a **folder**, with everything in it now and later, or a single **note**, for someone to read or edit. They see only that, as a guest of the vault, and the folders above it stay hidden.
 - A vault's owners see its **activity** (who created, edited, renamed, moved, shared or deleted what) and each note's **history**: earlier versions compared line by line with the text now, any of them restored, and deleted notes brought back.

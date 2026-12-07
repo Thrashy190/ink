@@ -108,6 +108,10 @@ export interface Share {
 export interface Vault {
   id: string;
   name: string;
+  /** One of lib/vaultIcons.ts, or "" for Ink's mark. */
+  icon: string;
+  /** Of the palette; null for the brand's. */
+  color: string | null;
   /** The member's own role. */
   role: VaultRole;
   members: number;

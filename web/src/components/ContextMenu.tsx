@@ -1,10 +1,11 @@
 import { Check, type Icon } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx, ui } from "../lib/ui";
 
-/** checked marks one of several choices (false keeps the space for the mark); hint is quiet text at the end. */
-export type MenuItem = { label: string; icon?: Icon; danger?: boolean; checked?: boolean; hint?: string; onSelect: () => void } | "separator";
+/** checked marks one of several choices (false keeps the space for the mark); hint is quiet text at the end; lead is
+ * drawn in the icon's place, for what an icon can't show. */
+export type MenuItem = { label: string; icon?: Icon; lead?: ReactNode; danger?: boolean; checked?: boolean; hint?: string; onSelect: () => void } | "separator";
 
 export interface MenuState {
   x: number;
@@ -67,6 +68,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
           >
             {item.checked !== undefined && <Check weight="bold" className={cx("size-3.5 shrink-0 text-accent", !item.checked && "invisible")} />}
             {item.icon && <item.icon className="size-4 shrink-0 opacity-80" />}
+            {item.lead}
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.hint && <span className="shrink-0 pl-3 text-[12.5px] text-muted">{item.hint}</span>}
           </button>

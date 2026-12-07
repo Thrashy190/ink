@@ -34,6 +34,7 @@ type Store interface {
 	VaultOf(ctx context.Context, sc store.Scope) (store.Vault, error)
 	CreateVault(ctx context.Context, userID, id, name string) (store.Vault, error)
 	RenameVault(ctx context.Context, sc store.Scope, name string) (store.Vault, error)
+	SetVaultLook(ctx context.Context, sc store.Scope, icon string, color *string) (store.Vault, error)
 	DeleteVault(ctx context.Context, sc store.Scope) error
 	Members(ctx context.Context, vaultID string) ([]store.Member, error)
 	SetMember(ctx context.Context, vaultID, userID string, role store.Role) (store.Member, store.Role, error)

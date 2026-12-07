@@ -2,15 +2,17 @@ import { CaretUpDown, ClockCounterClockwise, Plus, SlidersHorizontal, Trash, Use
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, vaults as vaultsApi } from "../lib/api";
+import { PALETTE } from "../lib/palette";
 import type { Member, Vault, VaultRole } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { VAULT_ICONS } from "../lib/vaultIcons";
 import { useUser } from "../stores/session";
 import { useVault } from "../stores/vault";
 import { useOpenVault, useVaults } from "../stores/vaults";
 import { Avatar } from "../views/People";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { Field, Modal } from "./forms";
-import { Logo } from "./Logo";
+import { Logo, VaultMark } from "./Logo";
 import { IconButton } from "./ui";
 
 const people = (n: number) => (n === 1 ? "only you" : `${n} people`);
@@ -27,6 +29,7 @@ export function VaultMenu() {
     ...list.map(
       (v): MenuItem => ({
         label: v.name,
+        lead: <VaultMark vault={v} size={16} />,
         checked: v.id === vault.id,
         hint: v.role === "guest" ? `shared by ${v.owner}` : v.members > 1 ? people(v.members) : undefined,
         onSelect: () => void useVaults.getState().open(v.id),
@@ -52,7 +55,7 @@ export function VaultMenu() {
           setMenu({ x: r.left, y: r.bottom + 4, items });
         }}
       >
-        <Logo size={20} />
+        <VaultMark vault={vault} />
         <span className="min-w-0 truncate font-serif text-[18px] leading-none font-medium tracking-[-0.01em] text-fg">{vault.name}</span>
         <CaretUpDown className="size-3.5 shrink-0 text-muted" />
       </button>
@@ -142,8 +145,12 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
   };
 
   const rename = async () => {
-    const err = await useVaults.getState().rename(vault.id, name.trim());
+    const err = await useVaults.getState().update(vault.id, { name: name.trim() });
     setNote(err ? { text: err, error: true } : { text: "Name saved." });
+  };
+  const restyle = async (look: { icon?: string; color?: string | null }) => {
+    const err = await useVaults.getState().update(vault.id, look);
+    setNote(err ? { text: err, error: true } : null);
   };
   const leaveOrDelete = async (how: "delete" | "leave") => {
     const err = await useVaults.getState().remove(vault.id, how);
@@ -168,6 +175,7 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
           <span className="text-[14px] text-fg">{vault.name}</span>
         )}
       </Field>
+      {owner && <VaultLook vault={vault} onChange={(look) => void restyle(look)} />}
 
       {guest ? <SharedWithMe /> : <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Members">
         <h3 className="text-[13px] text-muted">Members</h3>
@@ -264,6 +272,39 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
         </p>
       )}
     </Modal>
+  );
+}
+
+const swatch = "grid size-5 place-items-center rounded-full ring-offset-2 ring-offset-raised transition-transform hover:scale-110 aria-checked:ring-1 aria-checked:ring-fg";
+
+/** The vault's icon and colour, which everyone in it sees at the top of the sidebar. */
+function VaultLook({ vault, onChange }: { vault: Vault; onChange: (look: { icon?: string; color?: string | null }) => void }) {
+  const tile = "grid size-8 place-items-center rounded-md text-soft transition-colors hover:bg-hover hover:text-fg aria-checked:bg-accent/15 aria-checked:text-accent";
+  return (
+    <div className="grid gap-2.5">
+      <div className="grid gap-1.5">
+        <span className="text-[12px] text-muted">Icon</span>
+        <div className="flex flex-wrap gap-0.5" role="radiogroup" aria-label="Icon">
+          <button type="button" role="radio" aria-checked={vault.icon === ""} aria-label="Ink's mark" title="Ink's mark" className={tile} onClick={() => onChange({ icon: "" })}>
+            <Logo size={18} color={vault.color ?? undefined} />
+          </button>
+          {Object.entries(VAULT_ICONS).map(([name, Glyph]) => (
+            <button key={name} type="button" role="radio" aria-checked={vault.icon === name} aria-label={name} title={name} className={tile} onClick={() => onChange({ icon: name })}>
+              <Glyph className="size-[18px]" />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-1.5">
+        <span className="text-[12px] text-muted">Colour</span>
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Colour">
+          <button type="button" role="radio" aria-checked={vault.color === null} aria-label="The accent's" title="The accent's" className={swatch} style={{ background: "var(--ink-brand)" }} onClick={() => onChange({ color: null })} />
+          {PALETTE.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={vault.color === c} aria-label={c} title={c} className={swatch} style={{ background: c }} onClick={() => onChange({ color: c })} />
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
