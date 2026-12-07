@@ -54,6 +54,9 @@ func patched(r Event, day string, patch EventPatch) NewEvent {
 	if patch.Day != nil {
 		in.Day = *patch.Day
 	}
+	if patch.LastDay.Set {
+		in.LastDay = patch.LastDay.Value
+	}
 	if patch.Times.Set {
 		if t := patch.Times.Value; t != nil {
 			in.Starts, in.Ends = &t[0], &t[1]

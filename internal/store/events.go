@@ -7,7 +7,7 @@ import (
 )
 
 // Event is something that happens on a day: at a time (Starts and Ends, local wall-clock "09:30") or all day (both
-// nil). Events do not span days.
+// nil). An all-day event that does not repeat may last until LastDay; timed events stay within their day.
 //
 // An event with a repeat rule is a routine: it happens on each day the rule gives, from Day on, until Until when set,
 // but for the days in Skips. A checkable one can be checked off on each of them (Checks). A day of a routine changed
@@ -16,6 +16,7 @@ type Event struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title"`
 	Day       string   `json:"day"`
+	LastDay   *string  `json:"lastDay"`
 	Starts    *string  `json:"starts"`
 	Ends      *string  `json:"ends"`
 	AreaID    *string  `json:"areaId"`
@@ -39,6 +40,7 @@ type NewEvent struct {
 	ID         string
 	Title      string
 	Day        string
+	LastDay    *string
 	Starts     *string
 	Ends       *string
 	AreaID     *string
@@ -53,6 +55,7 @@ type NewEvent struct {
 type EventPatch struct {
 	Title      *string
 	Day        *string
+	LastDay    Optional[string]
 	Times      Optional[[2]string] // Set with a nil Value: all day
 	AreaID     Optional[string]
 	Notes      *string
@@ -63,12 +66,12 @@ type EventPatch struct {
 	CalendarID Optional[string]
 }
 
-const eventColumns = `id::text, title, day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes,
+const eventColumns = `id::text, title, day::text, last_day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes,
 	repeat, until::text, checkable, checks::text[], skips::text[], series_id::text, series_day::text, color, calendar_id::text, owner_id::text`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.Skips, &e.SeriesID, &e.SeriesDay, &e.Color, &e.CalendarID, &e.OwnerID)
+	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.LastDay, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.Skips, &e.SeriesID, &e.SeriesDay, &e.Color, &e.CalendarID, &e.OwnerID)
 	return e, err
 }
 
@@ -98,7 +101,7 @@ func (s *Store) Events(ctx context.Context, sc Scope, from, to string, folders *
 		WHERE vault_id = $3
 		  AND ((calendar_id IS NULL AND owner_id = $4)
 		    OR calendar_id IN (SELECT c.id FROM calendars c WHERE c.vault_id = $3 AND ($5::uuid[] IS NULL OR c.folder_id = ANY($5::uuid[]))))
-		  AND ((repeat = '' AND day BETWEEN $1::date AND $2::date)
+		  AND ((repeat = '' AND day <= $2::date AND COALESCE(last_day, day) >= $1::date)
 		    OR (repeat <> '' AND day <= $2::date AND (until IS NULL OR until >= $1::date)))
 		ORDER BY day, starts NULLS FIRST, lower(title)`, from, to, sc.VaultID, sc.UserID, folders)
 	if err != nil {
@@ -139,8 +142,33 @@ func cleanEvent(in NewEvent) (NewEvent, error) {
 	if err := checkUntil(in.Repeat, in.Day, in.Until); err != nil {
 		return in, err
 	}
+	if in.LastDay != nil && *in.LastDay == in.Day {
+		in.LastDay = nil
+	}
+	if err := checkLastDay(in.LastDay, in.Day, in.Starts != nil, in.Repeat); err != nil {
+		return in, err
+	}
 	in.Color, err = optionalColor(in.Color)
 	return in, err
+}
+
+// checkLastDay checks the last day of an event that lasts several days: after its first, all day, and once.
+func checkLastDay(last *string, day string, timed bool, repeat string) error {
+	if last == nil {
+		return nil
+	}
+	if err := validDay(*last); err != nil {
+		return err
+	}
+	switch {
+	case *last < day:
+		return invalid("the last day can't be before the first")
+	case timed:
+		return invalid("only an all-day event lasts several days")
+	case repeat != "":
+		return invalid("a routine's days are one day each")
+	}
+	return nil
 }
 
 // eventValues is an event as it is written, with what only the store sets.
@@ -166,11 +194,11 @@ func insertEvent(ctx context.Context, q rowQuerier, sc Scope, v eventValues) (Ev
 		return days
 	}
 	e, err := scanEvent(q.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable,
-			checks, skips, series_id, series_day, color, calendar_id)
-		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13::date[], $14::date[], $15, $16::date, $17, $18)
+			checks, skips, series_id, series_day, color, calendar_id, last_day)
+		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13::date[], $14::date[], $15, $16::date, $17, $18, $19::date)
 		RETURNING `+eventColumns,
 		newID(v.ID), sc.VaultID, v.OwnerID, v.Title, v.Day, v.Starts, v.Ends, v.AreaID, v.Notes, v.Repeat, v.Until, v.Checkable,
-		orEmpty(v.Checks), orEmpty(v.Skips), v.SeriesID, v.SeriesDay, v.Color, v.CalendarID))
+		orEmpty(v.Checks), orEmpty(v.Skips), v.SeriesID, v.SeriesDay, v.Color, v.CalendarID, v.LastDay))
 	return e, mapErr(err, "", "the area or the calendar doesn't exist")
 }
 
@@ -188,6 +216,22 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 			return Event{}, err
 		}
 		u.set("day", *patch.Day)
+	}
+	// Several days are for all-day events that do not repeat: an event that gets times or a repeat rule lasts one,
+	// unless the patch says otherwise (and the table's check refuses what does not fit)
+	lastDay := patch.LastDay.Set
+	if lastDay {
+		if v := patch.LastDay.Value; v != nil {
+			if err := validDay(*v); err != nil {
+				return Event{}, err
+			}
+			if patch.Day != nil && *v == *patch.Day {
+				patch.LastDay.Value = nil
+			}
+		}
+		u.set("last_day", patch.LastDay.Value)
+	} else if (patch.Times.Set && patch.Times.Value != nil) || (patch.Repeat != nil && *patch.Repeat != "") {
+		u.raw("last_day = NULL")
 	}
 	if patch.Times.Set {
 		if t := patch.Times.Value; t != nil {

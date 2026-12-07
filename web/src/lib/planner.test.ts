@@ -83,6 +83,9 @@ describe("tasks", () => {
     expect(occursOn(monthly, "2026-02-28")).toBe(true);
     expect(occursOn(monthly, "2026-03-28")).toBe(false);
     expect(occursOn(monthly, "2026-03-31")).toBe(true);
+    // Holidays from the 14th to the 18th
+    expect(occurs({ day: "2026-12-14", repeat: "", lastDay: "2026-12-18" }, "2026-12-16")).toBe(true);
+    expect(occurs({ day: "2026-12-14", repeat: "", lastDay: "2026-12-18" }, "2026-12-19")).toBe(false);
     // A routine's day deleted alone
     expect(occurs({ day: "2026-12-01", repeat: "weekly:1,2,3,4,5", skips: ["2026-12-07"] }, "2026-12-07")).toBe(false);
     expect(occurs({ day: "2026-12-01", repeat: "weekly:1,2,3,4,5", skips: ["2026-12-07"] }, "2026-12-08")).toBe(true);

@@ -59,3 +59,20 @@ export function placeStyle({ level, index, count }: Place, gap = 2): { left: str
     width: `calc((100% - ${indent}px) / ${count} - ${gap + 1}px)`,
   };
 }
+
+/**
+ * Lanes for things that last one or several days across a row of days (from and to are indexes in it), so each keeps
+ * one line and none overlaps another: the earlier first, and of two that start together the longer.
+ */
+export function rowLanes(spans: { id: string; from: number; to: number }[]): Map<string, number> {
+  const sorted = [...spans].sort((a, b) => a.from - b.from || b.to - a.to);
+  const ends: number[] = [];
+  const out = new Map<string, number>();
+  for (const s of sorted) {
+    let lane = ends.findIndex((end) => end < s.from);
+    if (lane === -1) lane = ends.push(0) - 1;
+    ends[lane] = s.to;
+    out.set(s.id, lane);
+  }
+  return out;
+}

@@ -258,6 +258,8 @@ export interface CalendarEvent {
   id: string;
   title: string;
   day: Day;
+  /** An all-day event that does not repeat may last until this day; null: one day. */
+  lastDay: Day | null;
   starts: string | null;
   ends: string | null;
   areaId: string | null;

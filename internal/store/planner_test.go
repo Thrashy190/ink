@@ -158,6 +158,33 @@ func TestEvents(t *testing.T) {
 	if _, err := st.UpdateEvent(ctx, sc, colored.ID, EventPatch{Color: Optional[string]{Set: true, Value: &red}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a colour that is not one: %v", err)
 	}
+
+	// Holidays from the 14th to the 18th: on every day of the range, all day, once
+	last := "2026-12-18"
+	holidays := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Holidays", Day: "2026-12-14", LastDay: &last}))
+	if got := must[[]Event](t)(st.Events(ctx, sc, "2026-12-16", "2026-12-16", nil)); len(got) != 1 || got[0].ID != holidays.ID {
+		t.Errorf("the middle of the holidays: %+v", got)
+	}
+	if got := must[[]Event](t)(st.Events(ctx, sc, "2026-12-19", "2026-12-25", nil)); len(got) != 0 {
+		t.Errorf("after the holidays: %+v", got)
+	}
+	same := "2026-12-20"
+	if e := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "One day", Day: "2026-12-20", LastDay: &same})); e.LastDay != nil {
+		t.Errorf("a last day that is the first: %v, want none", *e.LastDay)
+	}
+	for name, in := range map[string]NewEvent{
+		"timed":     {Title: "x", Day: "2026-12-14", LastDay: &last, Starts: &start, Ends: &end},
+		"repeating": {Title: "x", Day: "2026-12-14", LastDay: &last, Repeat: "daily"},
+		"backwards": {Title: "x", Day: "2026-12-19", LastDay: &last},
+	} {
+		if _, err := st.CreateEvent(ctx, sc, in); !errors.Is(err, ErrInvalid) {
+			t.Errorf("several days, %s: %v", name, err)
+		}
+	}
+	// Given times, it lasts one day
+	if e := must[Event](t)(st.UpdateEvent(ctx, sc, holidays.ID, EventPatch{Times: Optional[[2]string]{Set: true, Value: &[2]string{start, end}}})); e.LastDay != nil {
+		t.Errorf("last day %v once it has times", *e.LastDay)
+	}
 }
 
 func TestBoards(t *testing.T) {

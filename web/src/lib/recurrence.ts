@@ -10,6 +10,8 @@ export interface Repeating {
   until?: Day | null;
   /** Days it does not happen after all (a routine's, deleted or changed alone). */
   skips?: Day[];
+  /** The last of several days something that does not repeat lasts (an event's). */
+  lastDay?: Day | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -19,7 +21,7 @@ const daysBetween = (a: Day, b: Day) => Math.round((fromDay(b).getTime() - fromD
 export function occurs(r: Repeating, day: Day): boolean {
   if (day < r.day || (r.until && day > r.until) || r.skips?.includes(day)) return false;
   const rule = r.repeat;
-  if (rule === "") return day === r.day;
+  if (rule === "") return day <= (r.lastDay ?? r.day);
   if (rule === "daily") return true;
   if (rule.startsWith("every:")) return daysBetween(r.day, day) % Number(rule.slice(6)) === 0;
   if (rule.startsWith("weekly:")) return rule.slice(7).split(",").map(Number).includes(weekday(day));

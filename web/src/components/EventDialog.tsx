@@ -1,7 +1,7 @@
 import { Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { defaultColor } from "../lib/calendars";
-import { clock, formatDay, minutes } from "../lib/dates";
+import { addDays, clock, daysBetween, formatDay, minutes } from "../lib/dates";
 import { PALETTE } from "../lib/palette";
 import type { Area, CalendarEvent, Day, RoutineScope } from "../lib/types";
 import { ui } from "../lib/ui";
@@ -13,6 +13,8 @@ import { RepeatField } from "./RepeatField";
 
 export interface EventDraft {
   day: Day;
+  /** The last of several days, for an all-day event. */
+  lastDay?: Day | null;
   starts: string | null;
   ends: string | null;
   /** The calendar page it goes on; none: the person's own. */
@@ -24,7 +26,7 @@ export type EventValues = Parameters<typeof createEvent>[0];
 /** What of an event the values change, times together. */
 function changes(event: CalendarEvent, day: Day, values: EventValues): Partial<EventValues> {
   const out: Partial<EventValues> = {};
-  for (const key of ["title", "areaId", "notes", "repeat", "until", "checkable", "color", "calendarId"] as const) {
+  for (const key of ["title", "lastDay", "areaId", "notes", "repeat", "until", "checkable", "color", "calendarId"] as const) {
     if (values[key] !== event[key]) Object.assign(out, { [key]: values[key] });
   }
   if (values.day !== day) out.day = values.day;
@@ -60,6 +62,8 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
   const mayBeMine = !event?.calendarId || event.ownerId === me;
   const [title, setTitle] = useState(event?.title ?? "");
   const [day, setDay] = useState(routineDay ?? start.day);
+  // An all-day event that does not repeat may last several days: the last one (the first: one day)
+  const [lastDay, setLastDay] = useState<Day>(event?.lastDay ?? draft?.lastDay ?? start.day);
   const [allDay, setAllDay] = useState(start.starts === null);
   const [starts, setStarts] = useState(start.starts ?? "09:00");
   const [ends, setEnds] = useState(start.ends ?? "10:00");
@@ -78,10 +82,11 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
     if (readOnly) return onClose();
     if (!title.trim()) return setError("Give the event a title");
     if (!allDay && minutes(ends) <= minutes(starts)) return setError("The event must end after it starts");
-    if (until && until < day) return setError("The last day can't be before the first");
+    if ((until && until < day) || lastDay < day) return setError("The last day can't be before the first");
     const values = {
       title: title.trim(),
       day,
+      lastDay: allDay && !repeat && lastDay > day ? lastDay : null,
       starts: allDay ? null : starts,
       ends: allDay ? null : ends,
       // Areas are the person's own: an event on a calendar page takes the calendar's colour
@@ -165,13 +170,29 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
         </Field>
         <div className="grid grid-cols-[1fr_auto] items-end gap-3">
           <Field label={repeat && !routineDay ? "First day" : "Day"}>
-            <input type="date" className={ui.textField} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+            <input
+              type="date"
+              className={ui.textField}
+              value={day}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (!next) return;
+                // Several days keep their length when the first moves
+                setLastDay(addDays(next, Math.max(0, daysBetween(day, lastDay))));
+                setDay(next);
+              }}
+            />
           </Field>
           <label className="flex h-8 items-center gap-2 text-[14px] text-soft">
             <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} className="accent-[var(--ink-brand)]" />
             All day
           </label>
         </div>
+        {allDay && !repeat && (
+          <Field label="Last day">
+            <input type="date" className={ui.textField} value={lastDay} min={day} onChange={(e) => e.target.value && setLastDay(e.target.value)} />
+          </Field>
+        )}
         {!allDay && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Starts">

@@ -5,10 +5,10 @@ import { EventDialog, type EventDraft, type EventValues, RoutineScopeDialog } fr
 import { ColorPicker, QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
-import { addDays, addMonths, clock, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
+import { addDays, addMonths, clock, daysBetween, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
 import { doneOn, onDay } from "../lib/tasks";
 import { eventFill, MY_EVENTS } from "../lib/calendars";
-import { layoutDay, placeStyle } from "../lib/dayLayout";
+import { layoutDay, placeStyle, rowLanes } from "../lib/dayLayout";
 import { folderPath } from "../lib/folders";
 import { PALETTE } from "../lib/palette";
 import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, RoutineScope, Task } from "../lib/types";
@@ -72,8 +72,12 @@ export function CalendarView() {
   const [moving, setMoving] = useState<{ event: CalendarEvent; day: Day; patch: Partial<EventValues>; scopes: RoutineScope[] } | null>(null);
   const moveEvent = (event: CalendarEvent, from: Day, to: EventMove) => {
     const moved = to.day !== from;
+    if (!event.repeat) {
+      // From the day it was taken by to the one it was dropped on: all its days, when it lasts several
+      const by = daysBetween(from, to.day);
+      return void updateEvent(event, { starts: to.starts, ends: to.ends, day: addDays(event.day, by), lastDay: event.lastDay && addDays(event.lastDay, by) });
+    }
     const patch: Partial<EventValues> = { starts: to.starts, ends: to.ends, ...(moved ? { day: to.day } : {}) };
-    if (!event.repeat) return void updateEvent(event, { ...patch, day: to.day });
     setMoving({ event, day: from, patch, scopes: moved ? ["day", "following"] : ["day", "following", "all"] });
   };
 
@@ -123,7 +127,18 @@ export function CalendarView() {
           )}
         </div>
         {mode === "month" ? (
-          <MonthGrid days={days} month={cursor.slice(0, 7)} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event, day) => setDialog({ event, day })} />
+          <MonthGrid
+            days={days}
+            month={cursor.slice(0, 7)}
+            items={items}
+            areas={areas}
+            selected={selected}
+            draft={dialog?.draft ?? null}
+            onSelect={setSelected}
+            onOpenEvent={(event, day) => setDialog({ event, day })}
+            onCreate={canAdd ? (draft) => setDialog({ draft: { ...draft, calendarId } }) : undefined}
+            onMove={moveEvent}
+          />
         ) : (
           <WeekGrid
             days={days}
@@ -169,6 +184,84 @@ interface EventMove {
 /** Whether the person may change an event: their own, or one on a calendar page they may change. */
 const mayChange = (e: CalendarEvent) => !e.calendarId || mayChangePage("calendar", e.calendarId);
 
+/**
+ * The events that last several days, in lanes across a row of days so each keeps one line: for each day, what each
+ * lane holds there (null: nothing, a gap that keeps the lanes below in line).
+ */
+function spanRow(row: Day[], items: Map<Day, DayItems>): Map<Day, (CalendarEvent | null)[]> {
+  const spans = new Map<string, { event: CalendarEvent; from: number; to: number }>();
+  row.forEach((d, i) => {
+    for (const e of items.get(d)!.events) {
+      if (!e.lastDay) continue;
+      const span = spans.get(e.id);
+      if (span) span.to = i;
+      else spans.set(e.id, { event: e, from: i, to: i });
+    }
+  });
+  const lanes = rowLanes([...spans.values()].map((s) => ({ id: s.event.id, from: s.from, to: s.to })));
+  const count = lanes.size ? Math.max(...lanes.values()) + 1 : 0;
+  const all = [...spans.values()];
+  return new Map(row.map((d, i) => [d, Array.from({ length: count }, (_, lane) => all.find((s) => lanes.get(s.event.id) === lane && s.from <= i && i <= s.to)?.event ?? null)]));
+}
+
+/**
+ * Dragging across days, in the month and the week's all-day row, with the mouse: over empty space it picks days for a
+ * new all-day event; from an event, it moves it (one over several days keeps its length). over is the day under the
+ * pointer; the cells say so as it enters them.
+ */
+function useDayDrags(onCreate?: (d: EventDraft) => void, onMove?: (e: CalendarEvent, from: Day, to: EventMove) => void) {
+  type Drag = { anchor: Day; over: Day; event?: CalendarEvent };
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragNow = useRef(drag);
+  dragNow.current = drag;
+  // A drag ends with a click that must neither select a day nor open the event
+  const swallow = useRef(false);
+  const active = drag !== null;
+  useEffect(() => {
+    if (!active) return;
+    const up = () => {
+      const d = dragNow.current;
+      setDrag(null);
+      if (!d || d.over === d.anchor) return;
+      swallow.current = true;
+      setTimeout(() => (swallow.current = false));
+      if (d.event) onMove?.(d.event, d.anchor, { day: d.over, starts: d.event.starts, ends: d.event.ends });
+      else onCreate?.({ day: d.anchor < d.over ? d.anchor : d.over, lastDay: d.anchor < d.over ? d.over : d.anchor, starts: null, ends: null });
+    };
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+    // The drag uses what it started with
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+  const mouse = (e: React.PointerEvent) => e.button === 0 && e.pointerType === "mouse";
+  return {
+    swallow,
+    /** The pointer handlers of a day's cell. */
+    cell: (day: Day) => ({
+      onPointerDown: (e: React.PointerEvent) => {
+        if (!onCreate || !mouse(e)) return;
+        e.preventDefault();
+        setDrag({ anchor: day, over: day });
+      },
+      onPointerEnter: () => dragNow.current && setDrag({ ...dragNow.current, over: day }),
+    }),
+    /** Takes an event from a day's cell to move it. */
+    grab: (event: CalendarEvent, day: Day) => (e: React.PointerEvent) => {
+      e.stopPropagation();
+      if (!onMove || !mouse(e) || !mayChange(event)) return;
+      e.preventDefault();
+      setDrag({ anchor: day, over: day, event });
+    },
+    /** Whether a day is among those picked, or where the event moved would be. */
+    lit: (day: Day): boolean => {
+      if (!drag || drag.over === drag.anchor) return false;
+      if (!drag.event) return (day >= drag.anchor && day <= drag.over) || (day <= drag.anchor && day >= drag.over);
+      const first = addDays(drag.event.repeat ? drag.anchor : drag.event.day, daysBetween(drag.anchor, drag.over));
+      return day >= first && day <= addDays(first, drag.event.lastDay && !drag.event.repeat ? daysBetween(drag.event.day, drag.event.lastDay) : 0);
+    },
+  };
+}
+
 function DayNumber({ day, today }: { day: Day; today: boolean }) {
   return (
     <span
@@ -188,13 +281,24 @@ function MonthGrid(props: {
   items: Map<Day, DayItems>;
   areas: Area[];
   selected: Day;
+  /** The new event being made, its days lit. */
+  draft: EventDraft | null;
   onSelect: (d: Day) => void;
   /** Opens an event, on the day it was chosen (one of a routine's). */
   onOpenEvent: (e: CalendarEvent, day: Day) => void;
+  onCreate?: (d: EventDraft) => void;
+  onMove: (e: CalendarEvent, from: Day, to: EventMove) => void;
 }) {
-  const { days, month, items, areas, selected, onSelect, onOpenEvent } = props;
+  const { days, month, items, areas, selected, draft, onSelect, onOpenEvent, onCreate, onMove } = props;
   const now = todayOf();
   const weekStart = useMe((s) => s.settings.weekStart);
+  const drags = useDayDrags(onCreate, onMove);
+  // Each week of the month lays out its events of several days
+  const spans = useMemo(() => {
+    const out = new Map<Day, (CalendarEvent | null)[]>();
+    for (let i = 0; i < days.length; i += 7) for (const [d, lanes] of spanRow(days.slice(i, i + 7), items)) out.set(d, lanes);
+    return out;
+  }, [days, items]);
   return (
     <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
       <div className="grid grid-cols-7 border-b border-line">
@@ -212,10 +316,21 @@ function MonthGrid(props: {
           // the day panel and the week show all
           const oneOff = it.tasks.filter((t) => !t.repeat);
           const doneTasks = oneOff.filter((t) => doneOn(t, day)).length;
+          const lanes = spans.get(day)!;
           const entries = [
-            ...it.events.filter((e) => !e.repeat && !e.seriesId).map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e, day)} /> })),
-            ...it.stories.map((s) => ({ key: s.id, node: <StoryChip key={s.id} story={s} /> })),
+            ...lanes.map((e, lane) =>
+              e ? (
+                <EventChip key={e.id} event={e} day={day} areas={areas} span={spanOf(e, day, days)} pad="month" onOpen={() => onOpenEvent(e, day)} onGrab={drags.grab(e, day)} />
+              ) : (
+                <span key={`lane-${lane}`} aria-hidden className="h-5 shrink-0" />
+              ),
+            ),
+            ...it.events
+              .filter((e) => !e.repeat && !e.seriesId && !e.lastDay)
+              .map((e) => <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e, day)} onGrab={drags.grab(e, day)} />),
+            ...it.stories.map((s) => <StoryChip key={s.id} story={s} />),
           ];
+          const picked = drags.lit(day) || (!!draft?.lastDay && day >= draft.day && day <= draft.lastDay);
           return (
             <div
               key={day}
@@ -223,13 +338,15 @@ function MonthGrid(props: {
               tabIndex={0}
               aria-label={formatDay(day)}
               aria-pressed={day === selected}
-              onClick={() => onSelect(day)}
+              onClick={() => !drags.swallow.current && onSelect(day)}
               onKeyDown={(e) => e.key === "Enter" && onSelect(day)}
               onDoubleClick={() => void openDailyNote(day)}
+              {...drags.cell(day)}
               className={cx(
                 "flex min-h-[104px] min-w-0 cursor-pointer flex-col gap-1 border-r border-b border-line p-1.5 text-left transition-colors outline-none hover:bg-hover focus-visible:bg-hover",
                 day === selected && "bg-hover shadow-[inset_0_0_0_1px_var(--ink-line-strong)]",
                 !inMonth && "bg-sidebar/60",
+                picked && "bg-accent-soft hover:bg-accent-soft",
               )}
             >
               <div className={cx("flex items-center gap-1", !inMonth && "opacity-50")}>
@@ -243,7 +360,7 @@ function MonthGrid(props: {
                   {doneTasks}/{oneOff.length} {oneOff.length === 1 ? "task" : "tasks"}
                 </span>
               )}
-              {entries.slice(0, 3).map((e) => e.node)}
+              {entries.slice(0, 3)}
               {entries.length > 3 && <span className="px-1 text-[12.5px] text-muted">+{entries.length - 3} more</span>}
             </div>
           );
@@ -253,22 +370,55 @@ function MonthGrid(props: {
   );
 }
 
-function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: Day; areas: Area[]; onOpen: () => void }) {
+/** Where a day is in an event of several days shown on a row of days: whether it goes on before and after it there. */
+function spanOf(e: CalendarEvent, day: Day, days: Day[]): { before: boolean; after: boolean } {
+  const i = days.indexOf(day);
+  const rowStart = i - (i % 7);
+  return { before: day > e.day && i > rowStart, after: day < e.lastDay! && i < rowStart + 6 };
+}
+
+/**
+ * An event in a day's cell, filled with its colour. One of several days joins the cells beside it on its row, over
+ * their padding (pad: the cell's), and says its title where it starts on the row.
+ */
+function EventChip(props: {
+  event: CalendarEvent;
+  day: Day;
+  areas: Area[];
+  onOpen: () => void;
+  onGrab?: (e: React.PointerEvent) => void;
+  span?: { before: boolean; after: boolean };
+  pad?: "month" | "week";
+}) {
+  const { event, day, areas, onOpen, onGrab, span, pad } = props;
   const calendars = useVault((s) => s.calendars);
   const { time } = useClock();
   const done = event.checkable && event.checks.includes(day);
   return (
     <button
       type="button"
+      title={span?.before ? event.title : undefined}
+      onPointerDown={onGrab}
       onClick={(e) => {
         e.stopPropagation();
         onOpen();
       }}
       style={eventFill(event, areas, calendars)}
-      className={cx(ui.eventCard, "flex min-w-0 shrink-0 items-center gap-1.5 rounded px-1.5 leading-5")}
+      className={cx(
+        ui.eventCard,
+        "relative z-10 flex h-5 min-w-0 shrink-0 items-center gap-1.5 rounded px-1.5 leading-5",
+        span?.before && (pad === "month" ? "-ml-1.5 rounded-l-none" : "-ml-1 rounded-l-none"),
+        span?.after && (pad === "month" ? "-mr-[7px] rounded-r-none" : "-mr-[5px] rounded-r-none"),
+      )}
     >
-      {event.starts && <span className="shrink-0 font-mono text-[11.5px] font-normal">{time(event.starts)}</span>}
-      <span className={cx("truncate", done && "line-through")}>{event.title}</span>
+      {span?.before ? (
+        <span className="sr-only">{event.title}</span>
+      ) : (
+        <>
+          {event.starts && <span className="shrink-0 font-mono text-[11.5px] font-normal">{time(event.starts)}</span>}
+          <span className={cx("truncate", done && "line-through")}>{event.title}</span>
+        </>
+      )}
     </button>
   );
 }
@@ -454,6 +604,9 @@ function WeekGrid(props: {
     return Math.max(0, Math.min(Math.floor((y / HOUR) * 4) * 15, 24 * 60 - 15));
   };
   const ghost = picking ?? (draft?.starts ? { day: draft.day, from: minutes(draft.starts), to: minutes(draft.ends!) } : null);
+  // The all-day row: days dragged over for a new all-day event, and its events moved by dragging
+  const allDay = useDayDrags(onCreate, onMove);
+  const spans = useMemo(() => spanRow(days, items), [days, items]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
@@ -466,16 +619,31 @@ function WeekGrid(props: {
           </button>
         ))}
       </div>
-      {/* All-day: events without a time, tasks and stories due */}
-      <div className={cx("grid border-b border-line", cols)}>
+      {/* All-day: events without a time, those of several days in lanes across the week, then tasks and stories due */}
+      <div className={cx("grid max-h-40 overflow-y-auto border-b border-line", cols)}>
         <span className="pt-1.5 pr-2 text-right text-[11.5px] text-muted">all day</span>
         {days.map((d) => {
           const it = items.get(d)!;
+          const picked = allDay.lit(d) || (!!draft && !draft.starts && d >= draft.day && d <= (draft.lastDay ?? draft.day));
           return (
-            <div key={d} className="grid max-h-36 min-w-0 content-start gap-0.5 overflow-y-auto border-l border-line p-1" onClick={() => onSelect(d)}>
-              {it.events.filter((e) => !e.starts).map((e) => (
-                <EventChip key={e.id} event={e} day={d} areas={areas} onOpen={() => onOpenEvent(e, d)} />
-              ))}
+            <div
+              key={d}
+              className={cx("grid min-w-0 content-start gap-0.5 border-l border-line p-1", picked && "bg-accent-soft")}
+              onClick={() => !allDay.swallow.current && onSelect(d)}
+              {...allDay.cell(d)}
+            >
+              {spans.get(d)!.map((e, lane) =>
+                e ? (
+                  <EventChip key={e.id} event={e} day={d} areas={areas} span={spanOf(e, d, days)} pad="week" onOpen={() => onOpenEvent(e, d)} onGrab={allDay.grab(e, d)} />
+                ) : (
+                  <span key={`lane-${lane}`} aria-hidden className="h-5" />
+                ),
+              )}
+              {it.events
+                .filter((e) => !e.starts && !e.lastDay)
+                .map((e) => (
+                  <EventChip key={e.id} event={e} day={d} areas={areas} onOpen={() => onOpenEvent(e, d)} onGrab={allDay.grab(e, d)} />
+                ))}
               {it.stories.map((s) => (
                 <StoryChip key={s.id} story={s} />
               ))}

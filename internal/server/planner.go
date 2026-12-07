@@ -223,6 +223,7 @@ type createEventRequest struct {
 	ID         string  `json:"id"`
 	Title      string  `json:"title"`
 	Day        string  `json:"day"`
+	LastDay    *string `json:"lastDay"`
 	Starts     *string `json:"starts"`
 	Ends       *string `json:"ends"`
 	AreaID     *string `json:"areaId"`
@@ -237,6 +238,7 @@ type createEventRequest struct {
 type updateEventRequest struct {
 	Title      *string           `json:"title"`
 	Day        *string           `json:"day"`
+	LastDay    optional[*string] `json:"lastDay"`
 	Starts     optional[*string] `json:"starts"`
 	Ends       optional[*string] `json:"ends"`
 	AreaID     optional[*string] `json:"areaId"`
@@ -272,7 +274,7 @@ func (h *handlers) createEvent(c *gin.Context) {
 		return
 	}
 	event, err := h.store.CreateEvent(c.Request.Context(), scopeOf(c), store.NewEvent{
-		ID: req.ID, Title: req.Title, Day: req.Day, Starts: req.Starts, Ends: req.Ends, AreaID: req.AreaID, Notes: req.Notes,
+		ID: req.ID, Title: req.Title, Day: req.Day, LastDay: req.LastDay, Starts: req.Starts, Ends: req.Ends, AreaID: req.AreaID, Notes: req.Notes,
 		Repeat: req.Repeat, Until: req.Until, Checkable: req.Checkable, Color: req.Color, CalendarID: req.CalendarID,
 	})
 	respond(c, http.StatusCreated, event, err)
@@ -296,7 +298,7 @@ func (h *handlers) eventPatch(c *gin.Context) (store.EventPatch, bool) {
 	if req.CalendarID.Set && req.CalendarID.Value == nil && !mineToTakeOut(c, "an event") {
 		return store.EventPatch{}, false
 	}
-	patch := store.EventPatch{Title: req.Title, Day: req.Day, AreaID: toOptional(req.AreaID), Notes: req.Notes,
+	patch := store.EventPatch{Title: req.Title, Day: req.Day, LastDay: toOptional(req.LastDay), AreaID: toOptional(req.AreaID), Notes: req.Notes,
 		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable, Color: toOptional(req.Color), CalendarID: toOptional(req.CalendarID)}
 	// Times change together: both set, or both null for an all-day event
 	if req.Starts.Set || req.Ends.Set {
