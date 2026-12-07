@@ -294,22 +294,46 @@ export interface Story {
   position: number;
   /** The day it reached a done column. */
   doneOn: Day | null;
+  kind: StoryKind;
+  /** The board's labels on it. */
+  labelIds: string[];
+  /** The stories of the board it waits for. */
+  blockedBy: string[];
   items: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
+}
+
+export type StoryKind = "story" | "task" | "bug";
+
+/** Tells some of a board's cards apart: frontend, backend, home… */
+export interface Label {
+  id: string;
+  boardId: string;
+  name: string;
+  color: string;
 }
 
 export interface BoardDetail {
   board: Board;
   columns: BoardColumn[];
   epics: Epic[];
+  labels: Label[];
   stories: Story[];
+}
+
+/** What each person chooses for themselves, in every vault. */
+export interface UserSettings {
+  /** Today lists the stories in progress or due on their boards. */
+  storiesInToday: boolean;
 }
 
 /** A story with a due date, for the calendar. Done means it is in a done column. */
 export interface DueStory extends Story {
   boardName: string;
   done: boolean;
+  /** For Today: the board's first done column, where checking the story off puts it. */
+  doneColumnId?: string;
 }
 
 /** Someone who can sign in. */

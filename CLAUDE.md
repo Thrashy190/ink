@@ -58,4 +58,4 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 - **Repeat rules live in two places that must agree**: `CleanRepeat` and the `repeat` CHECK constraints on the server, `occurs` in `web/src/lib/recurrence.ts` in the browser. A new rule changes all three, with a test on each side.
 
-Nothing is half-built. Decided and next, in order: Jira-like boards (types, labels, dependencies, epic pages, stories in Today), boards and calendars as pages. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.
+Nothing is half-built. Decided and next, in order: boards and calendars as pages (in folders, embedded in notes, shared with their folder, with stories assigned to people), then the remaining customization and the in-app guide, then a full security review. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.

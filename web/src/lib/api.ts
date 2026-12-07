@@ -15,6 +15,7 @@ import type {
   Epic,
   Folder,
   GuestAccess,
+  Label,
   Member,
   Note,
   Notification,
@@ -23,8 +24,10 @@ import type {
   SessionInfo,
   Share,
   Story,
+  StoryKind,
   Task,
   User,
+  UserSettings,
   Vault,
   VaultRole,
   Version,
@@ -119,6 +122,8 @@ export const auth = {
   updateMe: (patch: { displayName: string }) => request<User>("/me", json("PATCH", patch)),
   changePassword: (current: string, password: string) => request<void>("/me/password", json("POST", { current, password })),
   signOutOthers: () => request<void>("/me/sign-out-others", { method: "POST" }),
+  settings: () => request<UserSettings>("/me/settings"),
+  setSettings: (s: UserSettings) => request<UserSettings>("/me/settings", json("PUT", s)),
 
   authInfo: () => request<AuthInfo>("/admin/auth"),
   users: () => request<User[]>("/admin/users"),
@@ -234,6 +239,11 @@ export const api = {
   updateStory: (id: string, patch: StoryPatch) => request<Story>(v(`/stories/${id}`), json("PATCH", patch)),
   deleteStory: (id: string) => request<void>(v(`/stories/${id}`), { method: "DELETE" }),
   dueStories: (from: Day, to: Day) => request<DueStory[]>(v(`/stories/due?from=${from}&to=${to}`)),
+  /** The stories in progress or due by day, for Today. */
+  todayStories: (day: Day) => request<DueStory[]>(v(`/stories/today?day=${day}`)),
+  createLabel: (boardId: string, body: { id: string; name: string; color: string }) => request<Label>(v(`/boards/${boardId}/labels`), json("POST", body)),
+  updateLabel: (id: string, patch: { name?: string; color?: string }) => request<Label>(v(`/labels/${id}`), json("PATCH", patch)),
+  deleteLabel: (id: string) => request<void>(v(`/labels/${id}`), { method: "DELETE" }),
 
   // Checklists, of tasks and of stories, and what was done on a day
   addItem: (parent: "tasks" | "stories", parentId: string, body: { id: string; text: string }) =>
@@ -268,6 +278,10 @@ export interface StoryPatch {
   columnId?: string;
   /** The person's own day: a story reaching a done column is done on it. */
   today?: Day;
+  kind?: StoryKind;
+  /** Replace its labels, or what it waits for. */
+  labelIds?: string[];
+  blockedBy?: string[];
   /** null takes the story out of its epic. */
   epicId?: string | null;
   dueOn?: Day | null;

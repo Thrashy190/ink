@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -405,4 +406,29 @@ func truncate(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// UserSettings are what each person chooses for themselves, in every vault.
+type UserSettings struct {
+	// StoriesInToday shows, in Today, the stories in progress or due on the person's boards
+	StoriesInToday bool `json:"storiesInToday"`
+}
+
+func (s *Store) UserSettings(ctx context.Context, userID string) (UserSettings, error) {
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT settings FROM users WHERE id = $1`, userID).Scan(&raw); err != nil {
+		return UserSettings{}, orNotFound(err, "user")
+	}
+	var out UserSettings
+	_ = json.Unmarshal(raw, &out)
+	return out, nil
+}
+
+func (s *Store) SetUserSettings(ctx context.Context, userID string, v UserSettings) (UserSettings, error) {
+	raw, _ := json.Marshal(v)
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET settings = $2, updated_at = now() WHERE id = $1`, userID, raw)
+	if err == nil && tag.RowsAffected() == 0 {
+		err = notFound("user not found")
+	}
+	return v, err
 }

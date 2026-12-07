@@ -103,6 +103,12 @@ type Store interface {
 	UpdateStory(ctx context.Context, sc store.Scope, id string, patch store.StoryPatch) (store.Story, error)
 	DeleteStory(ctx context.Context, sc store.Scope, id string) error
 	DueStories(ctx context.Context, sc store.Scope, from, to string) ([]store.DueStory, error)
+	TodayStories(ctx context.Context, sc store.Scope, day string) ([]store.DueStory, error)
+	CreateLabel(ctx context.Context, sc store.Scope, boardID, id, name, color string) (store.Label, error)
+	UpdateLabel(ctx context.Context, sc store.Scope, id string, name, color *string) (store.Label, error)
+	DeleteLabel(ctx context.Context, sc store.Scope, id string) error
+	UserSettings(ctx context.Context, userID string) (store.UserSettings, error)
+	SetUserSettings(ctx context.Context, userID string, v store.UserSettings) (store.UserSettings, error)
 	AddItem(ctx context.Context, sc store.Scope, in store.NewItem) (store.Item, error)
 	UpdateItem(ctx context.Context, sc store.Scope, id string, text *string, position *float64) (store.Item, error)
 	SetItemDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Item, error)
@@ -176,6 +182,8 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) htt
 	api.PATCH("/me", a.updateMe)
 	api.POST("/me/password", a.changePassword)
 	api.POST("/me/sign-out-others", a.signOutOthers)
+	api.GET("/me/settings", h.mySettings)
+	api.PUT("/me/settings", h.setMySettings)
 
 	admin := api.Group("/admin", requireAdmin)
 	admin.GET("/auth", a.authInfo)

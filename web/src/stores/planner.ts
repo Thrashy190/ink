@@ -5,7 +5,7 @@ import { api, errorMessage, type StoryPatch, type TaskPatch } from "../lib/api";
 import { newId } from "../lib/folders";
 import { queryClient } from "../lib/query";
 import { today as todayOf } from "../lib/dates";
-import type { Area, Board, BoardDetail, CalendarEvent, ChecklistItem, ColumnCategory, Day, Epic, Story, Task } from "../lib/types";
+import type { Area, Board, BoardDetail, CalendarEvent, ChecklistItem, ColumnCategory, Day, DueStory, Epic, Story, Task } from "../lib/types";
 import { useVault } from "./vault";
 
 export const keys = {
@@ -16,6 +16,8 @@ export const keys = {
   board: (id: string) => ["board", id] as const,
   due: (from: Day, to: Day) => ["due", from, to] as const,
   log: (day: Day) => ["log", day] as const,
+  // Under "due", so that what changes stories due changes these too
+  todayStories: (day: Day) => ["due", "today", day] as const,
 };
 
 export const useAreas = () => useQuery({ queryKey: keys.areas, queryFn: api.areas });
@@ -26,6 +28,10 @@ export const useEvents = (from: Day, to: Day) =>
 export const useBoards = () => useQuery({ queryKey: keys.boards, queryFn: api.boards });
 export const useBoard = (id: string | null) =>
   useQuery({ queryKey: keys.board(id ?? ""), queryFn: () => api.board(id!), enabled: !!id });
+/** The stories in progress or due by day, for Today. */
+export const useTodayStories = (day: Day, enabled: boolean) =>
+  useQuery({ queryKey: keys.todayStories(day), queryFn: () => api.todayStories(day), enabled });
+
 /** What was done on a day. */
 export const useLog = (day: Day) => useQuery({ queryKey: keys.log(day), queryFn: () => api.log(day) });
 export const useDueStories = (from: Day, to: Day) =>
@@ -229,6 +235,9 @@ export function addStory(boardId: string, input: Pick<Story, "columnId" | "title
     description: "",
     dueOn: null,
     doneOn: null,
+    kind: "story",
+    labelIds: [],
+    blockedBy: [],
     items: [],
     position: Date.now(),
     createdAt: now,
@@ -301,4 +310,25 @@ export const deleteItem = (item: ChecklistItem) => onItems(item, (items) => item
 export function setItemDone(item: ChecklistItem, repeating: boolean, day: Day, done: boolean) {
   const checks = repeating ? (done ? [...new Set([...item.checks, day])].sort() : item.checks.filter((d) => d !== day)) : done ? [day] : [];
   return onItems(item, (items) => items.map((i) => (i.id === item.id ? { ...i, checks } : i)), () => api.setItemDone(item.id, day, done));
+}
+
+// ---- Labels, and stories from Today ----
+
+export function addLabel(boardId: string, name: string, color: string) {
+  const id = newId();
+  return onBoard(boardId, (d) => ({ ...d, labels: [...d.labels, { id, boardId, name, color }] }), () => api.createLabel(boardId, { id, name, color }));
+}
+
+export const deleteLabel = (boardId: string, id: string) =>
+  onBoard(
+    boardId,
+    (d) => ({ ...d, labels: d.labels.filter((l) => l.id !== id), stories: d.stories.map((s) => ({ ...s, labelIds: s.labelIds.filter((l) => l !== id) })) }),
+    () => api.deleteLabel(id),
+  );
+
+/** Checks a story off from Today: it goes to its board's first done column, done today. */
+export async function completeStory(story: DueStory) {
+  if (!story.doneColumnId) return;
+  queryClient.setQueriesData<DueStory[]>({ queryKey: ["due", "today"] }, (list) => list?.filter((s) => s.id !== story.id));
+  await attempt(() => api.updateStory(story.id, { columnId: story.doneColumnId, position: Date.now(), today: todayOf() }), [["due"], ["board"], ["log"]]);
 }

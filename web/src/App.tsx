@@ -21,6 +21,7 @@ import { ui } from "./lib/ui";
 import { useSession } from "./stores/session";
 import "./stores/liveEvents";
 import { useVault } from "./stores/vault";
+import { useMe } from "./stores/me";
 import { useVaults } from "./stores/vaults";
 
 /** What to show before the notes: the setup screen, signing in, or setting a password from a link. */
@@ -72,6 +73,7 @@ function Workspace() {
 
   useEffect(() => {
     void useVaults.getState().load();
+    void useMe.getState().load();
     // Changes go to the server as they are typed; the browser asks before closing while some have not arrived
     const onLeave = (e: BeforeUnloadEvent) => {
       if (useVault.getState().saveState !== "saved") e.preventDefault();

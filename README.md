@@ -59,7 +59,7 @@
 - **Routines** plan your days in the calendar, like a calendar app: wake up, gym, stand-up. A routine repeats the same ways, in a date range if you want, coloured by its area, and is either just on the calendar or something you check off each day. The calendar can hide them.
 - The **calendar** has a month and a week view: tasks, events with a time or all day, stories by due date, and a note for each day. Click a day to see and add everything on it; double-click it to open its note. In the week view, click an hour to add an event there.
 - Tasks and stories have **checklists**. A repeating task's steps start over each day. Each day keeps what was done in it (tasks closed, steps checked, stories finished), beside Today and on past days in the calendar.
-- **Boards** are kanban boards of stories in columns you name and order. Each column counts as to do, in progress or done, so a Waiting or In review column is in progress. Group stories under an **epic**, see each epic's progress, and show one epic at a time. Drag stories between columns.
+- **Boards** are kanban boards of stories in columns you name and order. Each column counts as to do, in progress or done, so a Waiting or In review column is in progress. Each card is a story, a task or a bug, with the board's labels (frontend, home…) and the cards it waits for, never in a circle. Group cards under an **epic**, whose page says what it is about, how far along it is and lists its stories. Drag cards between columns. If you want, Today lists the stories in progress or due, to check off from there.
 
 **Share**
 

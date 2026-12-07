@@ -4,6 +4,7 @@ import { DailyNoteCard, DoneLog, DueSoon, Schedule } from "../components/Agenda"
 import { AreaDialog } from "../components/AreaDialog";
 import { QuickAdd } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
+import { TodayStories } from "../components/TodayStories";
 import { IconButton } from "../components/ui";
 import { addDays, formatDay, relativeDay, today as todayOf } from "../lib/dates";
 import { doneOn, groupByArea, isOverdue, onDay } from "../lib/tasks";
@@ -58,6 +59,7 @@ export function TodayView() {
                 <AreaSection key={area?.id ?? "none"} area={area} tasks={list} day={day} areas={areas} onEdit={() => area && setAreaDialog(area)} />
               ) : null,
             )}
+            <TodayStories day={day} now={now} />
             <button type="button" className={cx(ui.quiet, "justify-self-start text-muted")} onClick={() => setAreaDialog("new")}>
               <Plus className="size-4" /> New area
             </button>

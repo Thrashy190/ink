@@ -4,6 +4,7 @@ import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
 import type { AttachmentPlace, VaultSettings } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { useMe } from "../stores/me";
 import { useVault } from "../stores/vault";
 import { useOpenVault } from "../stores/vaults";
 
@@ -21,6 +22,7 @@ export function SettingsView() {
   const settings = useVault((s) => s.settings);
   const showFiles = useVault((s) => s.showAttachments);
   const graph = useVault((s) => s.graph);
+  const storiesInToday = useMe((s) => s.settings.storiesInToday);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -30,6 +32,14 @@ export function SettingsView() {
 
         <Section title="Attachments" note={`Images (PNG, JPEG, GIF, WebP) and PDFs, up to ${settings.uploadMaxMB ?? 10} MB each. Drop or paste them in a note, or type /file. They show where they are written as ![[name]].`}>
           <AttachmentSettings settings={settings} editable={owner} />
+        </Section>
+
+        <Section title="Just for you" note="Kept with your account, in every vault.">
+          <Check
+            label="Show in Today the stories in progress or due on your boards"
+            checked={storiesInToday}
+            onChange={(v) => void useMe.getState().set({ storiesInToday: v })}
+          />
         </Section>
 
         <Section title="On this computer" note="Kept in this browser, for this vault.">

@@ -46,7 +46,12 @@ type Story struct {
 	DueOn       *string `json:"dueOn"`
 	Position    float64 `json:"position"`
 	// DoneOn is the day the story reached a done column
-	DoneOn    *string   `json:"doneOn"`
+	DoneOn *string `json:"doneOn"`
+	// Kind is "story", "task" or "bug"
+	Kind string `json:"kind"`
+	// LabelIDs are the board's labels on the story; BlockedBy, the stories of the board it waits for
+	LabelIDs  []string  `json:"labelIds"`
+	BlockedBy []string  `json:"blockedBy"`
 	Items     []Item    `json:"items"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -57,7 +62,16 @@ type BoardDetail struct {
 	Board   Board    `json:"board"`
 	Columns []Column `json:"columns"`
 	Epics   []Epic   `json:"epics"`
+	Labels  []Label  `json:"labels"`
 	Stories []Story  `json:"stories"`
+}
+
+// Label tells some of a board's cards apart: frontend, backend, home…
+type Label struct {
+	ID      string `json:"id"`
+	BoardID string `json:"boardId"`
+	Name    string `json:"name"`
+	Color   string `json:"color"`
 }
 
 // DueStory is a story with a due date, for the calendar.
@@ -66,6 +80,8 @@ type DueStory struct {
 	BoardName string `json:"boardName"`
 	// Done is true when the story is in a done column.
 	Done bool `json:"done"`
+	// DoneColumnID is the board's first done column, where checking the story off in Today puts it
+	DoneColumnID *string `json:"doneColumnId,omitempty"`
 }
 
 type NewBoard struct {
@@ -86,6 +102,7 @@ type NewStory struct {
 	Title       string
 	Description string
 	DueOn       *string
+	Kind        string
 }
 
 type StoryPatch struct {
@@ -97,6 +114,10 @@ type StoryPatch struct {
 	EpicID   Optional[string]
 	DueOn    Optional[string]
 	Position *float64
+	Kind     *string
+	// LabelIDs and BlockedBy replace the story's labels and what it waits for, when set
+	LabelIDs  *[]string
+	BlockedBy *[]string
 }
 
 type NewEpic struct {
@@ -126,7 +147,8 @@ const (
 	boardColumns  = `id::text, name, area_id::text, created_at, updated_at`
 	columnColumns = `id::text, board_id::text, name, position, category`
 	epicColumns   = `id::text, board_id::text, title, color, description`
-	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, created_at, updated_at`
+	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, kind, created_at, updated_at`
+	labelColumns  = `id::text, board_id::text, name, color`
 )
 
 func scanBoard(row pgx.Row) (Board, error) {
@@ -149,8 +171,8 @@ func scanEpic(row pgx.Row) (Epic, error) {
 
 func scanStory(row pgx.Row) (Story, error) {
 	var s Story
-	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.CreatedAt, &s.UpdatedAt)
-	s.Items = []Item{}
+	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.Kind, &s.CreatedAt, &s.UpdatedAt)
+	s.Items, s.LabelIDs, s.BlockedBy = []Item{}, []string{}, []string{}
 	return s, err
 }
 
@@ -197,10 +219,32 @@ func (s *Store) Board(ctx context.Context, sc Scope, id string) (BoardDetail, er
 		ids[i] = st.ID
 	}
 	items, err := s.itemsOf(ctx, "story_id", ids)
+	if err != nil {
+		return d, err
+	}
+	labels, blockers, err := s.storyLinks(ctx, id)
+	if err != nil {
+		return d, err
+	}
 	for i := range d.Stories {
-		if list := items[d.Stories[i].ID]; list != nil {
-			d.Stories[i].Items = list
+		st := &d.Stories[i]
+		if list := items[st.ID]; list != nil {
+			st.Items = list
 		}
+		if list := labels[st.ID]; list != nil {
+			st.LabelIDs = list
+		}
+		if list := blockers[st.ID]; list != nil {
+			st.BlockedBy = list
+		}
+	}
+	rows, err = s.pool.Query(ctx, `SELECT `+labelColumns+` FROM labels WHERE board_id = $1 ORDER BY lower(name)`, id)
+	if err != nil {
+		return d, err
+	}
+	d.Labels, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Label, error) { return scanLabel(r) })
+	if d.Labels == nil {
+		d.Labels = []Label{}
 	}
 	return d, err
 }
@@ -383,10 +427,17 @@ func (s *Store) CreateStory(ctx context.Context, sc Scope, boardID string, in Ne
 	if err := validOptionalDay(in.DueOn); err != nil {
 		return Story{}, err
 	}
-	st, err := scanStory(s.pool.QueryRow(ctx, `INSERT INTO stories (id, board_id, column_id, epic_id, title, description, due_on, position)
-		SELECT $4, b.id, $5, $6, $7, $8, $9::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $5)
+	kind := in.Kind
+	if kind == "" {
+		kind = "story"
+	}
+	if err := validKind(kind); err != nil {
+		return Story{}, err
+	}
+	st, err := scanStory(s.pool.QueryRow(ctx, `INSERT INTO stories (id, board_id, column_id, epic_id, title, description, due_on, position, kind)
+		SELECT $4, b.id, $5, $6, $7, $8, $9::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $5), $10
 		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
-		RETURNING `+storyColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), in.ColumnID, in.EpicID, title, in.Description, in.DueOn))
+		RETURNING `+storyColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), in.ColumnID, in.EpicID, title, in.Description, in.DueOn, kind))
 	return st, mapErr(orNotFound(err, "board"), "", missingColumnOrEpic)
 }
 
@@ -425,13 +476,203 @@ func (s *Store) UpdateStory(ctx context.Context, sc Scope, id string, patch Stor
 	if patch.Position != nil {
 		u.set("position", *patch.Position)
 	}
-	if u.empty() {
-		st, err := scanStory(s.pool.QueryRow(ctx, selectRow("stories", boardRow, storyColumns), id, sc.VaultID, sc.UserID))
-		return st, orNotFound(err, "story")
+	if patch.Kind != nil {
+		if err := validKind(*patch.Kind); err != nil {
+			return Story{}, err
+		}
+		u.set("kind", *patch.Kind)
 	}
-	u.raw("updated_at = now()")
-	st, err := scanStory(s.pool.QueryRow(ctx, u.sql("stories", boardRow, storyColumns), u.params(id, sc)...))
-	return st, mapErr(orNotFound(err, "story"), "", missingColumnOrEpic)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Story{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var st Story
+	if u.empty() {
+		st, err = scanStory(tx.QueryRow(ctx, selectRow("stories", boardRow, storyColumns)+" FOR UPDATE", id, sc.VaultID, sc.UserID))
+	} else {
+		u.raw("updated_at = now()")
+		st, err = scanStory(tx.QueryRow(ctx, u.sql("stories", boardRow, storyColumns), u.params(id, sc)...))
+	}
+	if err != nil {
+		return Story{}, mapErr(orNotFound(err, "story"), "", missingColumnOrEpic)
+	}
+	// The story is in scope and locked: its labels and blockers are replaced inside its board
+	if patch.LabelIDs != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM story_labels WHERE story_id = $1`, id); err != nil {
+			return Story{}, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO story_labels (board_id, story_id, label_id) SELECT $1, $2, unnest($3::uuid[])`,
+			st.BoardID, id, *patch.LabelIDs); err != nil {
+			return Story{}, mapErr(err, "", "the label is not on this board")
+		}
+	}
+	if patch.BlockedBy != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM story_blockers WHERE story_id = $1`, id); err != nil {
+			return Story{}, err
+		}
+		for _, by := range *patch.BlockedBy {
+			// A story it waits for must not wait for it, however far round
+			var loop bool
+			if err := tx.QueryRow(ctx, `WITH RECURSIVE chain AS (
+					SELECT blocked_by FROM story_blockers WHERE story_id = $1
+					UNION
+					SELECT b.blocked_by FROM story_blockers b JOIN chain c ON b.story_id = c.blocked_by
+				) SELECT $1 = $2 OR EXISTS (SELECT 1 FROM chain WHERE blocked_by = $2)`, by, id).Scan(&loop); err != nil {
+				return Story{}, mapErr(err, "", "the story it waits for is not on this board")
+			}
+			if loop {
+				return Story{}, invalid("that would make the stories wait for each other")
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO story_blockers (board_id, story_id, blocked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				st.BoardID, id, by); err != nil {
+				return Story{}, mapErr(err, "", "the story it waits for is not on this board")
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Story{}, err
+	}
+	labels, blockers, err := s.storyLinks(ctx, st.BoardID)
+	if list := labels[st.ID]; list != nil {
+		st.LabelIDs = list
+	}
+	if list := blockers[st.ID]; list != nil {
+		st.BlockedBy = list
+	}
+	return st, err
+}
+
+func validKind(k string) error {
+	if k != "story" && k != "task" && k != "bug" {
+		return invalid("a card is a story, a task or a bug")
+	}
+	return nil
+}
+
+// storyLinks returns a board's labels on each story, and what each waits for.
+func (s *Store) storyLinks(ctx context.Context, boardID string) (labels, blockers map[string][]string, err error) {
+	labels, blockers = map[string][]string{}, map[string][]string{}
+	rows, err := s.pool.Query(ctx, `SELECT story_id::text, label_id::text FROM story_labels WHERE board_id = $1`, boardID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var story, label string
+		if err := rows.Scan(&story, &label); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		labels[story] = append(labels[story], label)
+	}
+	rows.Close()
+	rows, err = s.pool.Query(ctx, `SELECT story_id::text, blocked_by::text FROM story_blockers WHERE board_id = $1`, boardID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var story, by string
+		if err := rows.Scan(&story, &by); err != nil {
+			return nil, nil, err
+		}
+		blockers[story] = append(blockers[story], by)
+	}
+	return labels, blockers, rows.Err()
+}
+
+func scanLabel(row pgx.Row) (Label, error) {
+	var l Label
+	err := row.Scan(&l.ID, &l.BoardID, &l.Name, &l.Color)
+	return l, err
+}
+
+func labelTaken(name string) string {
+	return fmt.Sprintf("a label named %q is on this board already", name)
+}
+
+// CreateLabel adds a label to one of the member's boards.
+func (s *Store) CreateLabel(ctx context.Context, sc Scope, boardID, id, name, color string) (Label, error) {
+	name, err := requireText(name, 40, "the label")
+	if err != nil {
+		return Label{}, err
+	}
+	if color, err = cleanColor(color); err != nil {
+		return Label{}, err
+	}
+	l, err := scanLabel(s.pool.QueryRow(ctx, `INSERT INTO labels (id, board_id, name, color)
+		SELECT $4, b.id, $5, $6 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		RETURNING `+labelColumns, boardID, sc.VaultID, sc.UserID, newID(id), name, color))
+	return l, mapErr(orNotFound(err, "board"), labelTaken(name), "")
+}
+
+func (s *Store) UpdateLabel(ctx context.Context, sc Scope, id string, name, color *string) (Label, error) {
+	var u update
+	var n string
+	if name != nil {
+		var err error
+		if n, err = requireText(*name, 40, "the label"); err != nil {
+			return Label{}, err
+		}
+		u.set("name", n)
+	}
+	if color != nil {
+		c, err := cleanColor(*color)
+		if err != nil {
+			return Label{}, err
+		}
+		u.set("color", c)
+	}
+	if u.empty() {
+		l, err := scanLabel(s.pool.QueryRow(ctx, selectRow("labels", boardRow, labelColumns), id, sc.VaultID, sc.UserID))
+		return l, orNotFound(err, "label")
+	}
+	l, err := scanLabel(s.pool.QueryRow(ctx, u.sql("labels", boardRow, labelColumns), u.params(id, sc)...))
+	return l, mapErr(orNotFound(err, "label"), labelTaken(n), "")
+}
+
+// DeleteLabel removes a label from its board and from the stories that had it.
+func (s *Store) DeleteLabel(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "labels", boardRow, sc, id, "label")
+}
+
+// TodayStories lists the stories Today shows, when the person wants them: on the member's boards in the vault, not
+// done, and in progress or due by day.
+func (s *Store) TodayStories(ctx context.Context, sc Scope, day string) ([]DueStory, error) {
+	if err := validDay(day); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.column_id::text, s.epic_id::text, s.title,
+			s.description, s.due_on::text, s.position, s.done_on::text, s.kind, s.created_at, s.updated_at, b.name,
+			(SELECT d.id::text FROM board_columns d WHERE d.board_id = b.id AND d.category = 'done' ORDER BY d.position LIMIT 1)
+		FROM stories s JOIN boards b ON b.id = s.board_id JOIN board_columns c ON c.id = s.column_id
+		WHERE b.vault_id = $1 AND b.owner_id = $2 AND c.category <> 'done'
+		  AND (c.category = 'doing' OR s.due_on <= $3::date)
+		ORDER BY s.due_on NULLS LAST, b.name, s.position`, sc.VaultID, sc.UserID, day)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (DueStory, error) {
+		var d DueStory
+		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
+			&d.DoneOn, &d.Kind, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.DoneColumnID)
+		d.Items, d.LabelIDs, d.BlockedBy = []Item{}, []string{}, []string{}
+		return d, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(list))
+	for i, d := range list {
+		ids[i] = d.ID
+	}
+	items, err := s.itemsOf(ctx, "story_id", ids)
+	for i := range list {
+		if l := items[list[i].ID]; l != nil {
+			list[i].Items = l
+		}
+	}
+	return list, err
 }
 
 func (s *Store) DeleteStory(ctx context.Context, sc Scope, id string) error {
@@ -459,7 +700,7 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string) ([]Du
 		var d DueStory
 		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
 			&d.DoneOn, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.Done)
-		d.Items = []Item{}
+		d.Items, d.LabelIDs, d.BlockedBy, d.Kind = []Item{}, []string{}, []string{}, "story"
 		return d, err
 	})
 }

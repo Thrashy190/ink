@@ -51,6 +51,10 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	api.PATCH("/epics/:id", validID, board, h.updateEpic)
 	api.DELETE("/epics/:id", validID, board, h.deleteEpic)
 	api.GET("/stories/due", h.dueStories)
+	api.GET("/stories/today", h.todayStories)
+	api.POST("/boards/:id/labels", validID, board, h.createLabel)
+	api.PATCH("/labels/:id", validID, board, h.updateLabel)
+	api.DELETE("/labels/:id", validID, board, h.deleteLabel)
 	api.PATCH("/stories/:id", validID, board, h.updateStory)
 	api.DELETE("/stories/:id", validID, board, h.deleteStory)
 
@@ -305,6 +309,7 @@ type epicRequest struct {
 }
 
 type createStoryRequest struct {
+	Kind        string  `json:"kind"`
 	ID          string  `json:"id"`
 	ColumnID    string  `json:"columnId"`
 	EpicID      *string `json:"epicId"`
@@ -314,6 +319,9 @@ type createStoryRequest struct {
 }
 
 type updateStoryRequest struct {
+	Kind        *string           `json:"kind"`
+	LabelIDs    *[]string         `json:"labelIds"`
+	BlockedBy   *[]string         `json:"blockedBy"`
 	Title       *string           `json:"title"`
 	Description *string           `json:"description"`
 	ColumnID    *string           `json:"columnId"`
@@ -410,7 +418,7 @@ func (h *handlers) createStory(c *gin.Context) {
 		return
 	}
 	story, err := h.store.CreateStory(c.Request.Context(), scopeOf(c), c.Param("id"), store.NewStory{
-		ID: req.ID, ColumnID: req.ColumnID, EpicID: req.EpicID, Title: req.Title, Description: req.Description, DueOn: req.DueOn,
+		ID: req.ID, ColumnID: req.ColumnID, EpicID: req.EpicID, Title: req.Title, Description: req.Description, DueOn: req.DueOn, Kind: req.Kind,
 	})
 	respond(c, http.StatusCreated, story, err)
 }
@@ -420,9 +428,19 @@ func (h *handlers) updateStory(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.ColumnID, req.EpicID.Value) {
 		return
 	}
+	for _, list := range []*[]string{req.LabelIDs, req.BlockedBy} {
+		if list != nil {
+			for i := range *list {
+				if !validOptionalID(c, &(*list)[i]) {
+					return
+				}
+			}
+		}
+	}
 	story, err := h.store.UpdateStory(c.Request.Context(), scopeOf(c), c.Param("id"), store.StoryPatch{
 		Title: req.Title, Description: req.Description, ColumnID: req.ColumnID, Today: req.Today,
 		EpicID: toOptional(req.EpicID), DueOn: toOptional(req.DueOn), Position: req.Position,
+		Kind: req.Kind, LabelIDs: req.LabelIDs, BlockedBy: req.BlockedBy,
 	})
 	respond(c, http.StatusOK, story, err)
 }
@@ -499,4 +517,53 @@ func (h *handlers) deleteItem(c *gin.Context) {
 func (h *handlers) dayLog(c *gin.Context) {
 	l, err := h.store.Log(c.Request.Context(), scopeOf(c), c.Query("day"))
 	respond(c, http.StatusOK, l, err)
+}
+
+// ---- Labels, stories in Today, and each person's own settings ----
+
+type labelRequest struct {
+	ID    string  `json:"id"`
+	Name  *string `json:"name"`
+	Color *string `json:"color"`
+}
+
+func (h *handlers) createLabel(c *gin.Context) {
+	var req labelRequest
+	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID)) {
+		return
+	}
+	l, err := h.store.CreateLabel(c.Request.Context(), scopeOf(c), c.Param("id"), req.ID, deref(req.Name), deref(req.Color))
+	respond(c, http.StatusCreated, l, err)
+}
+
+func (h *handlers) updateLabel(c *gin.Context) {
+	var req labelRequest
+	if !bind(c, &req) {
+		return
+	}
+	l, err := h.store.UpdateLabel(c.Request.Context(), scopeOf(c), c.Param("id"), req.Name, req.Color)
+	respond(c, http.StatusOK, l, err)
+}
+
+func (h *handlers) deleteLabel(c *gin.Context) {
+	deleted(c, h.store.DeleteLabel(c.Request.Context(), scopeOf(c), c.Param("id")))
+}
+
+func (h *handlers) todayStories(c *gin.Context) {
+	list, err := h.store.TodayStories(c.Request.Context(), scopeOf(c), c.Query("day"))
+	respond(c, http.StatusOK, emptyIfNil(list), err)
+}
+
+func (h *handlers) mySettings(c *gin.Context) {
+	s, err := h.store.UserSettings(c.Request.Context(), userOf(c).ID)
+	respond(c, http.StatusOK, s, err)
+}
+
+func (h *handlers) setMySettings(c *gin.Context) {
+	var req store.UserSettings
+	if !bind(c, &req) {
+		return
+	}
+	s, err := h.store.SetUserSettings(c.Request.Context(), userOf(c).ID, req)
+	respond(c, http.StatusOK, s, err)
 }

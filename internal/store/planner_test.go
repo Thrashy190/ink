@@ -273,3 +273,65 @@ func TestRoutines(t *testing.T) {
 		t.Errorf("every:0: %v", err)
 	}
 }
+
+// Cards are stories, tasks or bugs, with the board's labels, and may wait for other cards of the board: never in a
+// circle. Today shows the stories in progress or due.
+func TestBoardDetails(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	board := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Ink"}))
+	other := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Home"}))
+	cols := must[BoardDetail](t)(st.Board(ctx, sc, board.ID)).Columns
+	frontend := must[Label](t)(st.CreateLabel(ctx, sc, board.ID, "", "frontend", "#4aaeaf"))
+	if _, err := st.CreateLabel(ctx, sc, board.ID, "", "Frontend", "#4aaeaf"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second label with the same name: %v", err)
+	}
+	elsewhere := must[Label](t)(st.CreateLabel(ctx, sc, other.ID, "", "chores", "#c98f7e"))
+
+	a := must[Story](t)(st.CreateStory(ctx, sc, board.ID, NewStory{ColumnID: cols[1].ID, Title: "Login", Kind: "bug"}))
+	b := must[Story](t)(st.CreateStory(ctx, sc, board.ID, NewStory{ColumnID: cols[0].ID, Title: "Sessions"}))
+	c := must[Story](t)(st.CreateStory(ctx, sc, board.ID, NewStory{ColumnID: cols[0].ID, Title: "Cookies"}))
+	if a.Kind != "bug" || b.Kind != "story" {
+		t.Errorf("kinds: %q %q", a.Kind, b.Kind)
+	}
+	labels := []string{frontend.ID}
+	if got := must[Story](t)(st.UpdateStory(ctx, sc, a.ID, StoryPatch{LabelIDs: &labels})); len(got.LabelIDs) != 1 {
+		t.Errorf("labels: %v", got.LabelIDs)
+	}
+	wrong := []string{elsewhere.ID}
+	if _, err := st.UpdateStory(ctx, sc, a.ID, StoryPatch{LabelIDs: &wrong}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("another board's label: %v", err)
+	}
+	// a waits for b, b for c; c waiting for a would close the circle
+	byB, byC, byA := []string{b.ID}, []string{c.ID}, []string{a.ID}
+	must[Story](t)(st.UpdateStory(ctx, sc, a.ID, StoryPatch{BlockedBy: &byB}))
+	must[Story](t)(st.UpdateStory(ctx, sc, b.ID, StoryPatch{BlockedBy: &byC}))
+	if _, err := st.UpdateStory(ctx, sc, c.ID, StoryPatch{BlockedBy: &byA}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a circle of waits: %v", err)
+	}
+	d := must[BoardDetail](t)(st.Board(ctx, sc, board.ID))
+	for _, s := range d.Stories {
+		if s.ID == a.ID && (len(s.BlockedBy) != 1 || s.BlockedBy[0] != b.ID || len(s.LabelIDs) != 1) {
+			t.Errorf("the bug on the board: %+v", s)
+		}
+	}
+	due := "2026-12-07"
+	must[Story](t)(st.UpdateStory(ctx, sc, c.ID, StoryPatch{DueOn: Optional[string]{Set: true, Value: &due}}))
+	today := must[[]DueStory](t)(st.TodayStories(ctx, sc, "2026-12-07"))
+	var titles []string
+	for _, s := range today {
+		titles = append(titles, s.Title)
+		if s.DoneColumnID == nil || *s.DoneColumnID != cols[2].ID {
+			t.Errorf("%s: done column %v", s.Title, s.DoneColumnID)
+		}
+	}
+	if strings.Join(titles, ",") != "Cookies,Login" {
+		t.Errorf("Today's stories: %v, want the one due and the one in progress", titles)
+	}
+
+	set := must[UserSettings](t)(st.SetUserSettings(ctx, sc.UserID, UserSettings{StoriesInToday: true}))
+	if got := must[UserSettings](t)(st.UserSettings(ctx, sc.UserID)); got != set {
+		t.Errorf("settings: %+v", got)
+	}
+}
