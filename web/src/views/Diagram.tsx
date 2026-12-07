@@ -1,8 +1,9 @@
 // A diagram page: the whole drawing, fitted to the screen, and Edit to draw on it. What is drawn is saved a moment
 // after each change, from the version it started from: when someone else saved meanwhile, it asks what to keep.
-import { CircleNotch, PencilSimple } from "@phosphor-icons/react";
+import { ArrowSquareOut, CircleNotch, PencilSimple } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Modal } from "../components/forms";
 import { type Drawing, readDrawing } from "../diagram/drawing";
 import { api, ApiError, errorMessage } from "../lib/api";
@@ -202,5 +203,80 @@ export function ConflictDialog({ name, onTheirs, onMine, onCopy }: { name: strin
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** The editor in a large dialog, for a diagram shown in a note: what is drawn is saved as on its page. */
+export function DiagramEditorDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const meta = useVault((s) => s.diagrams[id]);
+  const query = useQuery(diagramQuery(id));
+  const drawing = useMemo(() => query.data && readDrawing(query.data.doc), [query.data]);
+  const saver = useDiagramSaver(query.data);
+  const [round, setRound] = useState(0);
+  const close = useCallback(async () => {
+    await saver.flush();
+    onClose();
+  }, [saver, onClose]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || (e.target as HTMLElement).closest("input, textarea") || saver.state === "conflict") return;
+      e.preventDefault();
+      void close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close, saver.state]);
+  return createPortal(
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/40">
+      <div role="dialog" aria-label={`Edit ${meta?.name ?? "the diagram"}`} className={cx(ui.popover, "flex h-[88vh] w-[94vw] flex-col overflow-hidden animate-enter")}>
+        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
+          <h2 className="min-w-0 flex-1 truncate text-[14px] font-medium text-fg">{meta?.name}</h2>
+          <SaveLabel state={saver.state} />
+          <button
+            type="button"
+            className={ui.quiet}
+            onClick={() => {
+              void close().then(() => useVault.getState().openDiagram(id));
+            }}
+          >
+            <ArrowSquareOut className="size-4" /> Open its page
+          </button>
+          <button type="button" className={ui.primary} onClick={() => void close()}>
+            Done
+          </button>
+        </div>
+        <div className="relative min-h-0 flex-1">
+          {drawing ? (
+            <Suspense fallback={<CircleNotch className="m-auto size-5 animate-spin text-muted" aria-label="Loading" />}>
+              <DiagramCanvas key={round} drawing={drawing} editable onChange={saver.change} />
+            </Suspense>
+          ) : (
+            <div className="grid size-full place-items-center">
+              {query.isError ? <span className="text-[14px] text-danger">{errorMessage(query.error)}</span> : <CircleNotch className="size-5 animate-spin text-muted" aria-label="Loading" />}
+            </div>
+          )}
+        </div>
+      </div>
+      {saver.state === "conflict" && (
+        <ConflictDialog
+          name={meta?.name ?? ""}
+          onTheirs={() => {
+            saver.takeTheirs();
+            void query.refetch().then(() => setRound((r) => r + 1));
+          }}
+          onMine={() => void saver.keepMine()}
+          onCopy={() => {
+            const mine = saver.mine();
+            saver.takeTheirs();
+            void query.refetch().then(() => setRound((r) => r + 1));
+            void api
+              .createDiagram({ id: newId(), name: `${meta?.name} (mine)`, folderId: meta?.folderId ?? null, doc: mine as unknown as Record<string, unknown> })
+              .then((copy) => useVault.getState().upsertPage("diagram", copy))
+              .catch((err) => useVault.getState().toast(errorMessage(err)));
+          }}
+        />
+      )}
+    </div>,
+    document.body,
   );
 }

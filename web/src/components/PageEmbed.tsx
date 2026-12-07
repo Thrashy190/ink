@@ -1,21 +1,24 @@
-import { ArrowSquareOut, CalendarBlank, SquaresFour } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { ArrowSquareOut, CalendarBlank, FlowArrow, PencilSimple, SquaresFour } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import { type Drawing, readDrawing } from "../diagram/drawing";
 import { addDays, relativeDay, today as todayOf } from "../lib/dates";
 import type { CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { useClock } from "../stores/me";
 import { isDone, useBoard, useEvents } from "../stores/planner";
-import { useVault } from "../stores/vault";
+import { mayChangePage, useVault } from "../stores/vault";
 import { KINDS } from "../views/Board";
+import { DiagramCanvas, DiagramEditorDialog, diagramQuery } from "../views/Diagram";
 import { eventsOn } from "./Agenda";
 
-// A board or a calendar of the notes tree shown inside a note, where ![[its name]] is written: to read at a glance
-// and open; changing it happens on its page.
+// A board, a calendar or a diagram of the notes tree shown inside a note, where ![[its name]] is written: to read at a
+// glance and open. A board and a calendar change on their pages; a diagram opens its editor in a large dialog.
 
 const CARDS_PER_COLUMN = 5;
 const CALENDAR_DAYS = 14;
 
-function Frame({ icon, name, meta, onOpen, children }: { icon: ReactNode; name: string; meta?: string; onOpen: () => void; children: ReactNode }) {
+function Frame({ icon, name, meta, onOpen, actions, children }: { icon: ReactNode; name: string; meta?: string; onOpen: () => void; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="my-1.5 overflow-hidden rounded-lg border border-line bg-sidebar font-sans text-[14px] leading-normal">
       <div className="flex h-10 items-center gap-2 border-b border-line pr-1.5 pl-3">
@@ -25,6 +28,7 @@ function Frame({ icon, name, meta, onOpen, children }: { icon: ReactNode; name: 
         </button>
         {meta && <span className="truncate text-[13px] text-muted">{meta}</span>}
         <span className="flex-1" />
+        {actions}
         <button type="button" aria-label={`Open ${name}`} title={`Open ${name}`} onClick={onOpen} className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg">
           <ArrowSquareOut className="size-4" />
         </button>
@@ -122,6 +126,72 @@ export function CalendarEmbed({ id }: { id: string }) {
           ))}
         </div>
       )}
+    </Frame>
+  );
+}
+
+/** Where a drawing's shapes are, as a box around those outside any container, which carry the rest. */
+function extent(d: Drawing): { w: number; h: number } {
+  const top = d.shapes.filter((s) => !s.parentId);
+  const x = Math.min(...top.map((s) => s.x));
+  const y = Math.min(...top.map((s) => s.y));
+  return { w: Math.max(...top.map((s) => s.x + s.w)) - x + 60, h: Math.max(...top.map((s) => s.y + s.h)) - y + 60 };
+}
+
+/** A diagram whose editor opens as soon as it shows in a note: one just made with /diagram. */
+let editOnShow: string | null = null;
+
+export function editDiagramWhenShown(id: string) {
+  editOnShow = id;
+  window.dispatchEvent(new CustomEvent("ink-diagram-edit", { detail: id }));
+}
+
+/** Only the drawing, fitted to the note's width; Edit (or a double click) draws on it in a large dialog. */
+export function DiagramEmbed({ id }: { id: string }) {
+  const meta = useVault((s) => s.diagrams[id]);
+  const canEdit = useVault((s) => mayChangePage("diagram", id, s));
+  const query = useQuery(diagramQuery(id));
+  const drawing = useMemo(() => query.data && readDrawing(query.data.doc), [query.data]);
+  const [editing, setEditing] = useState(false);
+  const v = useVault.getState();
+  // Made with /diagram: its editor opens at once, whether it showed before or after
+  useEffect(() => {
+    if (editOnShow === id) {
+      editOnShow = null;
+      setEditing(true);
+    }
+    const open = (e: Event) => (e as CustomEvent<string>).detail === id && ((editOnShow = null), setEditing(true));
+    window.addEventListener("ink-diagram-edit", open);
+    return () => window.removeEventListener("ink-diagram-edit", open);
+  }, [id]);
+  // Someone saved it elsewhere: the tree says so
+  const { refetch } = query;
+  useEffect(() => {
+    if (meta && query.data && meta.version > query.data.version) void refetch();
+  }, [meta, query.data, refetch]);
+  const icon = <FlowArrow className="size-4 shrink-0 text-muted" />;
+  const edit = canEdit && (
+    <button type="button" onClick={() => setEditing(true)} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted hover:bg-hover hover:text-fg">
+      <PencilSimple className="size-3.5" /> Edit
+    </button>
+  );
+  const size = drawing?.shapes.length ? extent(drawing) : null;
+  return (
+    <Frame icon={icon} name={meta?.name ?? "Diagram"} onOpen={() => v.openDiagram(id)} actions={edit}>
+      {query.isError ? (
+        <p className="px-3 py-3 text-[13.5px] text-muted">This diagram can't be loaded.</p>
+      ) : !drawing ? (
+        <div className="h-40" />
+      ) : !size ? (
+        <p className="px-3 py-3 text-[13.5px] text-muted">{canEdit ? "Nothing drawn yet: Edit to draw." : "Nothing drawn yet."}</p>
+      ) : (
+        <div className="relative max-h-[480px] min-h-36 w-full bg-bg" style={{ aspectRatio: `${size.w} / ${size.h}` }} onDoubleClick={() => canEdit && setEditing(true)}>
+          <Suspense fallback={null}>
+            <DiagramCanvas drawing={drawing} editable={false} still />
+          </Suspense>
+        </div>
+      )}
+      {editing && <DiagramEditorDialog id={id} onClose={() => setEditing(false)} />}
     </Frame>
   );
 }

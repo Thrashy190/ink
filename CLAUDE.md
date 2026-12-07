@@ -65,9 +65,8 @@ Nothing is half-built. What comes next was decided with the maintainer; build it
 
 Done from the requests of 2026-12-07: routines only in the week, a colour for each event filling its card, dragging to make, move and resize events, changing or deleting one day of a routine (or it and the following), all-day events over several days, and folding the sidebar's sections.
 
-**Diagrams**, drawn inside Ink (asked for on 2026-12-07). The maintainer draws cloud architectures; draw.io is only the visual reference, nothing is embedded from it or any other service. Done: diagram pages in the tree and their own sidebar section, the editor (shapes, containers, Phosphor icons, lines with routes, arrows and labels, colours, undo and redo, copy and paste, lining up, the minimap), saving with versions and the conflict question. Still to do, in this order:
+**Diagrams**, drawn inside Ink (asked for on 2026-12-07). The maintainer draws cloud architectures; draw.io is only the visual reference, nothing is embedded from it or any other service. Done: diagram pages in the tree and their own sidebar section, the editor (shapes, containers, Phosphor icons, lines with routes, arrows and labels, colours, undo and redo, copy and paste, lining up, the minimap), saving with versions and the conflict question, and `![[Diagram name]]` in notes (only the drawing, edited in a large dialog) with `/diagram` to make one there. Still to do, in this order:
 
-- `![[Diagram name]]` in a note shows only the drawing, fitted, with Edit opening the editor in a large dialog; `[[Diagram name]]` links to the page (the browser already opens it), `/diagram` inserts one, and diagrams take a place in the graph like boards and calendars.
 - Alignment guides while dragging (the edges and middles of the other shapes), and export to SVG and PNG.
 - Versions kept before a save replaces a drawing, so owners can bring one back, as notes have.
 - Cloud providers' official icon sets have their own terms: check them and ask the maintainer before shipping any. Today's icons are Phosphor's.

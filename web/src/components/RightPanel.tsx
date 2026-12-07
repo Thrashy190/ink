@@ -1,4 +1,4 @@
-import { CalendarBlank, FilePdf, Image as ImageIcon, SquaresFour } from "@phosphor-icons/react";
+import { CalendarBlank, FilePdf, FlowArrow, Image as ImageIcon, SquaresFour } from "@phosphor-icons/react";
 import { useDeferredValue, useMemo, type ReactNode } from "react";
 import { editorBridge } from "../editor/bridge";
 import { isImage } from "../lib/attachments";
@@ -105,8 +105,14 @@ function Links({ note }: { note: Note }) {
           </button>
         ))}
         {pages.map((p) => (
-          <button key={p.id} onClick={() => (p.kind === "board" ? s.openBoard(p.id) : s.openCalendar(p.id))} className={ui.row}>
-            {p.kind === "board" ? <SquaresFour className="size-4 shrink-0 text-faint" /> : <CalendarBlank className="size-4 shrink-0 text-faint" />}
+          <button key={p.id} onClick={() => (p.kind === "board" ? s.openBoard(p.id) : p.kind === "calendar" ? s.openCalendar(p.id) : s.openDiagram(p.id))} className={ui.row}>
+            {p.kind === "board" ? (
+              <SquaresFour className="size-4 shrink-0 text-faint" />
+            ) : p.kind === "calendar" ? (
+              <CalendarBlank className="size-4 shrink-0 text-faint" />
+            ) : (
+              <FlowArrow className="size-4 shrink-0 text-faint" />
+            )}
             <span className="truncate">{p.name}</span>
           </button>
         ))}

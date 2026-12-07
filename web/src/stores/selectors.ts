@@ -31,18 +31,20 @@ export function currentFiles(): Map<string, Attachment> {
 
 let pageCache: { version: number; pages: Map<string, PageRef> } | null = null;
 
-/** A board or calendar of the tree, as ![[its name]] finds it. */
+/** A board, calendar or diagram of the tree, as ![[its name]] finds it. */
 export interface PageRef {
   kind: PageKind;
   id: string;
   name: string;
 }
 
-/** The open vault's boards and calendars in the tree by name, in lower case (a board first, when both share one). */
+/** The open vault's boards, calendars and diagrams in the tree by name, in lower case (a board first, then a calendar,
+ * when they share one). */
 export function currentPages(): Map<string, PageRef> {
-  const { structureVersion, boardPages, calendars } = useVault.getState();
+  const { structureVersion, boardPages, calendars, diagrams } = useVault.getState();
   if (pageCache?.version !== structureVersion) {
     const pages = new Map<string, PageRef>();
+    for (const d of Object.values(diagrams)) pages.set(d.name.toLowerCase(), { kind: "diagram", id: d.id, name: d.name });
     for (const c of Object.values(calendars)) pages.set(c.name.toLowerCase(), { kind: "calendar", id: c.id, name: c.name });
     for (const b of Object.values(boardPages)) pages.set(b.name.toLowerCase(), { kind: "board", id: b.id, name: b.name });
     pageCache = { version: structureVersion, pages };

@@ -161,7 +161,7 @@ function buildDecorations(view: EditorView): DecorationSet {
             else decos.push(Decoration.replace({ widget }).range(from - 1, to));
             return false;
           }
-          // ![[board]] or ![[calendar]] shows a page of the tree
+          // ![[board]], ![[calendar]] or ![[diagram]] shows a page of the tree
           const page = pages.get(target.toLowerCase());
           if (page && !titles.has(titleKey(target)) && doc.sliceString(from - 1, from) === "!") {
             const widget = new PageEmbedWidget(page.kind, page.id);

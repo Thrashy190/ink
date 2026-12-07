@@ -1,5 +1,6 @@
 import { type Completion, type CompletionContext, type CompletionResult, type CompletionSection, startCompletion } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
+import { editDiagramWhenShown } from "../components/PageEmbed";
 import { folderPath } from "../lib/folders";
 import { mentionable } from "../stores/people";
 import { useVault } from "../stores/vault";
@@ -41,9 +42,9 @@ function insertLink(title: string) {
 export function wikilinkCompletions(ctx: CompletionContext): CompletionResult | null {
   const match = ctx.matchBefore(/\[\[[^[\]|#\n]*$/);
   if (!match) return null;
-  const { notes, folders, activeNoteId, attachments, boardPages, calendars } = useVault.getState();
+  const { notes, folders, activeNoteId, attachments, boardPages, calendars, diagrams } = useVault.getState();
   const where = (folderId: string | null) => folderPath(folderId, folders).join(" / ");
-  // ![[ shows something in the note: an attachment, a board or a calendar; [[ links to a note, a board or a calendar
+  // ![[ shows something in the note: an attachment or a page of the tree; [[ links to a note or a page
   const embed = ctx.state.sliceDoc(match.from - 1, match.from) === "!";
   const options: InkCompletion[] = embed
     ? Object.values(attachments).map((a) => ({ label: a.name, detail: where(a.folderId), glyph: "▣", type: "file", apply: insertLink(a.name) }))
@@ -61,11 +62,24 @@ export function wikilinkCompletions(ctx: CompletionContext): CompletionResult | 
         }));
   for (const b of Object.values(boardPages)) options.push({ label: b.name, detail: `Board${b.folderId ? ` in ${where(b.folderId)}` : ""}`, glyph: "▦", type: "board", apply: insertLink(b.name) });
   for (const c of Object.values(calendars)) options.push({ label: c.name, detail: `Calendar${c.folderId ? ` in ${where(c.folderId)}` : ""}`, glyph: "◫", type: "calendar", apply: insertLink(c.name) });
+  for (const d of Object.values(diagrams)) options.push({ label: d.name, detail: `Diagram${d.folderId ? ` in ${where(d.folderId)}` : ""}`, glyph: "⌘", type: "diagram", apply: insertLink(d.name) });
   // A title that matches nothing simply links to a note that doesn't exist yet; clicking it creates it.
   return { from: match.from + 2, options, validFor: /^[^[\]|#\n]*$/ };
 }
 
 // ---- / commands ----
+
+/** Makes a diagram in the note's folder, shows it where the cursor was, and opens it to draw. */
+async function newDiagramHere(view: EditorView, at: number) {
+  const s = useVault.getState();
+  const folderId = s.activeNoteId ? (s.notes[s.activeNoteId]?.folderId ?? null) : null;
+  const diagram = await s.createDiagram("Diagram", folderId, true);
+  if (!diagram || !view.dom.isConnected) return;
+  const pos = Math.min(at, view.state.doc.length);
+  view.dispatch({ changes: { from: pos, insert: `![[${diagram.name}]]` }, userEvent: "input.complete" });
+  // The embed opens its editor once it is on screen
+  editDiagramWhenShown(diagram.id);
+}
 
 const BLOCKS: CompletionSection = { name: "Blocks", rank: 0 };
 const INSERT: CompletionSection = { name: "Insert", rank: 1 };
@@ -191,8 +205,19 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     ),
   },
   {
-    label: "Board or calendar",
-    keywords: "board kanban calendar embed page show",
+    label: "New diagram",
+    keywords: "diagram draw drawing architecture flowchart boxes lines cloud",
+    glyph: "⌘",
+    detail: "Draw one, shown here and kept beside this note",
+    section: INSERT,
+    run: (view, from, to) => {
+      view.dispatch({ changes: { from, to }, userEvent: "input.complete" });
+      void newDiagramHere(view, from);
+    },
+  },
+  {
+    label: "Board, calendar or diagram",
+    keywords: "board kanban calendar diagram embed page show",
     glyph: "▦",
     detail: "Show one from the notes tree here",
     section: INSERT,
@@ -225,13 +250,17 @@ export function slashCompletions(ctx: CompletionContext): CompletionResult | nul
   if (before && !/\s/.test(before)) return null; // a/b, http://, 1/2
   if (isInCode(ctx.state, match.from)) return null;
 
+  // What follows the slash starts a word of a command's name or keywords: "/diag" finds the diagrams, not "heading",
+  // whose letters a fuzzy match would find too, ahead of them in an earlier section
+  const typed = match.text.slice(1).toLowerCase();
+  const fits = (cmd: SlashCommand) => !typed || `${cmd.label} ${cmd.keywords}`.toLowerCase().split(/[\s-]+/).some((w) => w.startsWith(typed));
   return {
-    // Filter on what follows the slash; apply() takes the slash out along with it.
+    // apply() takes the slash out along with what follows it
     from: match.from + 1,
-    validFor: /^[\w-]*$/,
-    options: SLASH_COMMANDS.map(
+    filter: false,
+    options: SLASH_COMMANDS.filter(fits).map(
       (cmd, i): InkCompletion => ({
-        // The label is what gets matched, so it carries the keywords ("hr", "todo", "h2"…)
+        // The label carries the keywords ("hr", "todo", "h2"…), as it did when CodeMirror matched it
         label: `${cmd.label} ${cmd.keywords}`,
         displayLabel: cmd.label,
         detail: cmd.detail,

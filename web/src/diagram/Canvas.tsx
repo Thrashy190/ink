@@ -309,6 +309,8 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
           // A container chosen stays under what is in it, which can still be clicked
           elevateNodesOnSelect={false}
           nodesDraggable={editable}
+          nodesFocusable={editable}
+          edgesFocusable={editable}
           nodesConnectable={editable}
           elementsSelectable={editable}
           edgesReconnectable={editable}

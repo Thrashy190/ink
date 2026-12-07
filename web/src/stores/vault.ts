@@ -115,8 +115,8 @@ interface VaultState {
   updateCalendar(id: string, patch: { name?: string; color?: string; folderId?: string | null }): Promise<string | null>;
   deleteCalendar(id: string): Promise<void>;
   openCalendar(id: string | null): void;
-  /** Makes a diagram in a folder of the tree and opens it to draw. */
-  createDiagram(name: string, folderId: string | null): Promise<Diagram | null>;
+  /** Makes a diagram in a folder of the tree and opens it to draw (unless stay). */
+  createDiagram(name: string, folderId: string | null, stay?: boolean): Promise<Diagram | null>;
   /** Renames or moves a diagram: null when done, or why not. */
   updateDiagram(id: string, patch: { name?: string; folderId?: string | null }): Promise<string | null>;
   deleteDiagram(id: string): Promise<void>;
@@ -603,7 +603,7 @@ export const useVault = create<VaultState>()(
         },
         openCalendar: (id) => get().go(id ? calendarPlace(id) : "calendar"),
 
-        async createDiagram(name, folderId) {
+        async createDiagram(name, folderId, stay) {
           if (!mayCreateIn(folderId)) {
             get().toast(readOnly);
             return null;
@@ -614,7 +614,7 @@ export const useVault = create<VaultState>()(
           try {
             const diagram = await api.createDiagram({ id: newId(), name: unique, folderId });
             get().upsertPage("diagram", diagram);
-            get().go(diagramPlace(diagram.id));
+            if (!stay) get().go(diagramPlace(diagram.id));
             return diagram;
           } catch (err) {
             fail(err);
@@ -1060,11 +1060,11 @@ export const useVault = create<VaultState>()(
   ),
 );
 
-/** Boards and calendars in deleted folders: the server moved them to the root. */
-function pagesToRoot(s: VaultState, removed: Set<string>): Pick<VaultState, "boardPages" | "calendars"> {
+/** Boards, calendars and diagrams in deleted folders: the server moved them to the root. */
+function pagesToRoot(s: VaultState, removed: Set<string>): Pick<VaultState, "boardPages" | "calendars" | "diagrams"> {
   const move = <T extends { folderId: string | null }>(pages: Record<string, T>) =>
     Object.fromEntries(Object.entries(pages).map(([id, p]) => [id, p.folderId && removed.has(p.folderId) ? { ...p, folderId: null } : p]));
-  return { boardPages: move(s.boardPages), calendars: move(s.calendars) };
+  return { boardPages: move(s.boardPages), calendars: move(s.calendars), diagrams: move(s.diagrams) };
 }
 
 /** The history a session starts with: what the person chose to start on, or the screen that was open last time. */
