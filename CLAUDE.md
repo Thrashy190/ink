@@ -59,4 +59,46 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 - **Repeat rules live in two places that must agree**: `CleanRepeat` and the `repeat` CHECK constraints on the server, `occurs` in `web/src/lib/recurrence.ts` in the browser. A new rule changes all three, with a test on each side.
 
-Nothing is half-built. Decided and next, in order: the remaining customization and the in-app guide, then a full security review. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.
+Nothing is half-built. What comes next was decided with the maintainer; build it in this order, one `feat:` commit per item straight to main, with `make check` passing and the change tried in a browser. Where an item leaves a behaviour open, ask the maintainer instead of inventing it.
+
+**Customization, for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; shown in Settings → Just for you; `stores/me.ts`). Done: theme, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
+
+- An accent colour. Each choice needs a fill that keeps white at 4.5:1 and a text colour at 4.5:1 on every surface, in both themes: extend `lib/theme.test.ts`.
+- Font size, editor width and fonts.
+- Editor mode: live preview (as now) or plain Markdown.
+- Keyboard shortcuts that can be changed (`lib/shortcuts.ts`).
+- The sidebar: pinned favourites, and sections that can be reordered and hidden.
+
+**Customization, for each vault** (chosen by its owners: `VaultSettings`, the Settings view).
+
+- Note templates per folder: every new note in `Meetings/` starts with attendees, decisions and to-dos.
+- Daily notes with their folder, title format and template (fixed today: `Daily notes`, `2026-12-06`).
+- The columns new boards start with.
+- Graph colours by folder or by search, and the graph's forces kept for the vault (today in the browser).
+- An icon and a colour for each vault.
+- Not wanted: a setting for where new notes go. They go to the folder selected in the tree, as in a code editor.
+
+**Integration between notes and the planner**
+
+- `[[links]]` to stories and events, with backlinks and a place in the graph (boards and calendars already have them). Stories and events have no unique titles: ask how a link names one.
+- Embed in a note a list of tasks filtered by area, folder or day (boards and calendars embed already).
+- Dated checkboxes in a note (`- [ ] Send the report 📅 2026-12-08`) that show in Today and the calendar.
+- A note tied to a story or an event, such as a meeting's notes.
+- The daily note shows the day's tasks and events by itself.
+- A folder as a project: a view with its notes, board, calendar and progress.
+- Import an Obsidian vault (zip) and export notes as Markdown.
+- API tokens for each person, for scripts (stored hashed, like session tokens).
+
+**Then**
+
+- An in-app guide, like a wiki inside Ink: every feature, what it does and how it connects to the rest.
+- A full security review of the whole app; the maintainer wants it very robust.
+- New screenshots for the README: the ones there predate vaults, pages and the light theme.
+
+**Rough edges seen, not fixed yet**
+
+- The calendar's week title is cut off ("Dec 6 – Dec 12, 2…") at 1360 px with the day panel open.
+- The time fields in the event dialog are the browser's own and follow its language, not the 12/24-hour choice.
+- Settings, the personal part included, is reached only from the vault menu.
+
+Later, as issues: email notifications (#6), a read-only Telegram bot (#7), audio (#8) and video (#9) attachments.
