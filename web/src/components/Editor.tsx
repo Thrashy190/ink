@@ -7,6 +7,7 @@ import { createExtensions } from "../editor/extensions";
 import { refreshDecorations, setFocused } from "../editor/state";
 import { NoteSync, setCurrentSync } from "../editor/sync";
 import { colorFor, usePresence } from "../stores/presence";
+import { useMe } from "../stores/me";
 import { useSession } from "../stores/session";
 import { mayEditNote, useVault } from "../stores/vault";
 
@@ -68,9 +69,14 @@ export const Editor = memo(function Editor({ noteId }: { noteId: string }) {
       if (s.structureVersion !== prev.structureVersion) viewRef.current?.dispatch({ effects: refreshDecorations.of(null) });
     });
     const offPresence = usePresence.subscribe(() => viewRef.current && showCursors(viewRef.current, noteId));
+    // Formatted or plain Markdown, as the person chose
+    const offMode = useMe.subscribe((s, prev) => {
+      if (s.settings.editorMode !== prev.settings.editorMode) viewRef.current?.dispatch({ effects: refreshDecorations.of(null) });
+    });
     return () => {
       offVault();
       offPresence();
+      offMode();
     };
   }, [noteId]);
 

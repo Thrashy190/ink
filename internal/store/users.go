@@ -428,10 +428,12 @@ type UserSettings struct {
 	TextSize  string `json:"textSize"`
 	NoteWidth string `json:"noteWidth"`
 	NoteFont  string `json:"noteFont"`
+	// EditorMode is "preview" (notes format themselves as they are typed) or "plain" (Markdown as it is written)
+	EditorMode string `json:"editorMode"`
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
-var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"}
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"}
 
 // withDefaults fills in what was never chosen, or was saved by an older Ink.
 func (u UserSettings) withDefaults() UserSettings {
@@ -458,6 +460,9 @@ func (u UserSettings) withDefaults() UserSettings {
 	}
 	if u.NoteFont == "" {
 		u.NoteFont = DefaultUserSettings.NoteFont
+	}
+	if u.EditorMode == "" {
+		u.EditorMode = DefaultUserSettings.EditorMode
 	}
 	return u
 }
@@ -493,6 +498,8 @@ func (u UserSettings) validate() error {
 		return invalid(`a note's width is "narrow", "medium", "wide" or "full"`)
 	case u.NoteFont != "sans" && u.NoteFont != "serif" && u.NoteFont != "mono":
 		return invalid(`a note's font is "sans", "serif" or "mono"`)
+	case u.EditorMode != "preview" && u.EditorMode != "plain":
+		return invalid(`the editor shows notes in "preview" or "plain"`)
 	}
 	return nil
 }

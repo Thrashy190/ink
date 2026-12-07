@@ -7,6 +7,7 @@ import { attachmentUrl } from "../lib/api";
 import { isImage } from "../lib/attachments";
 import { currentFiles, currentPages, currentTitles } from "../stores/selectors";
 import { PageEmbedWidget } from "./embeds";
+import { isPlainMarkdown } from "./mode";
 import { focusedField, refreshDecorations, setFocused } from "./state";
 import {
   BulletWidget,
@@ -51,6 +52,7 @@ export function isInCode(state: EditorState, pos: number): boolean {
 }
 
 function buildDecorations(view: EditorView): DecorationSet {
+  if (isPlainMarkdown()) return Decoration.none;
   const { state } = view;
   const doc = state.doc;
   const { from: viewFrom, to: viewTo } = view.viewport;
@@ -313,6 +315,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
 );
 
 function buildTables(state: EditorState): DecorationSet {
+  if (isPlainMarkdown()) return Decoration.none;
   const decos: Range<Decoration>[] = [];
   syntaxTree(state).iterate({
     enter(ref) {
@@ -334,7 +337,7 @@ function buildTables(state: EditorState): DecorationSet {
 const tableField = StateField.define<DecorationSet>({
   create: buildTables,
   update(decos, tr) {
-    if (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocused)) || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+    if (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocused) || e.is(refreshDecorations)) || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
       return buildTables(tr.state);
     }
     return decos.map(tr.changes);

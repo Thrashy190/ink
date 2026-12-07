@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { auth, errorMessage } from "../lib/api";
 import { showHour, showSpan, showTime } from "../lib/dates";
+import { setPlainMarkdown } from "../editor/mode";
 import { keptAccent, setAccent, setTheme, useTheme } from "../lib/theme";
 import type { UserSettings } from "../lib/types";
 import { useVault } from "./vault";
@@ -21,8 +22,9 @@ const SIZES = { small: "15px", medium: "17px", large: "19px" };
 const WIDTHS = { narrow: "620px", medium: "740px", wide: "920px", full: "100%" };
 const FONTS = { sans: "var(--font-sans)", serif: "var(--font-serif)", mono: "var(--font-mono)" };
 
-/** How notes read, as the CSS variables the editor and the note's column use. */
-function setReading(s: Pick<UserSettings, "textSize" | "noteWidth" | "noteFont">) {
+/** How notes read: as the CSS variables the editor and the note's column use, and formatted or as written. */
+function setReading(s: Pick<UserSettings, "textSize" | "noteWidth" | "noteFont" | "editorMode">) {
+  setPlainMarkdown(s.editorMode === "plain");
   const root = document.documentElement.style;
   root.setProperty("--ink-note-size", SIZES[s.textSize] ?? SIZES.medium);
   root.setProperty("--ink-note-width", WIDTHS[s.noteWidth] ?? WIDTHS.medium);
@@ -41,6 +43,7 @@ export const useMe = create<MeState>()((set, get) => ({
     textSize: "medium",
     noteWidth: "medium",
     noteFont: "sans",
+    editorMode: "preview",
   },
   load() {
     loading = (async () => {

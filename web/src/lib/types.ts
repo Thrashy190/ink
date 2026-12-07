@@ -414,6 +414,8 @@ export interface UserSettings {
   textSize: "small" | "medium" | "large";
   noteWidth: "narrow" | "medium" | "wide" | "full";
   noteFont: "sans" | "serif" | "mono";
+  /** Notes format themselves as they are typed ("preview"), or show their Markdown as written ("plain"). */
+  editorMode: "preview" | "plain";
 }
 
 /** What Ink opens on: where the person left off, Today, the last note they had open, or the calendar. */

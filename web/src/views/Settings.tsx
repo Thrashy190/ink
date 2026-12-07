@@ -49,6 +49,11 @@ const NOTE_WIDTHS = [
   { value: "full", label: "The whole window" },
 ];
 
+const EDITOR_MODES = [
+  { value: "preview", label: "Formatted as you type" },
+  { value: "plain", label: "Plain Markdown, as written" },
+];
+
 const NOTE_FONTS = [
   { value: "sans", label: "Sans serif (Geist)" },
   { value: "serif", label: "Serif (Newsreader)" },
@@ -83,6 +88,7 @@ export function SettingsView() {
         <Section title="Just for you" note="Kept with your account, in every vault.">
           <Choice label="Theme" value={me.theme} options={THEMES} onChange={(v) => setMine({ theme: v as Theme })} />
           <AccentChoice value={me.accent} onChange={(accent) => setMine({ accent })} />
+          <Choice label="Notes show" value={me.editorMode} options={EDITOR_MODES} onChange={(v) => setMine({ editorMode: v as typeof me.editorMode })} />
           <Choice label="Text in notes" value={me.textSize} options={TEXT_SIZES} onChange={(v) => setMine({ textSize: v as typeof me.textSize })} />
           <Choice label="Width of notes" value={me.noteWidth} options={NOTE_WIDTHS} onChange={(v) => setMine({ noteWidth: v as typeof me.noteWidth })} />
           <Choice label="Font of notes" value={me.noteFont} options={NOTE_FONTS} onChange={(v) => setMine({ noteFont: v as typeof me.noteFont })} />

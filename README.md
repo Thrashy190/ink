@@ -85,7 +85,7 @@
 
 **Make it yours**
 
-- Each person chooses, in Settings, a dark or light theme (or the same as their device), an accent colour (aqua, blue, violet, rose, amber or green), how notes read (text size, the width of the column, a sans, serif or monospaced font), the day weeks start on (Monday, Sunday or Saturday), a 24- or 12-hour clock, and what Ink opens on: where they left off, Today, the last note they had open or the calendar. Their choices follow them to any browser.
+- Each person chooses, in Settings, a dark or light theme (or the same as their device), an accent colour (aqua, blue, violet, rose, amber or green), how notes read (formatted as you type, or plain Markdown as written; text size, the width of the column, a sans, serif or monospaced font), the day weeks start on (Monday, Sunday or Saturday), a 24- or 12-hour clock, and what Ink opens on: where they left off, Today, the last note they had open or the calendar. Their choices follow them to any browser.
 
 ## How it fits together
 
