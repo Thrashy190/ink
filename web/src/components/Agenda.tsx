@@ -6,8 +6,9 @@ import type { Area, CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
 import { describeRepeat, occurs } from "../lib/recurrence";
-import { setEventDone, useDueStories, useEvents, useLog } from "../stores/planner";
-import { mayCreateIn, useVault } from "../stores/vault";
+import { eventColor } from "../lib/calendars";
+import { setEventDone, useDueStories, useLog, useShownEvents } from "../stores/planner";
+import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 import { EventDialog, type EventDraft } from "./EventDialog";
 import { IconButton } from "./ui";
 
@@ -52,20 +53,29 @@ export function eventsOn(events: CalendarEvent[], day: Day): CalendarEvent[] {
   return events.filter((e) => occurs(e, day)).sort((a, b) => (a.starts ?? "").localeCompare(b.starts ?? "") || a.title.localeCompare(b.title));
 }
 
-export function Schedule({ day, areas }: { day: Day; areas: Area[] }) {
-  const events = eventsOn(useEvents(day, day).data ?? [], day);
+/** The events of a day: on a calendar page (calendarId), that calendar's; elsewhere, every calendar not hidden. */
+export function Schedule({ day, areas, calendarId = null }: { day: Day; areas: Area[]; calendarId?: string | null }) {
+  const events = eventsOn(useShownEvents(day, day) ?? [], day);
+  const calendars = useVault((s) => s.calendars);
   const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
   return (
     <section>
-      <RailTitle action={<IconButton icon={Plus} label="Add an event" onClick={() => setDialog({ draft: { day, starts: "09:00", ends: "10:00" } })} />}>Schedule</RailTitle>
+      <RailTitle
+        action={
+          (!calendarId || mayChangePage("calendar", calendarId)) && (
+            <IconButton icon={Plus} label="Add an event" onClick={() => setDialog({ draft: { day, starts: "09:00", ends: "10:00", calendarId } })} />
+          )
+        }
+      >
+        Schedule
+      </RailTitle>
       {events.length === 0 && <p className="text-[13.5px] text-muted">No events.</p>}
       <div className="flex flex-col gap-1">
         {events.map((e) => {
-          const area = areas.find((a) => a.id === e.areaId);
           const done = e.checkable && e.checks.includes(day);
           return (
             <div key={e.id} className="flex items-center gap-2.5 rounded-md py-1 pr-2 transition-colors hover:bg-hover">
-              <span className="w-0.5 self-stretch rounded-full" style={{ background: area?.color ?? "var(--ink-line-strong)" }} />
+              <span className="w-0.5 self-stretch rounded-full" style={{ background: eventColor(e, areas, calendars, "var(--ink-line-strong)") }} />
               <span className="w-[92px] shrink-0 font-mono text-[12.5px] leading-5 whitespace-nowrap text-muted">{e.starts ? `${e.starts}–${e.ends}` : "All day"}</span>
               {e.checkable && (
                 <button
@@ -74,6 +84,7 @@ export function Schedule({ day, areas }: { day: Day; areas: Area[] }) {
                   aria-checked={done}
                   aria-label={done ? `Mark “${e.title}” as not done` : `Mark “${e.title}” as done`}
                   data-on={done || undefined}
+                  disabled={!!e.calendarId && !mayChangePage("calendar", e.calendarId)}
                   className={ui.check}
                   onClick={() => void setEventDone(e, day, !done)}
                 >
@@ -87,6 +98,8 @@ export function Schedule({ day, areas }: { day: Day; areas: Area[] }) {
               >
                 {e.title}
               </button>
+              {/* Where everything shows, the calendar it is on */}
+              {e.calendarId && !calendarId && calendars[e.calendarId] && <span className="max-w-28 shrink-0 truncate text-[12.5px] text-muted">{calendars[e.calendarId].name}</span>}
               {e.repeat && <ArrowsClockwise className="size-3 shrink-0 text-muted" aria-label={describeRepeat(e.repeat, e.until)} />}
             </div>
           );

@@ -123,7 +123,7 @@ func TestEvents(t *testing.T) {
 		t.Errorf("ending before it starts: err = %v, want invalid", err)
 	}
 
-	got := must[[]Event](t)(st.Events(ctx, sc, "2026-12-07", "2026-12-13"))
+	got := must[[]Event](t)(st.Events(ctx, sc, "2026-12-07", "2026-12-13", nil))
 	if len(got) != 2 || got[0].Title != "Standup" || got[1].Starts != nil {
 		t.Errorf("week = %+v", got)
 	}
@@ -167,7 +167,7 @@ func TestBoards(t *testing.T) {
 	}
 
 	must[Story](t)(st.UpdateStory(ctx, sc, story.ID, StoryPatch{ColumnID: &done.ID}))
-	dueSoon := must[[]DueStory](t)(st.DueStories(ctx, sc, "2026-12-01", "2026-12-31"))
+	dueSoon := must[[]DueStory](t)(st.DueStories(ctx, sc, "2026-12-01", "2026-12-31", nil))
 	if len(dueSoon) != 1 || !dueSoon[0].Done || dueSoon[0].BoardName != "Ink roadmap" {
 		t.Errorf("due stories = %+v; want Month view, done, on Ink roadmap", dueSoon)
 	}
@@ -251,10 +251,10 @@ func TestRoutines(t *testing.T) {
 	until := "2026-12-20"
 	gym := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Gym", Day: "2026-12-01", Repeat: "every:2", Until: &until, Checkable: true}))
 	must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Stand-up", Day: "2026-12-01", Repeat: "weekly:1,2,3,4,5"}))
-	if got := len(must[[]Event](t)(st.Events(ctx, sc, "2026-12-07", "2026-12-13"))); got != 2 {
+	if got := len(must[[]Event](t)(st.Events(ctx, sc, "2026-12-07", "2026-12-13", nil))); got != 2 {
 		t.Errorf("routines over a week: %d, want both", got)
 	}
-	if got := len(must[[]Event](t)(st.Events(ctx, sc, "2026-12-21", "2026-12-27"))); got != 1 {
+	if got := len(must[[]Event](t)(st.Events(ctx, sc, "2026-12-21", "2026-12-27", nil))); got != 1 {
 		t.Errorf("after the gym's last day: %d, want the stand-up only", got)
 	}
 	if e := must[Event](t)(st.SetEventDone(ctx, sc, gym.ID, "2026-12-07", true)); strings.Join(e.Checks, ",") != "2026-12-07" {

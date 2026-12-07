@@ -50,7 +50,17 @@ export interface Activity {
     | "vault.rename"
     | "attachment.add"
     | "attachment.rename"
-    | "attachment.delete";
+    | "attachment.delete"
+    | "board.create"
+    | "board.add"
+    | "board.move"
+    | "board.rename"
+    | "board.remove"
+    | "board.delete"
+    | "calendar.create"
+    | "calendar.move"
+    | "calendar.rename"
+    | "calendar.delete";
   user: Person | null;
   noteId: string | null;
   folderId: string | null;
@@ -253,12 +263,30 @@ export interface CalendarEvent {
   /** Whether it can be checked off on each of its days, which checks lists. */
   checkable: boolean;
   checks: Day[];
+  /** The calendar page it is on; null: its owner's own. */
+  calendarId: string | null;
+  /** Who made it; only they can take it off a calendar page. */
+  ownerId?: string;
+}
+
+/** A calendar page of the vault's tree, for whoever reaches its folder. Each person's own events are outside any. */
+export interface Calendar {
+  id: string;
+  name: string;
+  color: string;
+  folderId: string | null;
+  createdAt: string;
 }
 
 export interface Board {
   id: string;
   name: string;
+  /** Only a person's own board has an area: areas are theirs. */
   areaId: string | null;
+  /** "personal": its owner's own; "tree": a page of the vault, in folderId (null: the root). */
+  place: "personal" | "tree";
+  folderId: string | null;
+  ownerId: string | null;
   createdAt: string;
   updatedAt: string;
 }

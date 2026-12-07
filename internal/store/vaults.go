@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -337,8 +338,17 @@ func leaveVaults(ctx context.Context, tx pgx.Tx, userID string) error {
 		WHERE m.vault_id = heir.vault_id AND m.user_id = heir.user_id`, userID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM vaults v WHERE EXISTS (SELECT 1 FROM vault_members WHERE vault_id = v.id AND user_id = $1)
-		AND NOT EXISTS (SELECT 1 FROM vault_members WHERE vault_id = v.id AND user_id <> $1)`, userID)
+	if _, err := tx.Exec(ctx, `DELETE FROM vaults v WHERE EXISTS (SELECT 1 FROM vault_members WHERE vault_id = v.id AND user_id = $1)
+		AND NOT EXISTS (SELECT 1 FROM vault_members WHERE vault_id = v.id AND user_id <> $1)`, userID); err != nil {
+		return err
+	}
+	// The pages they made in the tree, and their events on calendar pages, are the vault's: they go to one of its
+	// owners, without the areas, which were the person's own
+	heir := `(SELECT m.user_id FROM vault_members m WHERE m.vault_id = %s.vault_id AND m.user_id <> $1 ORDER BY m.role = 'owner' DESC, m.created_at LIMIT 1)`
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE boards SET owner_id = %s, area_id = NULL WHERE owner_id = $1 AND place = 'tree'`, fmt.Sprintf(heir, "boards")), userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE events SET owner_id = %s, area_id = NULL WHERE owner_id = $1 AND calendar_id IS NOT NULL`, fmt.Sprintf(heir, "events")), userID)
 	return err
 }
 

@@ -46,6 +46,11 @@ func (f *fakeStore) Folder(_ context.Context, _ store.Scope, id string) (store.F
 	return store.Folder{ID: id}, nil
 }
 func (f *fakeStore) Record(context.Context, string, store.NewActivity) error { return nil }
+
+// Every board and event of the fake is the signed-in person's own
+func (f *fakeStore) PageOf(_ context.Context, _, kind, id string) (store.Page, error) {
+	return store.Page{Kind: kind, ID: id, OwnerID: &testUser.ID}, nil
+}
 func (f *fakeStore) KeepVersion(context.Context, string, store.Note, string, string, bool) error {
 	return nil
 }

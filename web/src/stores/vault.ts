@@ -6,7 +6,9 @@ import { ancestorsOf, folderWithDescendants, newId } from "../lib/folders";
 import { buildTitleIndex } from "../lib/links";
 import { sanitizeFolderName, sanitizeTitle, titleKey } from "../lib/markdown";
 import { isImage, placeFor } from "../lib/attachments";
-import type { Attachment, Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, VaultRole, VaultSettings } from "../lib/types";
+import type { Attachment, Board, Calendar, Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, VaultRole, VaultSettings } from "../lib/types";
+import { PALETTE } from "../lib/palette";
+import { queryClient } from "../lib/query";
 
 type Status = "loading" | "ready" | "error";
 
@@ -18,7 +20,10 @@ export interface Toast {
 export type FocusTarget = "title" | "editor";
 
 /** What is chosen in the file tree: new notes and folders go there. */
-export type TreeSelection = { kind: "folder" | "note" | "file"; id: string } | null;
+export type TreeSelection = { kind: "folder" | "note" | "file" | "board" | "calendar"; id: string } | null;
+
+/** A board or calendar of the tree. */
+export type PageKind = "board" | "calendar";
 
 interface VaultState {
   // Data, loaded from the API
@@ -27,6 +32,9 @@ interface VaultState {
   notes: Record<string, Note>;
   folders: Record<string, Folder>;
   attachments: Record<string, Attachment>;
+  /** The pages of the tree: boards in it (each person's own boards are in react-query) and calendars. */
+  boardPages: Record<string, Board>;
+  calendars: Record<string, Calendar>;
   /** The open vault's settings, chosen by its owners. */
   settings: VaultSettings;
   /** Goes up whenever notes or folders are created, renamed, moved or deleted (not on typing). */
@@ -44,6 +52,11 @@ interface VaultState {
   // Layout and navigation, kept in localStorage for each person and vault
   activeNoteId: string | null;
   activeBoardId: string | null;
+  /** The calendar page open; null: the calendar of everything. */
+  activeCalendarId: string | null;
+  /** The calendars hidden from the calendar of everything and from Today (MY_EVENTS, lib/calendars.ts, for the
+   * person's own events). */
+  hiddenCalendars: Record<string, true>;
   view: MainView;
   expanded: Record<string, boolean>;
   sidebarOpen: boolean;
@@ -89,6 +102,15 @@ interface VaultState {
   removeFolder(id: string): void;
   upsertAttachment(a: Attachment): void;
   removeAttachment(id: string): void;
+  /** A page of the tree made, changed or deleted here or elsewhere; a board that left the tree is removed. */
+  upsertPage(kind: PageKind, page: Board | Calendar): void;
+  removePage(kind: PageKind, id: string): void;
+  createCalendar(name: string, folderId: string | null): Promise<Calendar | null>;
+  /** Resolves to an error message, or null when it worked. */
+  updateCalendar(id: string, patch: { name?: string; color?: string; folderId?: string | null }): Promise<string | null>;
+  deleteCalendar(id: string): Promise<void>;
+  openCalendar(id: string | null): void;
+  toggleCalendar(key: string): void;
 
   /** Uploads images and PDFs where the vault's settings put them for the note (or the folder chosen in the tree);
    * resolves to the ones uploaded. */
@@ -162,6 +184,8 @@ const initialData = {
   notes: {},
   folders: {},
   attachments: {},
+  boardPages: {},
+  calendars: {},
   settings: { attachments: { where: "folder" as const, folder: "Attachments" } },
   saveState: "saved" as SaveState,
   treeSelection: null,
@@ -178,6 +202,8 @@ const initialData = {
 const defaultLayout = {
   activeNoteId: null,
   activeBoardId: null,
+  activeCalendarId: null,
+  hiddenCalendars: {},
   view: "today" as MainView,
   expanded: {},
   sidebarOpen: true,
@@ -210,6 +236,12 @@ export function mayCreateIn(folderId: string | null, s = useVault.getState()): b
   return !!folderId && s.guest.folders[folderId] === "editor";
 }
 
+/** Whether a board or calendar of the tree can be changed: its contents, its name, where it is. */
+export function mayChangePage(kind: PageKind, id: string, s = useVault.getState()): boolean {
+  const page = kind === "board" ? s.boardPages[id] : s.calendars[id];
+  return !!page && mayCreateIn(page.folderId, s);
+}
+
 /** Whether a note or folder can be moved, renamed (a folder) or deleted. */
 export function mayChange(kind: "note" | "folder", id: string, s = useVault.getState()): boolean {
   if (!s.guest) return s.canWrite;
@@ -221,6 +253,7 @@ export function mayChange(kind: "note" | "folder", id: string, s = useVault.getS
 export type Place = string;
 export const notePlace = (id: string): Place => `note:${id}`;
 export const boardPlace = (id: string): Place => `board:${id}`;
+export const calendarPlace = (id: string): Place => `calendar:${id}`;
 
 /** Whether a place can still be visited: a note in it may have been deleted since. */
 export const placeExists = (place: Place, notes: Record<string, Note>) => !place.startsWith("note:") || !!notes[place.slice(5)];
@@ -229,7 +262,9 @@ export const placeExists = (place: Place, notes: Record<string, Note>) => !place
 function placeState(place: Place, notes: Record<string, Note>): Partial<VaultState> | null {
   if (place.startsWith("note:")) return notes[place.slice(5)] ? { view: "editor", activeNoteId: place.slice(5) } : null;
   if (place.startsWith("board:")) return { view: "board", activeBoardId: place.slice(6) };
-  if (place === "today" || place === "calendar" || place === "graph" || place === "people" || place === "activity" || place === "settings") return { view: place };
+  if (place.startsWith("calendar:")) return { view: "calendar", activeCalendarId: place.slice(9) };
+  if (place === "calendar") return { view: "calendar", activeCalendarId: null };
+  if (place === "today" || place === "graph" || place === "people" || place === "activity" || place === "settings") return { view: place };
   return null;
 }
 
@@ -324,6 +359,8 @@ export const useVault = create<VaultState>()(
         notes: {},
         folders: {},
         attachments: {},
+        boardPages: {},
+        calendars: {},
         settings: initialData.settings,
         structureVersion: 0,
         saveState: "saved",
@@ -334,6 +371,8 @@ export const useVault = create<VaultState>()(
 
         activeNoteId: null,
         activeBoardId: null,
+        activeCalendarId: null,
+        hiddenCalendars: {},
         view: "today",
         expanded: {},
         sidebarOpen: true,
@@ -376,10 +415,12 @@ export const useVault = create<VaultState>()(
                 guest: vault.access ?? null,
                 shared: Object.fromEntries(vault.shared.map((id) => [id, true as const])),
                 attachments: byId(vault.attachments),
+                boardPages: byId(vault.boards),
+                calendars: byId(vault.calendars),
                 settings: settings ?? s.settings,
                 structureVersion: s.structureVersion + 1,
                 activeNoteId: active,
-                ...startingPlace(s.view, active, s.activeBoardId),
+                ...startingPlace(s.view, active, s.activeBoardId, s.activeCalendarId && vault.calendars.some((c) => c.id === s.activeCalendarId) ? s.activeCalendarId : null),
               }));
               if (active) {
                 expandTo(notes[active].folderId);
@@ -405,12 +446,15 @@ export const useVault = create<VaultState>()(
           if (!still()) return;
           const incoming = byId(vault.notes);
           const gone = Object.keys(get().notes).filter((id) => !incoming[id]);
-          set({
+          set((s) => ({
             folders: byId(vault.folders),
             attachments: byId(vault.attachments),
+            boardPages: byId(vault.boards),
+            calendars: byId(vault.calendars),
+            structureVersion: s.structureVersion + 1,
             guest: vault.access ?? null,
             shared: Object.fromEntries(vault.shared.map((id) => [id, true as const])),
-          });
+          }));
           mergeNotes(vault.notes);
           if (gone.length) forget(gone);
         },
@@ -466,6 +510,74 @@ export const useVault = create<VaultState>()(
             const attachments = { ...s.attachments };
             delete attachments[id];
             return { attachments, structureVersion: s.structureVersion + 1 };
+          }),
+
+        upsertPage(kind, page) {
+          if (kind === "board" && (page as Board).place !== "tree") return get().removePage("board", page.id);
+          set((s) =>
+            kind === "board"
+              ? { boardPages: { ...s.boardPages, [page.id]: page as Board }, structureVersion: s.structureVersion + 1 }
+              : { calendars: { ...s.calendars, [page.id]: page as Calendar }, structureVersion: s.structureVersion + 1 },
+          );
+        },
+        removePage(kind, id) {
+          set((s) => {
+            const pages = { ...(kind === "board" ? s.boardPages : s.calendars) };
+            if (!pages[id]) return {};
+            delete pages[id];
+            return kind === "board" ? { boardPages: pages as Record<string, Board>, structureVersion: s.structureVersion + 1 } : { calendars: pages as Record<string, Calendar>, structureVersion: s.structureVersion + 1 };
+          });
+        },
+
+        async createCalendar(name, folderId) {
+          if (!mayCreateIn(folderId)) {
+            get().toast(readOnly);
+            return null;
+          }
+          const taken = new Set(Object.values(get().calendars).map((c) => c.name.toLowerCase()));
+          let unique = name;
+          for (let i = 2; taken.has(unique.toLowerCase()); i++) unique = `${name} ${i}`;
+          const color = PALETTE[Object.keys(get().calendars).length % PALETTE.length];
+          try {
+            const cal = await api.createCalendar({ id: newId(), name: unique, color, folderId });
+            get().upsertPage("calendar", cal);
+            return cal;
+          } catch (err) {
+            fail(err);
+            return null;
+          }
+        },
+        async updateCalendar(id, patch) {
+          if (!mayChangePage("calendar", id)) return readOnly;
+          try {
+            get().upsertPage("calendar", await api.updateCalendar(id, patch));
+            return null;
+          } catch (err) {
+            return errorMessage(err);
+          }
+        },
+        async deleteCalendar(id) {
+          if (!mayChangePage("calendar", id)) return get().toast(readOnly);
+          try {
+            await api.deleteCalendar(id);
+          } catch (err) {
+            return fail(err);
+          }
+          get().removePage("calendar", id);
+          void queryClient.invalidateQueries({ queryKey: ["events"] });
+          set((s) => {
+            const history = s.history.filter((h) => h !== calendarPlace(id));
+            const leaving = s.activeCalendarId === id;
+            return { history, historyIndex: Math.min(s.historyIndex, history.length - 1), activeCalendarId: leaving ? null : s.activeCalendarId };
+          });
+        },
+        openCalendar: (id) => get().go(id ? calendarPlace(id) : "calendar"),
+        toggleCalendar: (key) =>
+          set((s) => {
+            const hiddenCalendars = { ...s.hiddenCalendars };
+            if (hiddenCalendars[key]) delete hiddenCalendars[key];
+            else hiddenCalendars[key] = true;
+            return { hiddenCalendars };
           }),
 
         async uploadFiles(files, noteId) {
@@ -579,7 +691,10 @@ export const useVault = create<VaultState>()(
               .map((n) => n.id),
             [...removed],
           );
-          set((s) => ({ attachments: Object.fromEntries(Object.entries(s.attachments).filter(([, a]) => !a.folderId || !removed.has(a.folderId))) }));
+          set((s) => ({
+            attachments: Object.fromEntries(Object.entries(s.attachments).filter(([, a]) => !a.folderId || !removed.has(a.folderId))),
+            ...pagesToRoot(s, removed),
+          }));
         },
 
         async renameNote(id, raw) {
@@ -714,7 +829,16 @@ export const useVault = create<VaultState>()(
             const attachments = Object.fromEntries(Object.entries(s.attachments).filter(([, a]) => !a.folderId || !removed.has(a.folderId)));
             const history = s.history.filter((h) => placeExists(h, notes));
             const activeNoteId = s.activeNoteId && notes[s.activeNoteId] ? s.activeNoteId : lastNote(history);
-            return { folders, notes, attachments, history, historyIndex: history.length - 1, activeNoteId, structureVersion: s.structureVersion + 1 };
+            return {
+              folders,
+              notes,
+              attachments,
+              ...pagesToRoot(s, removed),
+              history,
+              historyIndex: history.length - 1,
+              activeNoteId,
+              structureVersion: s.structureVersion + 1,
+            };
           });
         },
 
@@ -826,6 +950,8 @@ export const useVault = create<VaultState>()(
       partialize: (s) => ({
         activeNoteId: s.activeNoteId,
         activeBoardId: s.activeBoardId,
+        activeCalendarId: s.activeCalendarId,
+        hiddenCalendars: s.hiddenCalendars,
         view: s.view,
         expanded: s.expanded,
         sidebarOpen: s.sidebarOpen,
@@ -845,11 +971,24 @@ export const useVault = create<VaultState>()(
   ),
 );
 
+/** Boards and calendars in deleted folders: the server moved them to the root. */
+function pagesToRoot(s: VaultState, removed: Set<string>): Pick<VaultState, "boardPages" | "calendars"> {
+  const move = <T extends { folderId: string | null }>(pages: Record<string, T>) =>
+    Object.fromEntries(Object.entries(pages).map(([id, p]) => [id, p.folderId && removed.has(p.folderId) ? { ...p, folderId: null } : p]));
+  return { boardPages: move(s.boardPages), calendars: move(s.calendars) };
+}
+
 /** The history a session starts with: the screen that was open last time. */
-function startingPlace(view: MainView, noteId: string | null, boardId: string | null): Pick<VaultState, "view" | "history" | "historyIndex"> {
-  const place = view === "editor" ? (noteId ? notePlace(noteId) : null) : view === "board" ? (boardId ? boardPlace(boardId) : null) : view;
-  if (!place) return { view: noteId ? "editor" : "today", history: noteId ? [notePlace(noteId)] : ["today"], historyIndex: 0 };
-  return { view, history: [place], historyIndex: 0 };
+function startingPlace(
+  view: MainView,
+  noteId: string | null,
+  boardId: string | null,
+  calendarId: string | null,
+): Pick<VaultState, "view" | "history" | "historyIndex" | "activeCalendarId"> {
+  const place =
+    view === "editor" ? (noteId ? notePlace(noteId) : null) : view === "board" ? (boardId ? boardPlace(boardId) : null) : view === "calendar" && calendarId ? calendarPlace(calendarId) : view;
+  if (!place) return { view: noteId ? "editor" : "today", history: noteId ? [notePlace(noteId)] : ["today"], historyIndex: 0, activeCalendarId: null };
+  return { view, history: [place], historyIndex: 0, activeCalendarId: calendarId };
 }
 
 /**
@@ -861,5 +1000,7 @@ export function currentFolderId(): string | null {
   if (!sel) return null;
   if (sel.kind === "folder") return folders[sel.id] ? sel.id : null;
   if (sel.kind === "file") return useVault.getState().attachments[sel.id]?.folderId ?? null;
+  if (sel.kind === "board") return useVault.getState().boardPages[sel.id]?.folderId ?? null;
+  if (sel.kind === "calendar") return useVault.getState().calendars[sel.id]?.folderId ?? null;
   return notes[sel.id]?.folderId ?? null;
 }

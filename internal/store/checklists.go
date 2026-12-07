@@ -22,7 +22,8 @@ const itemColumns = `id::text, task_id::text, story_id::text, text, position, ch
 
 // itemRow keeps the items whose task or story is the member's own in the vault ($2 the vault, $3 the member).
 const itemRow = `(task_id IN (SELECT id FROM tasks WHERE vault_id = $2 AND owner_id = $3)
-	OR story_id IN (SELECT st.id FROM stories st JOIN boards b ON b.id = st.board_id WHERE b.vault_id = $2 AND b.owner_id = $3))`
+	OR story_id IN (SELECT st.id FROM stories st JOIN boards b ON b.id = st.board_id
+		WHERE b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)))`
 
 func scanItem(row pgx.Row) (Item, error) {
 	var it Item
@@ -74,7 +75,7 @@ func (s *Store) AddItem(ctx context.Context, sc Scope, in NewItem) (Item, error)
 	parent, parentID, own := "task_id", in.TaskID, `SELECT 1 FROM tasks WHERE id = $4 AND vault_id = $2 AND owner_id = $3`
 	if in.StoryID != nil {
 		parent, parentID, own = "story_id", in.StoryID, `SELECT 1 FROM stories st JOIN boards b ON b.id = st.board_id
-			WHERE st.id = $4 AND b.vault_id = $2 AND b.owner_id = $3`
+			WHERE st.id = $4 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)`
 	}
 	it, err := scanItem(s.pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO checklist_items (id, %[1]s, text, position)
 		SELECT $1, $4, $5, (SELECT COALESCE(max(position), 0) + 1 FROM checklist_items WHERE %[1]s = $4)
@@ -210,4 +211,4 @@ func (s *Store) Log(ctx context.Context, sc Scope, day string) (DayLog, error) {
 // itemRowJoined is itemRow for a query that joined the item's task (t) and story (st), with $1 the vault and $2 the
 // member.
 const itemRowJoined = `((t.vault_id = $1 AND t.owner_id = $2)
-	OR st.board_id IN (SELECT b.id FROM boards b WHERE b.vault_id = $1 AND b.owner_id = $2))`
+	OR st.board_id IN (SELECT b.id FROM boards b WHERE b.vault_id = $1 AND b.owner_id = $2 AND b.place = 'personal'))`

@@ -4,6 +4,7 @@ import type {
   Attachment,
   AuthInfo,
   Board,
+  Calendar,
   BoardColumn,
   BoardDetail,
   CalendarEvent,
@@ -172,7 +173,8 @@ export const vaults = {
 /** Everything in the open vault. */
 export const api = {
   /** shared: what members see is shared with guests; access: for a guest, what they may do with each part. */
-  tree: () => request<{ folders: Folder[]; notes: Note[]; attachments: Attachment[]; shared: string[]; access?: GuestAccess }>(v("/tree")),
+  tree: () =>
+    request<{ folders: Folder[]; notes: Note[]; attachments: Attachment[]; boards: Board[]; calendars: Calendar[]; shared: string[]; access?: GuestAccess }>(v("/tree")),
 
   /** Uploads an image or a PDF into a folder (null: the root). */
   upload: (file: File, folderId: string | null) => {
@@ -215,14 +217,18 @@ export const api = {
 
   events: (from: Day, to: Day) => request<CalendarEvent[]>(v(`/events?from=${from}&to=${to}`)),
   createEvent: (body: Omit<CalendarEvent, "notes" | "checks"> & { notes?: string }) => request<CalendarEvent>(v("/events"), json("POST", body)),
+  createCalendar: (body: { id: string; name: string; color: string; folderId: string | null }) => request<Calendar>(v("/calendars"), json("POST", body)),
+  updateCalendar: (id: string, patch: { name?: string; color?: string; folderId?: string | null }) => request<Calendar>(v(`/calendars/${id}`), json("PATCH", patch)),
+  deleteCalendar: (id: string) => request<void>(v(`/calendars/${id}`), { method: "DELETE" }),
   updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
   setEventDone: (id: string, day: Day, done: boolean) => request<CalendarEvent>(v(`/events/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
   deleteEvent: (id: string) => request<void>(v(`/events/${id}`), { method: "DELETE" }),
 
   boards: () => request<Board[]>(v("/boards")),
   board: (id: string) => request<BoardDetail>(v(`/boards/${id}`)),
-  createBoard: (body: { id: string; name: string; areaId: string | null }) => request<Board>(v("/boards"), json("POST", body)),
-  updateBoard: (id: string, patch: { name?: string; areaId?: string | null }) => request<Board>(v(`/boards/${id}`), json("PATCH", patch)),
+  createBoard: (body: { id: string; name: string; areaId: string | null; place?: Board["place"]; folderId?: string | null }) => request<Board>(v("/boards"), json("POST", body)),
+  updateBoard: (id: string, patch: { name?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }) =>
+    request<Board>(v(`/boards/${id}`), json("PATCH", patch)),
   deleteBoard: (id: string) => request<void>(v(`/boards/${id}`), { method: "DELETE" }),
   createColumn: (boardId: string, body: { id: string; name: string; category?: ColumnCategory }) =>
     request<BoardColumn>(v(`/boards/${boardId}/columns`), json("POST", body)),

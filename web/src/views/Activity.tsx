@@ -52,6 +52,26 @@ function says(a: Activity): string {
       return `renamed the file “${a.detail}” to ${it}`;
     case "attachment.delete":
       return `deleted the file ${it}`;
+    case "board.create":
+      return `made the board ${it} in ${where}`;
+    case "board.add":
+      return `put the board ${it} in ${where}`;
+    case "board.move":
+      return `moved the board ${it} to ${where}`;
+    case "board.rename":
+      return `renamed the board “${a.detail}” to ${it}`;
+    case "board.remove":
+      return `took the board ${it} out of the notes, for themselves`;
+    case "board.delete":
+      return `deleted the board ${it}`;
+    case "calendar.create":
+      return `made the calendar ${it} in ${where}`;
+    case "calendar.move":
+      return `moved the calendar ${it} to ${where}`;
+    case "calendar.rename":
+      return `renamed the calendar “${a.detail}” to ${it}`;
+    case "calendar.delete":
+      return `deleted the calendar ${it}`;
   }
 }
 

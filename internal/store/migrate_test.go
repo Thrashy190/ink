@@ -63,7 +63,7 @@ func TestVaultsKeepWhatWasThere(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].AreaID == nil {
 		t.Errorf("the admin's tasks: %+v", tasks)
 	}
-	if boards := must[[]Board](t)(st.Boards(ctx, admin)); len(boards) != 1 {
+	if boards := must[[]Board](t)(st.Boards(ctx, admin, nil)); len(boards) != 1 {
 		t.Errorf("the admin's boards: %+v", boards)
 	}
 

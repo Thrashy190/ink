@@ -146,9 +146,16 @@ func CleanRepeat(rule string) (string, error) {
 
 // Personal rows (areas, tasks, events, boards) belong to one member in one vault; a board's columns, epics and
 // stories go with their board. In the queries built below, $1 is the row's id, $2 the vault and $3 the member.
+//
+// A board or a calendar in the vault's tree (a page) is everyone's who reaches it: the store lets any request scoped
+// to the vault at it, and the server checks first who may read or change each page (pages.go).
 const (
-	ownRow   = `vault_id = $2 AND owner_id = $3`
-	boardRow = `board_id IN (SELECT id FROM boards WHERE vault_id = $2 AND owner_id = $3)`
+	ownRow = `vault_id = $2 AND owner_id = $3`
+	// pageBoard is a board of the member's own, or a page of the vault
+	pageBoard = `vault_id = $2 AND (place = 'tree' OR owner_id = $3)`
+	boardRow  = `board_id IN (SELECT id FROM boards WHERE ` + pageBoard + `)`
+	// eventRow is an event of the member's own, or of a calendar of the vault
+	eventRow = `vault_id = $2 AND (calendar_id IS NOT NULL OR owner_id = $3)`
 )
 
 // update builds "SET a = $4, b = $5" for the fields a patch changes; $1 to $3 are the row's id and its scope.

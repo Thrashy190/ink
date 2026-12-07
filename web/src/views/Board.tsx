@@ -1,11 +1,27 @@
-import { BookmarkSimple, Bug, CalendarBlank, CheckSquare, CheckSquareOffset, DotsThree, HourglassMedium, type Icon, Plus, Rows, Trash, X } from "@phosphor-icons/react";
-import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BookmarkSimple,
+  Bug,
+  CalendarBlank,
+  CheckSquare,
+  CheckSquareOffset,
+  DotsThree,
+  FolderSimple,
+  HourglassMedium,
+  type Icon,
+  Plus,
+  Rows,
+  Trash,
+  User,
+  X,
+} from "@phosphor-icons/react";
+import { createContext, type DragEvent, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ContextMenu, type MenuState } from "../components/ContextMenu";
 import { Checklist, stepCount } from "../components/Checklist";
 import { ColorPicker, EditableText, Field, Modal, QuickAdd } from "../components/forms";
 import { IconButton } from "../components/ui";
 import { relativeDay, today as todayOf } from "../lib/dates";
-import type { Area, BoardColumn, BoardDetail, ColumnCategory, Epic, Story, StoryKind } from "../lib/types";
+import { folderPath } from "../lib/folders";
+import type { Area, Board, BoardColumn, BoardDetail, ColumnCategory, Epic, Story, StoryKind } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import {
   addColumn,
@@ -29,9 +45,14 @@ import {
   addLabel,
   deleteLabel,
 } from "../stores/planner";
-import { useVault } from "../stores/vault";
+import { useSession } from "../stores/session";
+import { mayCreateIn, useVault } from "../stores/vault";
 
 const DRAG_STORY = "application/x-ink-story";
+
+/** Whether the open board can be changed: always one's own; a page of the tree, by whoever may edit its folder. */
+const Editable = createContext(true);
+const useEditable = () => useContext(Editable);
 
 /** A kanban board: epics on top, columns of stories below, and the open story on the right. */
 export function BoardView() {
@@ -56,6 +77,7 @@ export function BoardView() {
     setOpenEpicId(null);
   }, [boardId]);
 
+  const editable = useVault((s) => !data || data.board.place !== "tree" || mayCreateIn(data.board.folderId, s));
   if (isLoading) return <div className="flex-1" />;
   if (error || !data) return <p className="p-8 text-[14px] text-muted">This board can't be loaded. It may have been deleted.</p>;
   const open = data.stories.find((s) => s.id === openId);
@@ -71,15 +93,17 @@ export function BoardView() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <BoardHeader detail={data} areas={areas} />
-        <EpicBar detail={data} filter={epicFilter} onFilter={setEpicFilter} onOpenEpic={showEpic} />
-        <Columns detail={data} filter={epicFilter} onOpen={showStory} openId={openId} />
+    <Editable.Provider value={editable}>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <BoardHeader detail={data} areas={areas} />
+          <EpicBar detail={data} filter={epicFilter} onFilter={setEpicFilter} onOpenEpic={showEpic} />
+          <Columns detail={data} filter={epicFilter} onOpen={showStory} openId={openId} />
+        </div>
+        {open && <StoryPanel key={open.id} story={open} detail={data} onClose={() => setOpenId(null)} />}
+        {openEpic && <EpicPanel key={openEpic.id} epic={openEpic} detail={data} onOpenStory={showStory} onClose={() => setOpenEpicId(null)} />}
       </div>
-      {open && <StoryPanel key={open.id} story={open} detail={data} onClose={() => setOpenId(null)} />}
-      {openEpic && <EpicPanel key={openEpic.id} epic={openEpic} detail={data} onOpenStory={showStory} onClose={() => setOpenEpicId(null)} />}
-    </div>
+    </Editable.Provider>
   );
 }
 
@@ -88,69 +112,143 @@ function BoardHeader({ detail, areas }: { detail: BoardDetail; areas: Area[] }) 
   const done = stories.filter((s) => isDone(s, detail)).length;
   const area = areas.find((a) => a.id === board.areaId);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [moving, setMoving] = useState(false);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const editable = useEditable();
+  const me = useSession((s) => s.info?.user?.id);
+  const folders = useVault((s) => s.folders);
   const s = useVault.getState();
+  const page = board.place === "tree";
+  const mine = !page || board.ownerId === me;
+  const where = page && board.folderId ? folderPath(board.folderId, folders).join(" / ") : "";
+
+  const items: MenuState["items"] = [];
+  if (mine && !page) items.push({ label: "Put it in the notes tree…", icon: FolderSimple, onSelect: () => setMoving(true) });
+  if (page && editable) items.push({ label: "Move to another folder…", icon: FolderSimple, onSelect: () => setMoving(true) });
+  if (mine && page) {
+    items.push({
+      label: "Make it mine only",
+      icon: User,
+      onSelect: () =>
+        confirm(`Take “${board.name}” out of the notes tree? Only you will see it, in your boards.`) &&
+        void updateBoard(board, { place: "personal" }).then((err) => err && s.toast(err)),
+    });
+  }
+  if (editable) {
+    if (items.length) items.push("separator");
+    items.push({
+      label: "Delete board",
+      icon: Trash,
+      danger: true,
+      onSelect: () => confirm(`Delete “${board.name}” with its ${stories.length} stories? This can't be undone.`) && void deleteBoard(board),
+    });
+  }
 
   return (
     <div className="flex shrink-0 items-end gap-3 px-8 pt-8 pb-4">
       <div className="min-w-0 flex-1">
-        <EditableText
-          value={board.name}
-          label="board"
-          className={cx(ui.pageTitle, "block max-w-full")}
-          onSave={async (name) => {
-            const err = await updateBoard(board, { name });
-            if (err) s.toast(err);
-          }}
-        />
+        {editable ? (
+          <EditableText
+            value={board.name}
+            label="board"
+            className={cx(ui.pageTitle, "block max-w-full")}
+            onSave={async (name) => {
+              const err = await updateBoard(board, { name });
+              if (err) s.toast(err);
+            }}
+          />
+        ) : (
+          <h1 className={cx(ui.pageTitle, "truncate")}>{board.name}</h1>
+        )}
         <p className={cx(ui.pageMeta, "flex items-center gap-3")}>
           <span>
             {stories.length} {stories.length === 1 ? "story" : "stories"} · {done} done
           </span>
-          <label className="flex items-center gap-1.5">
-            {area && <span className={ui.dot} style={{ background: area.color }} />}
-            <select
-              aria-label="Area"
-              value={board.areaId ?? ""}
-              onChange={(e) => void updateBoard(board, { areaId: e.target.value || null })}
-              className="bg-transparent text-[13.5px] text-muted outline-none hover:text-fg"
-            >
-              <option value="">No area</option>
-              {areas.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* A page of the tree is for whoever reaches its folder; areas are each person's own */}
+          {page ? (
+            <span className="flex items-center gap-1.5">
+              <FolderSimple className="size-3.5" />
+              {where ? `In ${where}` : "At the root of the notes"}
+              {!editable && " · you can read it"}
+            </span>
+          ) : (
+            <label className="flex items-center gap-1.5">
+              {area && <span className={ui.dot} style={{ background: area.color }} />}
+              <select
+                aria-label="Area"
+                value={board.areaId ?? ""}
+                onChange={(e) => void updateBoard(board, { areaId: e.target.value || null })}
+                className="bg-transparent text-[13.5px] text-muted outline-none hover:text-fg"
+              >
+                <option value="">No area</option>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </p>
       </div>
-      <IconButton
-        icon={DotsThree}
-        label="Board options"
-        onClick={(e) =>
-          setMenu({
-            x: e.clientX,
-            y: e.clientY,
-            items: [
-              {
-                label: "Delete board",
-                icon: Trash,
-                danger: true,
-                onSelect: () => confirm(`Delete “${board.name}” with its ${stories.length} stories? This can't be undone.`) && void deleteBoard(board),
-              },
-            ],
-          })
-        }
-      />
+      {items.length > 0 && <IconButton icon={DotsThree} label="Board options" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items })} />}
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+      {moving && <MoveBoardDialog board={board} onClose={() => setMoving(false)} />}
     </div>
+  );
+}
+
+/** Puts a board in a folder of the notes tree, where whoever reaches the folder sees it. */
+function MoveBoardDialog({ board, onClose }: { board: Board; onClose: () => void }) {
+  const folders = useVault((s) => s.folders);
+  const [folderId, setFolderId] = useState(board.folderId ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const pathOf = (id: string) => folderPath(id, folders).join(" / ");
+  const choices = Object.values(folders)
+    .filter((f) => mayCreateIn(f.id))
+    .sort((a, b) => pathOf(a.id).localeCompare(pathOf(b.id)));
+  const save = async () => {
+    const err = await updateBoard(board, { place: "tree", folderId: folderId || null });
+    if (err) return setError(err);
+    onClose();
+  };
+  return (
+    <Modal
+      title={board.place === "tree" ? "Move the board" : "Put the board in the notes tree"}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="flex-1 text-[13px] text-danger">{error}</span>
+          <button type="button" className={ui.quiet} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={ui.primary} onClick={() => void save()}>
+            Move
+          </button>
+        </>
+      }
+    >
+      <Field label="Folder">
+        <select className={ui.textField} value={folderId} onChange={(e) => setFolderId(e.target.value)}>
+          {mayCreateIn(null) && <option value="">The root of the notes</option>}
+          {choices.map((f) => (
+            <option key={f.id} value={f.id}>
+              {pathOf(f.id)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {board.place !== "tree" && (
+        <p className="text-[13px] text-muted">Everyone who sees the folder will see the board, and those who can edit it will change it with you. It leaves your area.</p>
+      )}
+    </Modal>
   );
 }
 
 /** Each epic's progress counts the stories in done columns. */
 function EpicBar({ detail, filter, onFilter, onOpenEpic }: { detail: BoardDetail; filter: string | null; onFilter: (id: string | null) => void; onOpenEpic: (id: string) => void }) {
   const [dialog, setDialog] = useState<"new" | null>(null);
+  const editable = useEditable();
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-8 pb-3">
       <span className={cx(ui.sectionTitle, "mr-1")}>Epics</span>
@@ -182,9 +280,11 @@ function EpicBar({ detail, filter, onFilter, onOpenEpic }: { detail: BoardDetail
           </button>
         );
       })}
-      <button type="button" className={cx(ui.quiet, "h-7 py-0 text-muted")} onClick={() => setDialog("new")}>
-        <Plus className="size-3.5" /> Epic
-      </button>
+      {editable && (
+        <button type="button" className={cx(ui.quiet, "h-7 py-0 text-muted")} onClick={() => setDialog("new")}>
+          <Plus className="size-3.5" /> Epic
+        </button>
+      )}
       {filter && (
         <>
           <button type="button" className={cx(ui.quiet, "h-7 py-0 text-muted")} onClick={() => onOpenEpic(filter)}>
@@ -236,6 +336,7 @@ function EpicDialog({ boardId, used, onClose }: { boardId: string; used: string[
 function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filter: string | null; onOpen: (id: string) => void; openId: string | null }) {
   const [addingColumn, setAddingColumn] = useState(false);
   const [drop, setDrop] = useState<{ columnId: string; index: number } | null>(null);
+  const editable = useEditable();
   const byColumn = useMemo(() => {
     const map = new Map<string, Story[]>();
     for (const c of detail.columns) map.set(c.id, []);
@@ -282,7 +383,7 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
             aria-label={column.name}
             className={cx("flex w-[280px] shrink-0 flex-col rounded-lg border border-line bg-sidebar", drop?.columnId === column.id && "border-line-strong")}
             onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(DRAG_STORY)) return;
+              if (!editable || !e.dataTransfer.types.includes(DRAG_STORY)) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "move";
               const index = indexAt(e);
@@ -300,15 +401,17 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
                 </div>
               ))}
               {drop?.columnId === column.id && drop.index >= stories.length && <DropLine />}
-              <div className="flex items-center gap-2 rounded-md px-2 text-muted">
-                <Plus className="size-3.5 shrink-0" />
-                <QuickAdd placeholder="Add a story" className="text-[14px]" onAdd={(title) => void addStory(detail.board.id, { columnId: column.id, title, epicId: filter })} />
-              </div>
+              {editable && (
+                <div className="flex items-center gap-2 rounded-md px-2 text-muted">
+                  <Plus className="size-3.5 shrink-0" />
+                  <QuickAdd placeholder="Add a story" className="text-[14px]" onAdd={(title) => void addStory(detail.board.id, { columnId: column.id, title, epicId: filter })} />
+                </div>
+              )}
             </div>
           </section>
         );
       })}
-      <div className="w-[240px] shrink-0">
+      <div className={cx("w-[240px] shrink-0", !editable && "hidden")}>
         {addingColumn ? (
           <div className="rounded-lg border border-line px-3">
             <QuickAdd
@@ -340,9 +443,14 @@ function ColumnHeader({ detail, column, index, count }: { detail: BoardDetail; c
   const closeMenu = useCallback(() => setMenu(null), []);
   const cols = detail.columns;
   const boardId = detail.board.id;
+  const editable = useEditable();
   return (
     <div className="group/col flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-3">
-      <EditableText value={column.name} label="column" className="text-[14px] font-medium text-fg" onSave={(name) => void renameColumn(boardId, column.id, name)} />
+      {editable ? (
+        <EditableText value={column.name} label="column" className="text-[14px] font-medium text-fg" onSave={(name) => void renameColumn(boardId, column.id, name)} />
+      ) : (
+        <h2 className="truncate text-[14px] font-medium text-fg">{column.name}</h2>
+      )}
       <span className="font-mono text-[12.5px] text-muted tabular-nums">{count}</span>
       {column.name.toLowerCase() !== CATEGORY_LABELS[column.category].toLowerCase() && (
         <span className="text-[12px] text-muted" title="What its stories count as">
@@ -353,7 +461,7 @@ function ColumnHeader({ detail, column, index, count }: { detail: BoardDetail; c
       <IconButton
         icon={DotsThree}
         label={`${column.name} options`}
-        className="opacity-0 group-hover/col:opacity-100"
+        className={cx("opacity-0 group-hover/col:opacity-100", !editable && "hidden")}
         onClick={(e) => {
           const items: MenuState["items"] = [];
           if (index > 0) items.push({ label: "Move left", onSelect: () => void moveColumn(boardId, column.id, between(cols[index - 2]?.position, cols[index - 1].position)) });
@@ -391,11 +499,12 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
   const kind = KINDS[story.kind] ?? KINDS.story;
   const labels = story.labelIds.map((id) => detail.labels.find((l) => l.id === id)).filter((l) => !!l);
   const waits = done ? [] : waitingFor(story, detail);
+  const editable = useEditable();
   return (
     <button
       type="button"
       data-story={story.id}
-      draggable
+      draggable={editable}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_STORY, story.id);
         e.dataTransfer.effectAllowed = "move";
@@ -456,22 +565,26 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
 /** The open story: everything about it, saved as you change it. */
 function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDetail; onClose: () => void }) {
   const [description, setDescription] = useState(story.description);
+  const editable = useEditable();
   return (
     <aside className="flex w-[360px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label="Story">
       <div className={cx(ui.bar, "border-b border-line pl-4")}>
         <span className={cx(ui.sectionTitle, "flex-1")}>Story</span>
-        <IconButton
-          icon={Trash}
-          label="Delete story"
-          onClick={() => {
-            if (!confirm(`Delete “${story.title}”?`)) return;
-            onClose();
-            void deleteStory(story);
-          }}
-        />
+        {editable && (
+          <IconButton
+            icon={Trash}
+            label="Delete story"
+            onClick={() => {
+              if (!confirm(`Delete “${story.title}”?`)) return;
+              onClose();
+              void deleteStory(story);
+            }}
+          />
+        )}
         <IconButton icon={X} label="Close" onClick={onClose} />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+      {/* Someone who may only read the board reads the story */}
+      <fieldset disabled={!editable} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <textarea
           defaultValue={story.title}
           aria-label="Title"
@@ -547,7 +660,7 @@ function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDet
           />
         </label>
         <p className="text-[13px] text-muted">Created {new Date(story.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}</p>
-      </div>
+      </fieldset>
     </aside>
   );
 }
@@ -649,25 +762,34 @@ function EpicPanel({ epic, detail, onOpenStory, onClose }: { epic: Epic; detail:
   const done = stories.filter((s) => isDone(s, detail)).length;
   const first = detail.columns.find((c) => c.category === "todo") ?? detail.columns[0];
   const columnOf = (s: Story) => detail.columns.find((c) => c.id === s.columnId);
+  const editable = useEditable();
   return (
     <aside className="flex w-[400px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label="Epic">
       <div className={cx(ui.bar, "border-b border-line pl-4")}>
         <span className={ui.dot} style={{ background: epic.color }} />
         <span className={cx(ui.sectionTitle, "flex-1")}>Epic</span>
-        <IconButton
-          icon={Trash}
-          label="Delete epic"
-          onClick={() => {
-            if (!confirm(`Delete the epic “${epic.title}”? Its stories stay, outside any epic.`)) return;
-            onClose();
-            void deleteEpic(boardId, epic.id);
-          }}
-        />
+        {editable && (
+          <IconButton
+            icon={Trash}
+            label="Delete epic"
+            onClick={() => {
+              if (!confirm(`Delete the epic “${epic.title}”? Its stories stay, outside any epic.`)) return;
+              onClose();
+              void deleteEpic(boardId, epic.id);
+            }}
+          />
+        )}
         <IconButton icon={X} label="Close" onClick={onClose} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        <EditableText value={epic.title} label="the epic" className="font-serif text-[1.45rem] leading-tight font-medium text-fg" onSave={(title) => void updateEpic(boardId, epic.id, { title })} />
-        <ColorPicker colors={AREA_COLORS} value={epic.color} onChange={(color) => void updateEpic(boardId, epic.id, { color })} />
+        {editable ? (
+          <>
+            <EditableText value={epic.title} label="the epic" className="font-serif text-[1.45rem] leading-tight font-medium text-fg" onSave={(title) => void updateEpic(boardId, epic.id, { title })} />
+            <ColorPicker colors={AREA_COLORS} value={epic.color} onChange={(color) => void updateEpic(boardId, epic.id, { color })} />
+          </>
+        ) : (
+          <h2 className="font-serif text-[1.45rem] leading-tight font-medium text-fg">{epic.title}</h2>
+        )}
         <div>
           <div className="mb-1.5 flex items-center justify-between text-[13px] text-muted">
             <span>
@@ -685,6 +807,7 @@ function EpicPanel({ epic, detail, onOpenStory, onClose }: { epic: Epic; detail:
             className={cx(ui.textarea, "min-h-40")}
             value={description}
             placeholder="The goal, what is in and out, how it will be known to be done…"
+            readOnly={!editable}
             onChange={(e) => setDescription(e.target.value)}
             onBlur={() => description !== epic.description && void updateEpic(boardId, epic.id, { description })}
           />
@@ -702,7 +825,7 @@ function EpicPanel({ epic, detail, onOpenStory, onClose }: { epic: Epic; detail:
               </button>
             );
           })}
-          {first && (
+          {first && editable && (
             <div className="flex items-center gap-2 px-1.5 text-muted">
               <Plus className="size-3.5 shrink-0" />
               <QuickAdd placeholder={`Add a story to ${first.name}`} className="text-[14px]" onAdd={(title) => void addStory(boardId, { columnId: first.id, title, epicId: epic.id })} />

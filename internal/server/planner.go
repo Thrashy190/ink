@@ -12,12 +12,14 @@ import (
 
 func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	// A change tells the person's other tabs which of their data to load again (the react-query keys in
-	// web/src/stores/planner.ts)
+	// web/src/stores/planner.ts); a change to a page of the tree, everyone with the vault open
 	areas := h.notifyPlanner([]string{"areas"}, []string{"tasks"}, []string{"events"}, []string{"boards"})
 	tasks := h.notifyPlanner([]string{"tasks"}, []string{"log"})
 	events := h.notifyPlanner([]string{"events"}, []string{"log"})
 	boards := h.notifyPlanner([]string{"boards"}, []string{"board"}, []string{"due"})
 	board := h.notifyPlanner([]string{"board"}, []string{"due"}, []string{"log"})
+	calendars := h.notifyPlanner([]string{"calendars"}, []string{"events"})
+	read, write := false, true
 
 	api.GET("/areas", h.areas)
 	api.POST("/areas", areas, h.createArea)
@@ -31,41 +33,46 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	api.PUT("/tasks/:id/done/:day", validID, tasks, h.setTaskDone(true))
 	api.DELETE("/tasks/:id/done/:day", validID, tasks, h.setTaskDone(false))
 
+	api.GET("/calendars", h.calendars)
+	api.POST("/calendars", calendars, h.createCalendar)
+	api.PATCH("/calendars/:id", validID, h.page("calendar", write), calendars, h.updateCalendar)
+	api.DELETE("/calendars/:id", validID, h.page("calendar", write), calendars, h.deleteCalendar)
+
 	api.GET("/events", h.events)
 	api.POST("/events", events, h.createEvent)
-	api.PATCH("/events/:id", validID, events, h.updateEvent)
-	api.DELETE("/events/:id", validID, events, h.deleteEvent)
-	api.PUT("/events/:id/done/:day", validID, events, h.setEventDone(true))
-	api.DELETE("/events/:id/done/:day", validID, events, h.setEventDone(false))
+	api.PATCH("/events/:id", validID, h.page("event", write), events, h.updateEvent)
+	api.DELETE("/events/:id", validID, h.page("event", write), events, h.deleteEvent)
+	api.PUT("/events/:id/done/:day", validID, h.page("event", write), events, h.setEventDone(true))
+	api.DELETE("/events/:id/done/:day", validID, h.page("event", write), events, h.setEventDone(false))
 
 	api.GET("/boards", h.boards)
 	api.POST("/boards", boards, h.createBoard)
-	api.GET("/boards/:id", validID, h.board)
-	api.PATCH("/boards/:id", validID, boards, h.updateBoard)
-	api.DELETE("/boards/:id", validID, boards, h.deleteBoard)
-	api.POST("/boards/:id/columns", validID, board, h.createColumn)
-	api.POST("/boards/:id/epics", validID, board, h.createEpic)
-	api.POST("/boards/:id/stories", validID, board, h.createStory)
-	api.PATCH("/columns/:id", validID, board, h.updateColumn)
-	api.DELETE("/columns/:id", validID, board, h.deleteColumn)
-	api.PATCH("/epics/:id", validID, board, h.updateEpic)
-	api.DELETE("/epics/:id", validID, board, h.deleteEpic)
+	api.GET("/boards/:id", validID, h.page("board", read), h.board)
+	api.PATCH("/boards/:id", validID, h.page("board", write), boards, h.updateBoard)
+	api.DELETE("/boards/:id", validID, h.page("board", write), boards, h.deleteBoard)
+	api.POST("/boards/:id/columns", validID, h.page("board", write), board, h.createColumn)
+	api.POST("/boards/:id/epics", validID, h.page("board", write), board, h.createEpic)
+	api.POST("/boards/:id/stories", validID, h.page("board", write), board, h.createStory)
+	api.POST("/boards/:id/labels", validID, h.page("board", write), board, h.createLabel)
+	api.PATCH("/columns/:id", validID, h.page("column", write), board, h.updateColumn)
+	api.DELETE("/columns/:id", validID, h.page("column", write), board, h.deleteColumn)
+	api.PATCH("/epics/:id", validID, h.page("epic", write), board, h.updateEpic)
+	api.DELETE("/epics/:id", validID, h.page("epic", write), board, h.deleteEpic)
+	api.PATCH("/labels/:id", validID, h.page("label", write), board, h.updateLabel)
+	api.DELETE("/labels/:id", validID, h.page("label", write), board, h.deleteLabel)
 	api.GET("/stories/due", h.dueStories)
 	api.GET("/stories/today", h.todayStories)
-	api.POST("/boards/:id/labels", validID, board, h.createLabel)
-	api.PATCH("/labels/:id", validID, board, h.updateLabel)
-	api.DELETE("/labels/:id", validID, board, h.deleteLabel)
-	api.PATCH("/stories/:id", validID, board, h.updateStory)
-	api.DELETE("/stories/:id", validID, board, h.deleteStory)
+	api.PATCH("/stories/:id", validID, h.page("story", write), board, h.updateStory)
+	api.DELETE("/stories/:id", validID, h.page("story", write), board, h.deleteStory)
 
 	// Checklists: a step is of a task or a story
 	steps := h.notifyPlanner([]string{"tasks"}, []string{"board"}, []string{"log"})
 	api.POST("/tasks/:id/items", validID, steps, h.addItem("task"))
-	api.POST("/stories/:id/items", validID, steps, h.addItem("story"))
-	api.PATCH("/items/:id", validID, steps, h.updateItem)
-	api.DELETE("/items/:id", validID, steps, h.deleteItem)
-	api.PUT("/items/:id/done/:day", validID, steps, h.setItemDone(true))
-	api.DELETE("/items/:id/done/:day", validID, steps, h.setItemDone(false))
+	api.POST("/stories/:id/items", validID, h.page("story", write), steps, h.addItem("story"))
+	api.PATCH("/items/:id", validID, h.page("item", write), steps, h.updateItem)
+	api.DELETE("/items/:id", validID, h.page("item", write), steps, h.deleteItem)
+	api.PUT("/items/:id/done/:day", validID, h.page("item", write), steps, h.setItemDone(true))
+	api.DELETE("/items/:id/done/:day", validID, h.page("item", write), steps, h.setItemDone(false))
 	api.GET("/log", h.dayLog)
 }
 
@@ -73,9 +80,14 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 func (h *handlers) notifyPlanner(keys ...[]string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Next()
-		if c.Writer.Status() < 300 {
-			h.plannerChanged(c, keys...)
+		if c.Writer.Status() >= 300 {
+			return
 		}
+		if c.GetBool(ctxTreePage) {
+			h.hub.ToVault(scopeOf(c).VaultID, connOf(c), map[string]any{"t": "planner", "keys": keys})
+			return
+		}
+		h.plannerChanged(c, keys...)
 	}
 }
 
@@ -204,54 +216,72 @@ func (h *handlers) deleteTask(c *gin.Context) {
 // ---- Events ----
 
 type createEventRequest struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	Day       string  `json:"day"`
-	Starts    *string `json:"starts"`
-	Ends      *string `json:"ends"`
-	AreaID    *string `json:"areaId"`
-	Notes     string  `json:"notes"`
-	Repeat    string  `json:"repeat"`
-	Until     *string `json:"until"`
-	Checkable bool    `json:"checkable"`
+	ID         string  `json:"id"`
+	Title      string  `json:"title"`
+	Day        string  `json:"day"`
+	Starts     *string `json:"starts"`
+	Ends       *string `json:"ends"`
+	AreaID     *string `json:"areaId"`
+	Notes      string  `json:"notes"`
+	Repeat     string  `json:"repeat"`
+	Until      *string `json:"until"`
+	Checkable  bool    `json:"checkable"`
+	CalendarID *string `json:"calendarId"`
 }
 
 type updateEventRequest struct {
-	Title     *string           `json:"title"`
-	Day       *string           `json:"day"`
-	Starts    optional[*string] `json:"starts"`
-	Ends      optional[*string] `json:"ends"`
-	AreaID    optional[*string] `json:"areaId"`
-	Notes     *string           `json:"notes"`
-	Repeat    *string           `json:"repeat"`
-	Until     optional[*string] `json:"until"`
-	Checkable *bool             `json:"checkable"`
+	Title      *string           `json:"title"`
+	Day        *string           `json:"day"`
+	Starts     optional[*string] `json:"starts"`
+	Ends       optional[*string] `json:"ends"`
+	AreaID     optional[*string] `json:"areaId"`
+	Notes      *string           `json:"notes"`
+	Repeat     *string           `json:"repeat"`
+	Until      optional[*string] `json:"until"`
+	Checkable  *bool             `json:"checkable"`
+	CalendarID optional[*string] `json:"calendarId"`
 }
 
 func (h *handlers) events(c *gin.Context) {
-	events, err := h.store.Events(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"))
+	events, err := h.store.Events(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"), pageFolders(c))
 	respond(c, http.StatusOK, emptyIfNil(events), err)
+}
+
+// mayCalendar checks that an event may go on a calendar page (nil: the person's own events).
+func (h *handlers) mayCalendar(c *gin.Context, calendar *string) bool {
+	if calendar == nil {
+		return true
+	}
+	p, err := h.store.PageOf(c.Request.Context(), scopeOf(c).VaultID, "calendar", *calendar)
+	if err != nil {
+		fail(c, err)
+		return false
+	}
+	return h.mayPage(c, p, true)
 }
 
 func (h *handlers) createEvent(c *gin.Context) {
 	var req createEventRequest
-	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID) {
+	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID, req.CalendarID) || !h.mayCalendar(c, req.CalendarID) {
 		return
 	}
 	event, err := h.store.CreateEvent(c.Request.Context(), scopeOf(c), store.NewEvent{
 		ID: req.ID, Title: req.Title, Day: req.Day, Starts: req.Starts, Ends: req.Ends, AreaID: req.AreaID, Notes: req.Notes,
-		Repeat: req.Repeat, Until: req.Until, Checkable: req.Checkable,
+		Repeat: req.Repeat, Until: req.Until, Checkable: req.Checkable, CalendarID: req.CalendarID,
 	})
 	respond(c, http.StatusCreated, event, err)
 }
 
 func (h *handlers) updateEvent(c *gin.Context) {
 	var req updateEventRequest
-	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value) {
+	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value, req.CalendarID.Value) || (req.CalendarID.Set && !h.mayCalendar(c, req.CalendarID.Value)) {
+		return
+	}
+	if req.CalendarID.Set && req.CalendarID.Value == nil && !mineToTakeOut(c, "an event") {
 		return
 	}
 	patch := store.EventPatch{Title: req.Title, Day: req.Day, AreaID: toOptional(req.AreaID), Notes: req.Notes,
-		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable}
+		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable, CalendarID: toOptional(req.CalendarID)}
 	// Times change together: both set, or both null for an all-day event
 	if req.Starts.Set || req.Ends.Set {
 		switch {
@@ -285,11 +315,16 @@ type createBoardRequest struct {
 	ID     string  `json:"id"`
 	Name   string  `json:"name"`
 	AreaID *string `json:"areaId"`
+	// Place "tree" puts it in the vault's tree, in FolderID (null: the root); otherwise it is the person's own
+	Place    string  `json:"place"`
+	FolderID *string `json:"folderId"`
 }
 
 type updateBoardRequest struct {
-	Name   *string           `json:"name"`
-	AreaID optional[*string] `json:"areaId"`
+	Name     *string           `json:"name"`
+	AreaID   optional[*string] `json:"areaId"`
+	Place    *string           `json:"place"`
+	FolderID optional[*string] `json:"folderId"`
 }
 
 type columnRequest struct {
@@ -332,7 +367,7 @@ type updateStoryRequest struct {
 }
 
 func (h *handlers) boards(c *gin.Context) {
-	boards, err := h.store.Boards(c.Request.Context(), scopeOf(c))
+	boards, err := h.store.Boards(c.Request.Context(), scopeOf(c), pageFolders(c))
 	respond(c, http.StatusOK, emptyIfNil(boards), err)
 }
 
@@ -344,24 +379,68 @@ func (h *handlers) board(c *gin.Context) {
 
 func (h *handlers) createBoard(c *gin.Context) {
 	var req createBoardRequest
-	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID) {
+	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID, req.FolderID) {
 		return
 	}
-	board, err := h.store.CreateBoard(c.Request.Context(), scopeOf(c), store.NewBoard{ID: req.ID, Name: req.Name, AreaID: req.AreaID})
+	tree := req.Place == "tree"
+	if tree && !mayEditFolder(c, req.FolderID) {
+		return
+	}
+	board, err := h.store.CreateBoard(c.Request.Context(), scopeOf(c), store.NewBoard{ID: req.ID, Name: req.Name, AreaID: req.AreaID, Tree: tree, FolderID: req.FolderID})
+	if err == nil && tree {
+		h.treeChanged(c)
+		h.record(c, store.NewActivity{Action: "board.create", FolderID: board.FolderID, Title: board.Name, Detail: h.folderName(c, board.FolderID)})
+	}
 	respond(c, http.StatusCreated, board, err)
 }
 
 func (h *handlers) updateBoard(c *gin.Context) {
 	var req updateBoardRequest
-	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value) {
+	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value, req.FolderID.Value) {
 		return
 	}
-	board, err := h.store.UpdateBoard(c.Request.Context(), scopeOf(c), c.Param("id"), store.BoardPatch{Name: req.Name, AreaID: toOptional(req.AreaID)})
+	patch := store.BoardPatch{Name: req.Name, AreaID: toOptional(req.AreaID)}
+	// Into the tree, or moved in it: the folder must be one the person may edit
+	if req.FolderID.Set || (req.Place != nil && *req.Place == "tree") {
+		if !mayEditFolder(c, req.FolderID.Value) {
+			return
+		}
+		patch.Move, patch.FolderID = true, req.FolderID.Value
+	}
+	if req.Place != nil && *req.Place == "personal" {
+		// Out of the tree, into someone's own planner: only into its owner's, by them
+		if !mineToTakeOut(c, "a board") {
+			return
+		}
+		patch.Personal = true
+	}
+	old := pageOf(c)
+	board, err := h.store.UpdateBoard(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
+	if err == nil && (old.Tree || board.Place == "tree") {
+		h.treeChanged(c)
+		// What the others see change: the vault's pages
+		switch {
+		case patch.Personal:
+			h.record(c, store.NewActivity{Action: "board.remove", Title: board.Name})
+		case !old.Tree:
+			h.record(c, store.NewActivity{Action: "board.add", FolderID: board.FolderID, Title: board.Name, Detail: h.folderName(c, board.FolderID)})
+		case patch.Move && !samePlace(board.FolderID, old.FolderID):
+			h.record(c, store.NewActivity{Action: "board.move", FolderID: board.FolderID, Title: board.Name, Detail: h.folderName(c, board.FolderID)})
+		}
+		if board.Name != old.Name && !patch.Personal {
+			h.record(c, store.NewActivity{Action: "board.rename", FolderID: board.FolderID, Title: board.Name, Detail: old.Name})
+		}
+	}
 	respond(c, http.StatusOK, board, err)
 }
 
 func (h *handlers) deleteBoard(c *gin.Context) {
-	deleted(c, h.store.DeleteBoard(c.Request.Context(), scopeOf(c), c.Param("id")))
+	err := h.store.DeleteBoard(c.Request.Context(), scopeOf(c), c.Param("id"))
+	if p := pageOf(c); err == nil && p.Tree {
+		h.treeChanged(c)
+		h.record(c, store.NewActivity{Action: "board.delete", Title: p.Name})
+	}
+	deleted(c, err)
 }
 
 func (h *handlers) createColumn(c *gin.Context) {
@@ -450,7 +529,7 @@ func (h *handlers) deleteStory(c *gin.Context) {
 }
 
 func (h *handlers) dueStories(c *gin.Context) {
-	stories, err := h.store.DueStories(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"))
+	stories, err := h.store.DueStories(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"), pageFolders(c))
 	respond(c, http.StatusOK, emptyIfNil(stories), err)
 }
 

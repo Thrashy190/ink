@@ -1,0 +1,118 @@
+package server
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/store"
+)
+
+// A board or calendar in the tree is for whoever reaches its folder, and changed by whoever may edit it; one's own
+// board stays one's own.
+func TestPages(t *testing.T) {
+	k := startInk(t, config.Config{Auth: config.Auth{Mode: "local"}})
+	k.addUser("ada", "correct horse battery", true)
+	reader := k.addUser("ralph", "another horse battery", false)
+	guest := k.addUser("gus", "yet another battery", false)
+	ada, rb, gb := k.web, newBrowser(t), newBrowser(t)
+	k.login(ada, "ada", "correct horse battery")
+	k.login(rb, "ralph", "another horse battery")
+	k.login(gb, "gus", "yet another battery")
+
+	var team store.Vault
+	k.call(ada, "POST", "/api/vaults", map[string]string{"name": "Team"}, &team)
+	v := "/api/vaults/" + team.ID
+	k.call(ada, "PUT", v+"/members/"+reader.ID, map[string]string{"role": "reader"}, nil)
+	var shared, private store.Folder
+	k.call(ada, "POST", v+"/folders", map[string]string{"name": "Shared"}, &shared)
+	k.call(ada, "POST", v+"/folders", map[string]string{"name": "Private"}, &private)
+	k.call(ada, "PUT", v+"/shares", map[string]any{"folderId": shared.ID, "userId": guest.ID, "role": "editor"}, nil)
+
+	var page, hidden, mine store.Board
+	if code := k.call(ada, "POST", v+"/boards", map[string]any{"name": "Roadmap", "place": "tree", "folderId": shared.ID}, &page); code != http.StatusCreated || page.Place != "tree" {
+		t.Fatalf("a board page: %d %+v", code, page)
+	}
+	k.call(ada, "POST", v+"/boards", map[string]any{"name": "Secret plan", "place": "tree", "folderId": private.ID}, &hidden)
+	k.call(ada, "POST", v+"/boards", map[string]any{"name": "My week"}, &mine)
+
+	var boards []store.Board
+	k.call(gb, "GET", v+"/boards", nil, &boards)
+	if len(boards) != 1 || boards[0].ID != page.ID {
+		t.Errorf("the guest's boards: %+v, want the page in the folder shared with them", boards)
+	}
+	k.call(rb, "GET", v+"/boards", nil, &boards)
+	if len(boards) != 2 {
+		t.Errorf("a reader's boards: %d, want both pages and none of ada's own", len(boards))
+	}
+	var detail store.BoardDetail
+	k.call(gb, "GET", v+"/boards/"+page.ID, nil, &detail)
+	cases := []struct {
+		who          *http.Client
+		what, method string
+		path         string
+		body         any
+		want         int
+	}{
+		{gb, "a guest adding a story to the page", "POST", v + "/boards/" + page.ID + "/stories", map[string]any{"columnId": detail.Columns[0].ID, "title": "Guest's"}, http.StatusCreated},
+		{gb, "a guest opening a page not shared", "GET", v + "/boards/" + hidden.ID, nil, http.StatusNotFound},
+		{gb, "a guest opening ada's own board", "GET", v + "/boards/" + mine.ID, nil, http.StatusNotFound},
+		{rb, "a reader reading a page", "GET", v + "/boards/" + page.ID, nil, http.StatusOK},
+		{rb, "a reader adding a story", "POST", v + "/boards/" + page.ID + "/stories", map[string]any{"columnId": detail.Columns[0].ID, "title": "x"}, http.StatusForbidden},
+		{rb, "a reader making a page", "POST", v + "/boards", map[string]any{"name": "Mine", "place": "tree"}, http.StatusForbidden},
+		{rb, "a reader's own board", "POST", v + "/boards", map[string]any{"name": "Mine"}, http.StatusCreated},
+		{gb, "a guest taking the page out of the tree", "PATCH", v + "/boards/" + page.ID, map[string]any{"place": "personal"}, http.StatusForbidden},
+	}
+	for _, c := range cases {
+		if code := k.call(c.who, c.method, c.path, c.body, nil); code != c.want {
+			t.Errorf("%s: %d, want %d", c.what, code, c.want)
+		}
+	}
+
+	// A calendar page: its events are for everyone who reaches it, beside each person's own
+	var cal store.Calendar
+	if code := k.call(ada, "POST", v+"/calendars", map[string]any{"name": "Team days", "color": "#4aaeaf", "folderId": shared.ID}, &cal); code != http.StatusCreated {
+		t.Fatalf("a calendar page: %d", code)
+	}
+	var launch store.Event
+	k.call(ada, "POST", v+"/events", map[string]any{"title": "Launch", "day": "2026-12-10", "calendarId": cal.ID}, &launch)
+	k.call(ada, "POST", v+"/events", map[string]any{"title": "Dentist", "day": "2026-12-10"}, nil)
+	for _, who := range []*http.Client{rb, gb} {
+		var events []store.Event
+		k.call(who, "GET", v+"/events?from=2026-12-01&to=2026-12-31", nil, &events)
+		if len(events) != 1 || events[0].Title != "Launch" || events[0].CalendarID == nil {
+			t.Errorf("events seen by another: %+v, want the calendar's only", events)
+		}
+	}
+	if code := k.call(rb, "POST", v+"/events", map[string]any{"title": "x", "day": "2026-12-11", "calendarId": cal.ID}, nil); code != http.StatusForbidden {
+		t.Errorf("a reader adding to the calendar: %d, want 403", code)
+	}
+	var tree treeResponse
+	k.call(gb, "GET", v+"/tree", nil, &tree)
+	if len(tree.Boards) != 1 || len(tree.Calendars) != 1 {
+		t.Errorf("the guest's tree: %d boards, %d calendars", len(tree.Boards), len(tree.Calendars))
+	}
+
+	// Only who made an event takes it off the calendar, into their own
+	if code := k.call(gb, "PATCH", v+"/events/"+launch.ID, map[string]any{"calendarId": nil}, nil); code != http.StatusForbidden {
+		t.Errorf("the guest taking ada's event off the calendar: %d, want 403", code)
+	}
+	if code := k.call(ada, "PATCH", v+"/events/"+launch.ID, map[string]any{"calendarId": nil}, nil); code != http.StatusOK {
+		t.Errorf("ada taking her event off the calendar: %d", code)
+	}
+
+	// Deleting a folder moves its pages to the root, where the guest no longer reaches them
+	k.call(ada, "DELETE", v+"/folders/"+shared.ID, nil, nil)
+	k.call(ada, "GET", v+"/tree", nil, &tree)
+	for _, b := range tree.Boards {
+		if b.ID == page.ID && b.FolderID != nil {
+			t.Errorf("the board of a deleted folder is in %v, want the root", *b.FolderID)
+		}
+	}
+	if len(tree.Boards) != 2 || len(tree.Calendars) != 1 {
+		t.Errorf("after deleting the folder: %d boards, %d calendars, want both pages kept", len(tree.Boards), len(tree.Calendars))
+	}
+	if code := k.call(gb, "GET", v+"/boards/"+page.ID, nil, nil); code != http.StatusNotFound {
+		t.Errorf("the guest opening the board moved to the root: %d, want 404", code)
+	}
+}

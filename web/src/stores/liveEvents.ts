@@ -6,11 +6,15 @@ import { useSession } from "./session";
 import { useVault } from "./vault";
 import { useVaults } from "./vaults";
 
-/** A guest hears only that their tree may have changed; several changes in a row load it once. */
+/** A guest hears only that their tree may have changed, which may be a board or calendar shared with them; several
+ * changes in a row load it once. */
 let treeTimer: ReturnType<typeof setTimeout> | undefined;
 const refreshTreeSoon = () => {
   clearTimeout(treeTimer);
-  treeTimer = setTimeout(() => void useVault.getState().refreshTree(), 300);
+  treeTimer = setTimeout(() => {
+    void useVault.getState().refreshTree();
+    if (useVault.getState().guest) for (const queryKey of [["boards"], ["board"], ["events"], ["due"]]) void queryClient.invalidateQueries({ queryKey });
+  }, 300);
 };
 
 live.on((m) => {

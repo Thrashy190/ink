@@ -1,6 +1,7 @@
 import {
   ArrowSquareOut,
   ArrowsInLineVertical,
+  CalendarBlank,
   CaretRight,
   Eye,
   EyeSlash,
@@ -13,13 +14,15 @@ import {
   Image as ImageIcon,
   PencilSimple,
   Share as ShareIcon,
+  SquaresFour,
   Trash,
   UsersThree,
 } from "@phosphor-icons/react";
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isImage } from "../lib/attachments";
-import type { Attachment, Folder, Note } from "../lib/types";
-import { currentFolderId, mayChange, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
+import type { Attachment, Board, Calendar, Folder, Note } from "../lib/types";
+import { createBoard, deleteBoard, updateBoard } from "../stores/planner";
+import { currentFolderId, mayChange, mayChangePage, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
 import { ShareDialog } from "./ShareDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { cx, ui } from "../lib/ui";
@@ -28,20 +31,35 @@ import { IconButton } from "./ui";
 type Row =
   | { kind: "folder"; id: string; name: string; depth: number; open: boolean; parentId: string | null }
   | { kind: "note"; id: string; name: string; depth: number; parentId: string | null }
+  | { kind: "board" | "calendar"; id: string; name: string; depth: number; parentId: string | null; color?: string }
   | { kind: "file"; id: string; name: string; depth: number; parentId: string | null; image: boolean };
+
+/** What the tree holds besides folders, notes and attachments. */
+interface Pages {
+  boards: Board[];
+  calendars: Calendar[];
+}
 
 const DRAG_TYPE = "application/x-ink-item";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** The rows of the tree: in each folder, its folders, then its notes, then its attachments (when shown). */
-function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>, attachments: Attachment[], expanded: Record<string, boolean>): Row[] {
+/** The rows of the tree: in each folder, its folders, then its notes, boards and calendars, then its attachments (when
+ * shown). */
+function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>, pages: Pages, attachments: Attachment[], expanded: Record<string, boolean>): Row[] {
   const childFolders = new Map<string | null, Folder[]>();
   const childNotes = new Map<string | null, Note[]>();
   const childFiles = new Map<string | null, Attachment[]>();
+  const childPages = new Map<string | null, Row[]>();
   for (const a of attachments) {
     const key = a.folderId && folders[a.folderId] ? a.folderId : null;
     childFiles.set(key, [...(childFiles.get(key) ?? []), a]);
   }
+  const addPage = (kind: "board" | "calendar", p: { id: string; name: string; folderId: string | null; color?: string }) => {
+    const key = p.folderId && folders[p.folderId] ? p.folderId : null;
+    childPages.set(key, [...(childPages.get(key) ?? []), { kind, id: p.id, name: p.name, depth: 0, parentId: key, color: p.color }]);
+  };
+  pages.boards.forEach((b) => addPage("board", b));
+  pages.calendars.forEach((c) => addPage("calendar", c));
   for (const f of Object.values(folders)) {
     const key = f.parentId && folders[f.parentId] ? f.parentId : null;
     childFolders.set(key, [...(childFolders.get(key) ?? []), f]);
@@ -60,6 +78,9 @@ function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>,
     for (const n of (childNotes.get(parentId) ?? []).sort((a, b) => collator.compare(a.title, b.title))) {
       rows.push({ kind: "note", id: n.id, name: n.title, depth, parentId });
     }
+    for (const p of (childPages.get(parentId) ?? []).sort((a, b) => collator.compare(a.name, b.name))) {
+      rows.push({ ...p, depth });
+    }
     for (const a of (childFiles.get(parentId) ?? []).sort((x, y) => collator.compare(x.name, y.name))) {
       rows.push({ kind: "file", id: a.id, name: a.name, depth, parentId, image: isImage(a) });
     }
@@ -71,8 +92,8 @@ function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>,
 export function FileTree() {
   const structureVersion = useVault((s) => s.structureVersion);
   const expanded = useVault((s) => s.expanded);
-  // The open note is marked only while it is on screen
-  const activeNoteId = useVault((s) => (s.view === "editor" ? s.activeNoteId : null));
+  // The open note, board or calendar is marked only while it is on screen
+  const activeId = useVault((s) => (s.view === "editor" ? s.activeNoteId : s.view === "board" ? s.activeBoardId : s.view === "calendar" ? s.activeCalendarId : null));
   const selected = useVault((s) => s.treeSelection);
   // Changes to what someone may do (a role, a share) mount the tree again: reading them once per render is enough
   const access = useVault((s) => s.guest ?? s.canWrite);
@@ -87,8 +108,8 @@ export function FileTree() {
   // Typing changes note content, not the tree: only rebuild when the structure changes.
   const showFiles = useVault((s) => s.showAttachments);
   const rows = useMemo(() => {
-    const { notes, folders, attachments } = useVault.getState();
-    return buildRows(notes, folders, showFiles ? Object.values(attachments) : [], expanded);
+    const { notes, folders, attachments, boardPages, calendars } = useVault.getState();
+    return buildRows(notes, folders, { boards: Object.values(boardPages), calendars: Object.values(calendars) }, showFiles ? Object.values(attachments) : [], expanded);
   }, [structureVersion, expanded, showFiles]);
 
   const s = useVault.getState();
@@ -102,16 +123,42 @@ export function FileTree() {
       setRenaming(folder.id);
     }
   };
+  const newPage = async (kind: "board" | "calendar", folderId: string | null) => {
+    const page = kind === "board" ? await createBoard(uniqueName("New board", Object.values(s.boardPages)), null, { folderId }) : await s.createCalendar("New calendar", folderId);
+    if (!page) return;
+    if (folderId) s.toggleFolder(folderId, true);
+    if (kind === "calendar") s.openCalendar(page.id);
+    setSelected({ kind, id: page.id });
+    setRenaming(page.id);
+  };
   const fileFolder = (id: string) => s.attachments[id]?.folderId ?? null;
-  const canRename = (row: Row) => (row.kind === "note" ? mayEditNote(row.id) : row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : mayChange("folder", row.id));
-  const canChange = (row: Row) => (row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : mayChange(row.kind, row.id));
+  const canRename = (row: Row) =>
+    row.kind === "note" ? mayEditNote(row.id) : row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : row.kind === "folder" ? mayChange("folder", row.id) : mayChangePage(row.kind, row.id);
+  const canChange = (row: Row) =>
+    row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : row.kind === "board" || row.kind === "calendar" ? mayChangePage(row.kind, row.id) : mayChange(row.kind, row.id);
+  const rename = (row: Row, value: string): Promise<string | null> => {
+    if (row.kind === "folder") return s.renameFolder(row.id, value);
+    if (row.kind === "file") return s.renameAttachment(row.id, value);
+    if (row.kind === "calendar") return s.updateCalendar(row.id, { name: value.trim() });
+    if (row.kind === "board") return s.boardPages[row.id] ? updateBoard(s.boardPages[row.id], { name: value.trim() }) : Promise.resolve(null);
+    return s.renameNote(row.id, value);
+  };
+  const movePage = (kind: "board" | "calendar", id: string, folderId: string | null) => {
+    if (kind === "calendar") return void s.updateCalendar(id, { folderId }).then((err) => err && s.toast(err));
+    const board = s.boardPages[id];
+    if (board) void updateBoard(board, { folderId }).then((err) => err && s.toast(err));
+  };
   const remove = (row: Row) => {
     if (!canChange(row)) return;
-    if (row.kind === "file") {
+    if (row.kind === "board") {
+      if (confirm(`Delete the board “${row.name}” with its stories? This can't be undone.`)) void deleteBoard({ id: row.id });
+    } else if (row.kind === "calendar") {
+      if (confirm(`Delete the calendar “${row.name}” with its events? This can't be undone.`)) void s.deleteCalendar(row.id);
+    } else if (row.kind === "file") {
       if (confirm(`Delete “${row.name}”? Notes that show it will show its name instead. This can't be undone.`)) void s.deleteAttachment(row.id);
     } else if (row.kind === "note") {
       if (confirm(`Delete “${row.name}”? This can't be undone.`)) void s.deleteNote(row.id);
-    } else if (confirm(`Delete the folder “${row.name}” and everything in it? This can't be undone.`)) {
+    } else if (confirm(`Delete the folder “${row.name}” and the notes and attachments in it? Its boards and calendars move to the root. This can't be undone.`)) {
       void s.deleteFolder(row.id);
     }
   };
@@ -128,12 +175,14 @@ export function FileTree() {
       add(
         { label: row ? "New note here" : "New note", icon: FilePlus, onSelect: () => newNote(where) },
         { label: row ? "New folder here" : "New folder", icon: FolderPlus, onSelect: () => void newFolder(where) },
+        { label: row ? "New board here" : "New board", icon: SquaresFour, onSelect: () => void newPage("board", where) },
+        { label: row ? "New calendar here" : "New calendar", icon: CalendarBlank, onSelect: () => void newPage("calendar", where) },
       );
     }
     if (row?.kind === "file") add({ label: "Open", icon: ArrowSquareOut, onSelect: () => s.openAttachment(row.id) });
     if (row) {
       const more: MenuItem[] = [];
-      if (owner && row.kind !== "file") more.push({ label: "Share…", icon: ShareIcon, onSelect: () => setSharing(row) });
+      if (owner && (row.kind === "folder" || row.kind === "note")) more.push({ label: "Share…", icon: ShareIcon, onSelect: () => setSharing(row) });
       if (canRename(row)) more.push({ label: "Rename", icon: PencilSimple, onSelect: () => setRenaming(row.id) });
       if (canChange(row)) more.push({ label: "Delete", icon: Trash, danger: true, onSelect: () => remove(row) });
       if (items.length && more.length) add("separator");
@@ -144,9 +193,9 @@ export function FileTree() {
 
   const onDragStart = (e: DragEvent, row: Row) => {
     if (canChange(row)) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
-    // Dropping a note into the editor inserts a link to it; an attachment, an embed
+    // Dropping a note into the editor inserts a link to it; an attachment, a board or a calendar, an embed
     if (row.kind === "note") e.dataTransfer.setData("text/plain", `[[${row.name}]]`);
-    if (row.kind === "file") e.dataTransfer.setData("text/plain", `![[${row.name}]]`);
+    if (row.kind === "file" || row.kind === "board" || row.kind === "calendar") e.dataTransfer.setData("text/plain", `![[${row.name}]]`);
     e.dataTransfer.effectAllowed = "copyMove";
   };
   const onDragOver = (e: DragEvent, folderId: string | null) => {
@@ -170,9 +219,10 @@ export function FileTree() {
     if (!raw) return;
     e.preventDefault();
     e.stopPropagation();
-    const item = JSON.parse(raw) as { kind: "folder" | "note" | "file"; id: string };
+    const item = JSON.parse(raw) as { kind: Row["kind"]; id: string };
     if (item.kind === "note") void s.moveNote(item.id, folderId);
     else if (item.kind === "file") void s.moveAttachment(item.id, folderId);
+    else if (item.kind === "board" || item.kind === "calendar") movePage(item.kind, item.id, folderId);
     else if (item.id !== folderId) void s.moveFolder(item.id, folderId);
   };
 
@@ -208,7 +258,7 @@ export function FileTree() {
       >
         {rows.map((row) => {
           const folderOfRow = row.kind === "folder" ? row.id : row.parentId;
-          const isActive = row.kind === "note" && row.id === activeNoteId;
+          const isActive = row.kind !== "folder" && row.kind !== "file" && row.id === activeId;
           const isSelected = selected?.id === row.id;
           const isDrop = row.kind === "folder" && dropTarget === row.id;
           return (
@@ -227,6 +277,8 @@ export function FileTree() {
                 setSelected({ kind: row.kind, id: row.id });
                 if (row.kind === "folder") s.toggleFolder(row.id);
                 else if (row.kind === "file") s.openAttachment(row.id);
+                else if (row.kind === "board") s.openBoard(row.id);
+                else if (row.kind === "calendar") s.openCalendar(row.id);
                 else s.openNote(row.id);
               }}
               onDoubleClick={() => canRename(row) && setRenaming(row.id)}
@@ -251,6 +303,10 @@ export function FileTree() {
                     <FolderIcon className="size-4 shrink-0 text-muted" />
                   )}
                 </>
+              ) : row.kind === "board" ? (
+                <SquaresFour className={cx("ml-[18px] size-4 shrink-0", isActive ? "text-accent" : "text-faint")} />
+              ) : row.kind === "calendar" ? (
+                <CalendarBlank className="ml-[18px] size-4 shrink-0" style={{ color: row.color }} />
               ) : row.kind === "file" ? (
                 row.image ? (
                   <ImageIcon className="ml-[18px] size-4 shrink-0 text-faint" />
@@ -263,9 +319,7 @@ export function FileTree() {
               {renaming === row.id ? (
                 <RenameInput
                   initial={row.kind === "file" ? row.name.replace(/\.[^.]+$/, "") : row.name}
-                  onSubmit={(value) =>
-                    row.kind === "folder" ? s.renameFolder(row.id, value) : row.kind === "file" ? s.renameAttachment(row.id, value) : s.renameNote(row.id, value)
-                  }
+                  onSubmit={(value) => rename(row, value)}
                   onDone={() => setRenaming(null)}
                 />
               ) : (
@@ -287,9 +341,17 @@ export function FileTree() {
         )}
       </div>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
-      {sharing && sharing.kind !== "file" && <ShareDialog item={{ kind: sharing.kind, id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
+      {sharing && (sharing.kind === "folder" || sharing.kind === "note") && <ShareDialog item={{ kind: sharing.kind, id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
     </div>
   );
+}
+
+/** name, or name 2, 3… when a page of the tree is already called that. */
+function uniqueName(name: string, pages: { name: string }[]): string {
+  const taken = new Set(pages.map((p) => p.name.toLowerCase()));
+  let unique = name;
+  for (let i = 2; taken.has(unique.toLowerCase()); i++) unique = `${name} ${i}`;
+  return unique;
 }
 
 function RenameInput({ initial, onSubmit, onDone }: { initial: string; onSubmit: (value: string) => Promise<string | null>; onDone: () => void }) {

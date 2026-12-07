@@ -1,17 +1,20 @@
-import { CaretLeft, CaretRight, Check, NotePencil, Plus, SquaresFour, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, ArrowsClockwise, CaretLeft, CaretRight, Check, NotePencil, Plus, SquaresFour, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DailyNoteCard, DoneLog, DueSoon, eventsOn, RailTitle, Schedule } from "../components/Agenda";
 import { EventDialog, type EventDraft } from "../components/EventDialog";
-import { QuickAdd, Segmented } from "../components/forms";
+import { ColorPicker, QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
 import { addDays, addMonths, clock, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekDays } from "../lib/dates";
 import { doneOn, onDay } from "../lib/tasks";
-import type { Area, CalendarEvent, Day, DueStory, Note, Task } from "../lib/types";
+import { eventColor, MY_EVENTS } from "../lib/calendars";
+import { folderPath } from "../lib/folders";
+import { PALETTE } from "../lib/palette";
+import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, Task } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
-import { createTask, useAreas, useDueStories, useEvents, useTasks } from "../stores/planner";
-import { useVault } from "../stores/vault";
+import { createTask, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
+import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 
 type Mode = "month" | "week";
 
@@ -22,13 +25,14 @@ interface DayItems {
   note: Note | undefined;
 }
 
-/** Everything that happens on each day of a range, so cells and panels read it without filtering again. */
-function useDays(days: Day[]) {
+/** Everything that happens on each day of a range, so cells and panels read it without filtering again. A calendar
+ * page holds only its events. */
+function useDays(days: Day[], page: boolean) {
   const from = days[0];
   const to = days.at(-1)!;
   const now = todayOf();
   const tasks = useTasks(from, to).data;
-  const events = useEvents(from, to).data;
+  const events = useShownEvents(from, to);
   const stories = useDueStories(from, to).data;
   const notes = useVault((s) => s.notes);
   const routines = useVault((s) => s.showRoutines);
@@ -36,17 +40,20 @@ function useDays(days: Day[]) {
     const map = new Map<Day, DayItems>();
     for (const d of days) {
       map.set(d, {
-        tasks: (tasks ?? []).filter((t) => onDay(t, d, now)),
+        tasks: page ? [] : (tasks ?? []).filter((t) => onDay(t, d, now)),
         events: eventsOn(events ?? [], d).filter((e) => routines || !e.repeat),
-        stories: (stories ?? []).filter((s) => s.dueOn === d),
-        note: findDailyNote(notes, d),
+        stories: page ? [] : (stories ?? []).filter((s) => s.dueOn === d),
+        note: page ? undefined : findDailyNote(notes, d),
       });
     }
     return map;
-  }, [days, tasks, events, stories, notes, now, routines]);
+  }, [days, tasks, events, stories, notes, now, routines, page]);
 }
 
-/** Month and week calendars of tasks, events, stories due and daily notes, with the chosen day's agenda beside them. */
+/**
+ * Month and week calendars of tasks, events, stories due and daily notes, with the chosen day's agenda beside them:
+ * everything, from the person's own events and every calendar page not hidden; or, on a calendar page, its events.
+ */
 export function CalendarView() {
   const now = todayOf();
   const [mode, setMode] = useState<Mode>("month");
@@ -54,9 +61,13 @@ export function CalendarView() {
   const [selected, setSelected] = useState<Day>(now);
   const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
   const areas = useAreas().data ?? [];
+  const page = useVault((s) => (s.activeCalendarId ? (s.calendars[s.activeCalendarId] ?? null) : null));
+  // New events on a calendar page go on it, when the person may add to it
+  const canAdd = useVault((s) => !page || mayCreateIn(page.folderId, s));
+  const calendarId = page?.id ?? null;
 
   const days = useMemo(() => (mode === "month" ? monthGrid(cursor) : weekDays(cursor)), [mode, cursor]);
-  const items = useDays(days);
+  const items = useDays(days, !!page);
   const step = (n: number) => setCursor(mode === "month" ? addMonths(startOfMonth(cursor), n) : addDays(cursor, 7 * n));
   const title =
     mode === "month" ? formatDay(cursor, "month") : `${formatDay(days[0], "dayMonth")} – ${formatDay(days[6], "dayMonth")}, ${days[6].slice(0, 4)}`;
@@ -64,8 +75,9 @@ export function CalendarView() {
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-end gap-3 px-8 pt-8 pb-5">
-          <h1 className={cx(ui.pageTitle, "flex-1 truncate")}>{title}</h1>
+        <CalendarBar page={page} />
+        <div className="flex shrink-0 items-end gap-3 px-8 pt-4 pb-5">
+          <h1 className={cx(ui.pageTitle, "min-w-0 flex-1 truncate")}>{title}</h1>
           <div className="flex items-center gap-1">
             <IconButton icon={CaretLeft} label={mode === "month" ? "Previous month" : "Previous week"} onClick={() => step(-1)} />
             <button
@@ -80,7 +92,6 @@ export function CalendarView() {
             </button>
             <IconButton icon={CaretRight} label={mode === "month" ? "Next month" : "Next week"} onClick={() => step(1)} />
           </div>
-          <RoutinesToggle />
           <Segmented
             label="Calendar view"
             value={mode}
@@ -93,17 +104,27 @@ export function CalendarView() {
               { value: "week", label: "Week" },
             ]}
           />
-          <button type="button" className={ui.primary} onClick={() => setDialog({ draft: { day: selected, starts: "09:00", ends: "10:00" } })}>
-            <Plus className="size-4" /> Event
-          </button>
+          {canAdd && (
+            <button type="button" className={ui.primary} onClick={() => setDialog({ draft: { day: selected, starts: "09:00", ends: "10:00", calendarId } })}>
+              <Plus className="size-4" /> Event
+            </button>
+          )}
         </div>
         {mode === "month" ? (
           <MonthGrid days={days} month={cursor.slice(0, 7)} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event) => setDialog({ event })} />
         ) : (
-          <WeekGrid days={days} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event) => setDialog({ event })} onCreate={(draft) => setDialog({ draft })} />
+          <WeekGrid
+            days={days}
+            items={items}
+            areas={areas}
+            selected={selected}
+            onSelect={setSelected}
+            onOpenEvent={(event) => setDialog({ event })}
+            onCreate={(draft) => canAdd && setDialog({ draft: { ...draft, calendarId } })}
+          />
         )}
       </div>
-      <DayPanel day={selected} items={items.get(selected)} areas={areas} />
+      <DayPanel day={selected} items={items.get(selected)} areas={areas} calendarId={calendarId} />
       {dialog && <EventDialog {...dialog} areas={areas} onClose={() => setDialog(null)} />}
     </div>
   );
@@ -193,7 +214,7 @@ function MonthGrid(props: {
 }
 
 function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: Day; areas: Area[]; onOpen: () => void }) {
-  const area = areas.find((a) => a.id === event.areaId);
+  const calendars = useVault((s) => s.calendars);
   const done = event.checkable && event.checks.includes(day);
   return (
     <button
@@ -204,10 +225,73 @@ function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: D
       }}
       className="flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12.5px] leading-5 text-fg transition-colors hover:bg-press"
     >
-      <span className="h-3 w-0.5 shrink-0 rounded-full" style={{ background: area?.color ?? "var(--ink-accent)" }} />
+      <span className="h-3 w-0.5 shrink-0 rounded-full" style={{ background: eventColor(event, areas, calendars) }} />
       {event.starts && <span className="shrink-0 font-mono text-[11.5px] text-muted">{event.starts}</span>}
       <span className={cx("truncate", done && "text-muted line-through decoration-faint")}>{event.title}</span>
     </button>
+  );
+}
+
+/**
+ * Above the calendar of everything, the calendars in it, each shown or hidden (in Today too) and each opening as its
+ * own page; above a calendar page, the way back to everything, where the page is, and its colour. Routines are shown
+ * or hidden in both.
+ */
+function CalendarBar({ page }: { page: Calendar | null }) {
+  const calendars = useVault((s) => s.calendars);
+  const hidden = useVault((s) => s.hiddenCalendars);
+  const folders = useVault((s) => s.folders);
+  const v = useVault.getState();
+  if (page) {
+    const where = page.folderId ? folderPath(page.folderId, folders).join(" / ") : "";
+    return (
+      <div className="flex shrink-0 flex-wrap items-center gap-3 px-8 pt-5">
+        <button type="button" className={cx(ui.quiet, "-ml-2")} onClick={() => v.openCalendar(null)}>
+          <CaretLeft className="size-3.5" /> All calendars
+        </button>
+        <span className="flex min-w-0 items-center gap-2 text-[14px] text-fg">
+          <span className={ui.dot} style={{ background: page.color }} />
+          <span className="truncate">{page.name}</span>
+          {where && <span className="truncate text-muted">in {where}</span>}
+        </span>
+        <span className="flex-1" />
+        {mayChangePage("calendar", page.id) && <ColorPicker colors={PALETTE} value={page.color} onChange={(color) => void v.updateCalendar(page.id, { color })} />}
+        <RoutinesToggle />
+      </div>
+    );
+  }
+  const list = Object.values(calendars).sort((a, b) => a.name.localeCompare(b.name));
+  const chip = (key: string, name: string, color: string, id?: string) => (
+    <span key={key} className="group flex items-center rounded-md border border-line">
+      <button
+        type="button"
+        aria-pressed={!hidden[key]}
+        title={hidden[key] ? `Show ${name}` : `Hide ${name}`}
+        onClick={() => v.toggleCalendar(key)}
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted transition-colors hover:text-fg aria-pressed:text-soft"
+      >
+        <span className={ui.dot} style={{ background: hidden[key] ? "transparent" : color, boxShadow: `inset 0 0 0 1.5px ${color}` }} />
+        {name}
+      </button>
+      {id && (
+        <button
+          type="button"
+          aria-label={`Open ${name}`}
+          onClick={() => v.openCalendar(id)}
+          className="grid h-7 w-6 place-items-center text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+        >
+          <ArrowSquareOut className="size-3.5" />
+        </button>
+      )}
+    </span>
+  );
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-8 pt-5" role="group" aria-label="Calendars">
+      {list.length > 0 && chip(MY_EVENTS, "Mine", "var(--ink-accent)")}
+      {list.map((c) => chip(c.id, c.name, c.color, c.id))}
+      <span className="flex-1" />
+      <RoutinesToggle />
+    </div>
   );
 }
 
@@ -215,7 +299,14 @@ function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: D
 function RoutinesToggle() {
   const on = useVault((s) => s.showRoutines);
   return (
-    <button type="button" aria-pressed={on} className={cx(ui.segment, "h-7 border border-line")} onClick={() => useVault.getState().setShowRoutines(!on)} title={on ? "Hide routines" : "Show routines"}>
+    <button
+      type="button"
+      aria-pressed={on}
+      title={on ? "Hide routines" : "Show routines"}
+      onClick={() => useVault.getState().setShowRoutines(!on)}
+      className="flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[13px] text-muted transition-colors hover:text-fg aria-pressed:text-soft"
+    >
+      <ArrowsClockwise className="size-3.5" />
       Routines
     </button>
   );
@@ -278,6 +369,7 @@ function WeekGrid(props: {
   onCreate: (d: EventDraft) => void;
 }) {
   const { days, items, areas, selected, onSelect, onOpenEvent, onCreate } = props;
+  const calendars = useVault((s) => s.calendars);
   const now = todayOf();
   const scroller = useRef<HTMLDivElement>(null);
   const [nowMinutes, setNowMinutes] = useState(() => new Date().getHours() * 60 + new Date().getMinutes());
@@ -352,7 +444,7 @@ function WeekGrid(props: {
                     const top = (minutes(e.starts!) / 60) * HOUR;
                     const height = Math.max(((minutes(e.ends!) - minutes(e.starts!)) / 60) * HOUR, 20);
                     const { lane, of } = layout.get(e.id)!;
-                    const area = areas.find((a) => a.id === e.areaId);
+                    const color = eventColor(e, areas, calendars);
                     return (
                       <button
                         key={e.id}
@@ -361,7 +453,7 @@ function WeekGrid(props: {
                           ev.stopPropagation();
                           onOpenEvent(e);
                         }}
-                        style={{ top, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)`, borderColor: area?.color ?? "var(--ink-accent)" }}
+                        style={{ top, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)`, borderColor: color }}
                         className="absolute overflow-hidden rounded-[4px] border-l-2 bg-raised px-1.5 py-0.5 text-left text-[12.5px] leading-tight text-fg transition-colors hover:bg-press"
                       >
                         {height < 34 ? (
@@ -394,8 +486,9 @@ function WeekGrid(props: {
   );
 }
 
-/** The chosen day in full: its note, tasks, events and stories, and a way to add to each. */
-function DayPanel({ day, items, areas }: { day: Day; items: DayItems | undefined; areas: Area[] }) {
+/** The chosen day in full: its note, tasks, events and stories, and a way to add to each; on a calendar page, its
+ * events. */
+function DayPanel({ day, items, areas, calendarId }: { day: Day; items: DayItems | undefined; areas: Area[]; calendarId: string | null }) {
   const [hidden, setHidden] = useState(false);
   const now = todayOf();
   useEffect(() => setHidden(false), [day]);
@@ -406,24 +499,30 @@ function DayPanel({ day, items, areas }: { day: Day; items: DayItems | undefined
         <h2 className="flex-1 truncate text-[14px] font-medium text-fg">{day === now ? `Today, ${formatDay(day, "dayMonth")}` : formatDay(day)}</h2>
         <IconButton icon={X} label="Close the day" onClick={() => setHidden(true)} />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto p-4">
-        <DailyNoteCard day={day} />
-        <section>
-          <RailTitle>Tasks</RailTitle>
-          <div className="-mx-2 flex flex-col">
-            {items.tasks.map((t) => (
-              <TaskItem key={t.id} task={t} day={day} areas={areas} showArea compact />
-            ))}
-            <div className="flex items-center gap-2.5 px-2">
-              <Plus className="size-4 shrink-0 text-muted" />
-              <QuickAdd placeholder="Add a task" onAdd={(title) => void createTask({ title, areaId: null, day, repeat: "" })} />
+      {calendarId ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto p-4">
+          <Schedule day={day} areas={areas} calendarId={calendarId} />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto p-4">
+          <DailyNoteCard day={day} />
+          <section>
+            <RailTitle>Tasks</RailTitle>
+            <div className="-mx-2 flex flex-col">
+              {items.tasks.map((t) => (
+                <TaskItem key={t.id} task={t} day={day} areas={areas} showArea compact />
+              ))}
+              <div className="flex items-center gap-2.5 px-2">
+                <Plus className="size-4 shrink-0 text-muted" />
+                <QuickAdd placeholder="Add a task" onAdd={(title) => void createTask({ title, areaId: null, day, repeat: "" })} />
+              </div>
             </div>
-          </div>
-        </section>
-        <Schedule day={day} areas={areas} />
-        <DueSoon day={day} onlyThatDay />
-        <DoneLog day={day} areas={areas} />
-      </div>
+          </section>
+          <Schedule day={day} areas={areas} />
+          <DueSoon day={day} onlyThatDay />
+          <DoneLog day={day} areas={areas} />
+        </div>
+      )}
     </aside>
   );
 }

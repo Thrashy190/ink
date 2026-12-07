@@ -75,17 +75,18 @@ function TodayCount() {
   return left > 0 ? <span className="font-mono text-[12.5px] text-muted tabular-nums">{left}</span> : null;
 }
 
+/** The person's own boards; boards for others are pages of the notes tree. */
 function Boards() {
-  const boards = useBoards().data ?? [];
+  const boards = (useBoards().data ?? []).filter((b) => b.place !== "tree");
   const areas = useAreas().data ?? [];
   const view = useVault((s) => s.view);
   const activeBoardId = useVault((s) => s.activeBoardId);
   const [adding, setAdding] = useState(false);
   const s = useVault.getState();
   return (
-    <section className="pb-3" aria-label="Boards">
+    <section className="pb-3" aria-label="My boards">
       <div className="group/head flex h-7 items-center pr-2 pl-4">
-        <span className={cx(ui.sectionTitle, "flex-1")}>Boards</span>
+        <span className={cx(ui.sectionTitle, "flex-1")}>My boards</span>
         <IconButton icon={Plus} label="New board" className="opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100" onClick={() => setAdding(true)} />
       </div>
       <div className="flex max-h-44 flex-col gap-px overflow-y-auto px-2">

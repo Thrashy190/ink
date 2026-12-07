@@ -36,6 +36,9 @@ type Tree struct {
 	Folders     []Folder     `json:"folders"`
 	Notes       []Note       `json:"notes"`
 	Attachments []Attachment `json:"attachments"`
+	// Boards and Calendars are the pages of the tree
+	Boards    []Board    `json:"boards"`
+	Calendars []Calendar `json:"calendars"`
 }
 
 var (
@@ -171,5 +174,24 @@ func (s *Store) Tree(ctx context.Context, sc Scope) (Tree, error) {
 	if attachments == nil {
 		attachments = []Attachment{}
 	}
-	return Tree{Folders: folders, Notes: notes, Attachments: attachments}, nil
+	rows, err = s.pool.Query(ctx, `SELECT `+boardColumns+` FROM boards WHERE vault_id = $1 AND place = 'tree' ORDER BY lower(name)`, sc.VaultID)
+	if err != nil {
+		return Tree{}, err
+	}
+	boards, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Board, error) { return scanBoard(r) })
+	if err != nil {
+		return Tree{}, err
+	}
+	calendars, err := s.Calendars(ctx, sc, nil)
+	if err != nil {
+		return Tree{}, err
+	}
+	return Tree{Folders: folders, Notes: notes, Attachments: attachments, Boards: emptyIfNil(boards), Calendars: emptyIfNil(calendars)}, nil
+}
+
+func emptyIfNil[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
 }

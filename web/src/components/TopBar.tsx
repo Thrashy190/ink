@@ -23,10 +23,14 @@ export function TopBar() {
   const activeBoardId = useVault((s) => s.activeBoardId);
   const owner = useVault((s) => s.role === "owner");
   const [history, setHistory] = useState(false);
-  const board = useBoards().data?.find((b) => b.id === activeBoardId);
+  const boardPage = useVault((s) => (s.activeBoardId ? s.boardPages[s.activeBoardId] : undefined));
+  const calendar = useVault((s) => (s.view === "calendar" && s.activeCalendarId ? s.calendars[s.activeCalendarId] : undefined));
+  const board = useBoards().data?.find((b) => b.id === activeBoardId) ?? boardPage;
   const s = useVault.getState();
-  const path = note ? folderPath(note.folderId, folders) : [];
-  const place = { graph: "Graph", today: "Today", calendar: "Calendar", people: "People", activity: "Activity", settings: "Settings" }[view as string];
+  // A page of the tree shows where it is, as a note does
+  const page = view === "editor" ? note && { folderId: note.folderId, name: note.title } : view === "board" && board?.place === "tree" ? board : view === "calendar" ? calendar : undefined;
+  const path = page ? folderPath(page.folderId, folders) : [];
+  const place = page ? undefined : { graph: "Graph", today: "Today", calendar: "Calendar", people: "People", activity: "Activity", settings: "Settings" }[view as string];
 
   return (
     <header className={cx(ui.bar, "border-b border-line")}>
@@ -36,13 +40,7 @@ export function TopBar() {
       <nav className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 text-[14px] text-muted" aria-label="Location">
         {place ? (
           <span className="text-fg">{place}</span>
-        ) : view === "board" ? (
-          <>
-            <span>Boards</span>
-            <span className="text-faint">/</span>
-            <span className="truncate text-fg">{board?.name}</span>
-          </>
-        ) : note ? (
+        ) : page ? (
           <>
             {path.map((name, i) => (
               <span key={i} className="flex shrink-0 items-center gap-1.5">
@@ -50,7 +48,13 @@ export function TopBar() {
                 <span className="text-faint">/</span>
               </span>
             ))}
-            <span className="truncate text-fg">{note.title}</span>
+            <span className="truncate text-fg">{page.name}</span>
+          </>
+        ) : view === "board" ? (
+          <>
+            <span>Boards</span>
+            <span className="text-faint">/</span>
+            <span className="truncate text-fg">{board?.name}</span>
           </>
         ) : null}
       </nav>

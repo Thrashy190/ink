@@ -23,38 +23,44 @@ type Event struct {
 	Until     *string  `json:"until"`
 	Checkable bool     `json:"checkable"`
 	Checks    []string `json:"checks"`
+	// CalendarID is the calendar page it is on; nil: its owner's own
+	CalendarID *string `json:"calendarId"`
+	// OwnerID made it: only they can take it off a calendar page
+	OwnerID string `json:"ownerId"`
 }
 
 type NewEvent struct {
-	ID        string
-	Title     string
-	Day       string
-	Starts    *string
-	Ends      *string
-	AreaID    *string
-	Notes     string
-	Repeat    string
-	Until     *string
-	Checkable bool
+	ID         string
+	Title      string
+	Day        string
+	Starts     *string
+	Ends       *string
+	AreaID     *string
+	Notes      string
+	Repeat     string
+	Until      *string
+	Checkable  bool
+	CalendarID *string
 }
 
 type EventPatch struct {
-	Title     *string
-	Day       *string
-	Times     Optional[[2]string] // Set with a nil Value: all day
-	AreaID    Optional[string]
-	Notes     *string
-	Repeat    *string
-	Until     Optional[string]
-	Checkable *bool
+	Title      *string
+	Day        *string
+	Times      Optional[[2]string] // Set with a nil Value: all day
+	AreaID     Optional[string]
+	Notes      *string
+	Repeat     *string
+	Until      Optional[string]
+	Checkable  *bool
+	CalendarID Optional[string]
 }
 
 const eventColumns = `id::text, title, day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes,
-	repeat, until::text, checkable, checks::text[]`
+	repeat, until::text, checkable, checks::text[], calendar_id::text, owner_id::text`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks)
+	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.CalendarID, &e.OwnerID)
 	return e, err
 }
 
@@ -71,7 +77,9 @@ func validTimes(starts, ends string) error {
 	return nil
 }
 
-func (s *Store) Events(ctx context.Context, sc Scope, from, to string) ([]Event, error) {
+// Events lists the events between from and to: the member's own, and those of the calendar pages they reach: all of
+// them, or (folders not nil, for a guest) those in the folders given.
+func (s *Store) Events(ctx context.Context, sc Scope, from, to string, folders *[]string) ([]Event, error) {
 	if err := validDay(from); err != nil {
 		return nil, err
 	}
@@ -79,10 +87,12 @@ func (s *Store) Events(ctx context.Context, sc Scope, from, to string) ([]Event,
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+eventColumns+` FROM events
-		WHERE vault_id = $3 AND owner_id = $4
+		WHERE vault_id = $3
+		  AND ((calendar_id IS NULL AND owner_id = $4)
+		    OR calendar_id IN (SELECT c.id FROM calendars c WHERE c.vault_id = $3 AND ($5::uuid[] IS NULL OR c.folder_id = ANY($5::uuid[]))))
 		  AND ((repeat = '' AND day BETWEEN $1::date AND $2::date)
 		    OR (repeat <> '' AND day <= $2::date AND (until IS NULL OR until >= $1::date)))
-		ORDER BY day, starts NULLS FIRST, lower(title)`, from, to, sc.VaultID, sc.UserID)
+		ORDER BY day, starts NULLS FIRST, lower(title)`, from, to, sc.VaultID, sc.UserID, folders)
 	if err != nil {
 		return nil, err
 	}
@@ -112,10 +122,10 @@ func (s *Store) CreateEvent(ctx context.Context, sc Scope, in NewEvent) (Event, 
 	if err := checkUntil(repeat, in.Day, in.Until); err != nil {
 		return Event{}, err
 	}
-	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable)
-		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12) RETURNING `+eventColumns,
-		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes, repeat, in.Until, in.Checkable))
-	return e, mapErr(err, "", missingArea)
+	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable, calendar_id)
+		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13) RETURNING `+eventColumns,
+		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes, repeat, in.Until, in.Checkable, in.CalendarID))
+	return e, mapErr(err, "", "the area or the calendar doesn't exist")
 }
 
 func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch EventPatch) (Event, error) {
@@ -171,17 +181,20 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Checkable != nil {
 		u.set("checkable", *patch.Checkable)
 	}
+	if patch.CalendarID.Set {
+		u.set("calendar_id", patch.CalendarID.Value)
+	}
 	if u.empty() {
-		e, err := scanEvent(s.pool.QueryRow(ctx, selectRow("events", ownRow, eventColumns), id, sc.VaultID, sc.UserID))
+		e, err := scanEvent(s.pool.QueryRow(ctx, selectRow("events", eventRow, eventColumns), id, sc.VaultID, sc.UserID))
 		return e, orNotFound(err, "event")
 	}
 	u.raw("updated_at = now()")
-	e, err := scanEvent(s.pool.QueryRow(ctx, u.sql("events", ownRow, eventColumns), u.params(id, sc)...))
-	return e, mapErr(orNotFound(err, "event"), "", missingArea)
+	e, err := scanEvent(s.pool.QueryRow(ctx, u.sql("events", eventRow, eventColumns), u.params(id, sc)...))
+	return e, mapErr(orNotFound(err, "event"), "", "the area or the calendar doesn't exist")
 }
 
 func (s *Store) DeleteEvent(ctx context.Context, sc Scope, id string) error {
-	return deleteRow(ctx, s, "events", ownRow, sc, id, "event")
+	return deleteRow(ctx, s, "events", eventRow, sc, id, "event")
 }
 
 // SetEventDone checks a checkable event off on day, or not.
@@ -193,6 +206,6 @@ func (s *Store) SetEventDone(ctx context.Context, sc Scope, id, day string, done
 			WHEN $5 THEN (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(array_append(checks, $4::date)) AS d)
 			ELSE array_remove(checks, $4::date) END,
 		updated_at = now()
-		WHERE id = $1 AND checkable AND `+ownRow+` RETURNING `+eventColumns, id, sc.VaultID, sc.UserID, day, done))
+		WHERE id = $1 AND checkable AND `+eventRow+` RETURNING `+eventColumns, id, sc.VaultID, sc.UserID, day, done))
 	return e, orNotFound(err, "checkable event")
 }

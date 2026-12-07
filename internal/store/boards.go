@@ -8,11 +8,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Board is a kanban board: columns in order, with stories in them. The last column is where finished stories go.
+// Board is a kanban board: columns in order, with stories in them. Place is "personal" (its owner's own) or "tree" (a
+// page of the vault, in FolderID, nil for the root, for whoever reaches that folder).
 type Board struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	AreaID    *string   `json:"areaId"`
+	Place     string    `json:"place"`
+	FolderID  *string   `json:"folderId"`
+	OwnerID   *string   `json:"ownerId"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -88,11 +92,18 @@ type NewBoard struct {
 	ID     string
 	Name   string
 	AreaID *string
+	// Tree puts the board in the vault's tree, in FolderID (nil: the root)
+	Tree     bool
+	FolderID *string
 }
 
+// BoardPatch changes a board. Move puts it in the tree, in FolderID; Personal takes it out, into its owner's planner.
 type BoardPatch struct {
-	Name   *string
-	AreaID Optional[string]
+	Name     *string
+	AreaID   Optional[string]
+	Move     bool
+	FolderID *string
+	Personal bool
 }
 
 type NewStory struct {
@@ -144,7 +155,7 @@ func validCategory(c string) error {
 }
 
 const (
-	boardColumns  = `id::text, name, area_id::text, created_at, updated_at`
+	boardColumns  = `id::text, name, area_id::text, place, folder_id::text, owner_id::text, created_at, updated_at`
 	columnColumns = `id::text, board_id::text, name, position, category`
 	epicColumns   = `id::text, board_id::text, title, color, description`
 	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, kind, created_at, updated_at`
@@ -153,7 +164,7 @@ const (
 
 func scanBoard(row pgx.Row) (Board, error) {
 	var b Board
-	err := row.Scan(&b.ID, &b.Name, &b.AreaID, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.AreaID, &b.Place, &b.FolderID, &b.OwnerID, &b.CreatedAt, &b.UpdatedAt)
 	return b, err
 }
 
@@ -178,9 +189,12 @@ func scanStory(row pgx.Row) (Story, error) {
 
 func boardTaken(name string) string { return fmt.Sprintf("a board named %q already exists", name) }
 
-func (s *Store) Boards(ctx context.Context, sc Scope) ([]Board, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+boardColumns+` FROM boards WHERE vault_id = $1 AND owner_id = $2 ORDER BY lower(name)`,
-		sc.VaultID, sc.UserID)
+// Boards lists the member's own boards and the vault's board pages: all of them, or (folders not nil, for a guest)
+// those in the folders given.
+func (s *Store) Boards(ctx context.Context, sc Scope, folders *[]string) ([]Board, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+boardColumns+` FROM boards WHERE vault_id = $1
+		AND ((place = 'personal' AND owner_id = $2) OR (place = 'tree' AND ($3::uuid[] IS NULL OR folder_id = ANY($3::uuid[]))))
+		ORDER BY lower(name)`, sc.VaultID, sc.UserID, folders)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +204,7 @@ func (s *Store) Boards(ctx context.Context, sc Scope) ([]Board, error) {
 func (s *Store) Board(ctx context.Context, sc Scope, id string) (BoardDetail, error) {
 	var d BoardDetail
 	var err error
-	if d.Board, err = scanBoard(s.pool.QueryRow(ctx, selectRow("boards", ownRow, boardColumns), id, sc.VaultID, sc.UserID)); err != nil {
+	if d.Board, err = scanBoard(s.pool.QueryRow(ctx, selectRow("boards", pageBoard, boardColumns), id, sc.VaultID, sc.UserID)); err != nil {
 		return d, orNotFound(err, "board")
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+columnColumns+` FROM board_columns WHERE board_id = $1 ORDER BY position`, id)
@@ -260,10 +274,17 @@ func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, 
 		return Board{}, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
-	b, err := scanBoard(tx.QueryRow(ctx, `INSERT INTO boards (id, vault_id, owner_id, name, area_id) VALUES ($1, $2, $3, $4, $5)
-		RETURNING `+boardColumns, newID(in.ID), sc.VaultID, sc.UserID, name, in.AreaID))
+	// Areas are each person's own: a page of the tree has none
+	place := "personal"
+	if in.Tree {
+		place, in.AreaID = "tree", nil
+	} else if in.FolderID != nil {
+		return Board{}, invalid("only a board in the tree is in a folder")
+	}
+	b, err := scanBoard(tx.QueryRow(ctx, `INSERT INTO boards (id, vault_id, owner_id, name, area_id, place, folder_id) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING `+boardColumns, newID(in.ID), sc.VaultID, sc.UserID, name, in.AreaID, place, in.FolderID))
 	if err != nil {
-		return Board{}, mapErr(err, boardTaken(name), missingArea)
+		return Board{}, mapErr(err, boardTaken(name), "the area or the folder doesn't exist")
 	}
 	for i, col := range defaultColumns {
 		if _, err := tx.Exec(ctx, `INSERT INTO board_columns (id, board_id, name, position, category) VALUES ($1, $2, $3, $4, $5)`,
@@ -284,21 +305,27 @@ func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch Boar
 		}
 		u.set("name", name)
 	}
-	if patch.AreaID.Set {
+	if patch.Move {
+		u.raw("place = 'tree', area_id = NULL")
+		u.set("folder_id", patch.FolderID)
+	} else if patch.AreaID.Set {
 		u.set("area_id", patch.AreaID.Value)
 	}
+	if patch.Personal {
+		u.raw("place = 'personal', folder_id = NULL")
+	}
 	if u.empty() {
-		b, err := scanBoard(s.pool.QueryRow(ctx, selectRow("boards", ownRow, boardColumns), id, sc.VaultID, sc.UserID))
+		b, err := scanBoard(s.pool.QueryRow(ctx, selectRow("boards", pageBoard, boardColumns), id, sc.VaultID, sc.UserID))
 		return b, orNotFound(err, "board")
 	}
 	u.raw("updated_at = now()")
-	b, err := scanBoard(s.pool.QueryRow(ctx, u.sql("boards", ownRow, boardColumns), u.params(id, sc)...))
-	return b, mapErr(orNotFound(err, "board"), boardTaken(name), missingArea)
+	b, err := scanBoard(s.pool.QueryRow(ctx, u.sql("boards", pageBoard, boardColumns), u.params(id, sc)...))
+	return b, mapErr(orNotFound(err, "board"), boardTaken(name), "the area or the folder doesn't exist")
 }
 
 // DeleteBoard removes a board with its columns, epics and stories.
 func (s *Store) DeleteBoard(ctx context.Context, sc Scope, id string) error {
-	return deleteRow(ctx, s, "boards", ownRow, sc, id, "board")
+	return deleteRow(ctx, s, "boards", pageBoard, sc, id, "board")
 }
 
 // CreateColumn adds a column at the end of a board, in progress unless category says otherwise.
@@ -315,7 +342,7 @@ func (s *Store) CreateColumn(ctx context.Context, sc Scope, boardID, id, name, c
 	}
 	c, err := scanColumn(s.pool.QueryRow(ctx, `INSERT INTO board_columns (id, board_id, name, position, category)
 		SELECT $4, b.id, $5, (SELECT COALESCE(max(position), 0) + 1 FROM board_columns WHERE board_id = b.id), $6
-		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)
 		RETURNING `+columnColumns, boardID, sc.VaultID, sc.UserID, newID(id), name, category))
 	return c, mapErr(orNotFound(err, "board"), "", "the board doesn't exist")
 }
@@ -379,7 +406,7 @@ func (s *Store) CreateEpic(ctx context.Context, sc Scope, boardID string, in New
 		return Epic{}, err
 	}
 	e, err := scanEpic(s.pool.QueryRow(ctx, `INSERT INTO epics (id, board_id, title, color, description)
-		SELECT $4, b.id, $5, $6, $7 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		SELECT $4, b.id, $5, $6, $7 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)
 		RETURNING `+epicColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), title, color, in.Description))
 	return e, mapErr(orNotFound(err, "board"), "", "the board doesn't exist")
 }
@@ -436,7 +463,7 @@ func (s *Store) CreateStory(ctx context.Context, sc Scope, boardID string, in Ne
 	}
 	st, err := scanStory(s.pool.QueryRow(ctx, `INSERT INTO stories (id, board_id, column_id, epic_id, title, description, due_on, position, kind)
 		SELECT $4, b.id, $5, $6, $7, $8, $9::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $5), $10
-		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)
 		RETURNING `+storyColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), in.ColumnID, in.EpicID, title, in.Description, in.DueOn, kind))
 	return st, mapErr(orNotFound(err, "board"), "", missingColumnOrEpic)
 }
@@ -601,7 +628,7 @@ func (s *Store) CreateLabel(ctx context.Context, sc Scope, boardID, id, name, co
 		return Label{}, err
 	}
 	l, err := scanLabel(s.pool.QueryRow(ctx, `INSERT INTO labels (id, board_id, name, color)
-		SELECT $4, b.id, $5, $6 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		SELECT $4, b.id, $5, $6 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)
 		RETURNING `+labelColumns, boardID, sc.VaultID, sc.UserID, newID(id), name, color))
 	return l, mapErr(orNotFound(err, "board"), labelTaken(name), "")
 }
@@ -679,8 +706,9 @@ func (s *Store) DeleteStory(ctx context.Context, sc Scope, id string) error {
 	return deleteRow(ctx, s, "stories", boardRow, sc, id, "story")
 }
 
-// DueStories lists the stories due between from and to, on every one of the member's boards in the vault.
-func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string) ([]DueStory, error) {
+// DueStories lists the stories due between from and to, on the member's own boards and the board pages they reach
+// (folders as Boards).
+func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string, folders *[]string) ([]DueStory, error) {
 	if err := validDay(from); err != nil {
 		return nil, err
 	}
@@ -691,8 +719,9 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string) ([]Du
 			s.description, s.due_on::text, s.position, s.done_on::text, s.created_at, s.updated_at, b.name,
 			(SELECT c.category = 'done' FROM board_columns c WHERE c.id = s.column_id)
 		FROM stories s JOIN boards b ON b.id = s.board_id
-		WHERE b.vault_id = $3 AND b.owner_id = $4 AND s.due_on BETWEEN $1::date AND $2::date
-		ORDER BY s.due_on, lower(s.title)`, from, to, sc.VaultID, sc.UserID)
+		WHERE b.vault_id = $3 AND s.due_on BETWEEN $1::date AND $2::date
+		  AND ((b.place = 'personal' AND b.owner_id = $4) OR (b.place = 'tree' AND ($5::uuid[] IS NULL OR b.folder_id = ANY($5::uuid[]))))
+		ORDER BY s.due_on, lower(s.title)`, from, to, sc.VaultID, sc.UserID, folders)
 	if err != nil {
 		return nil, err
 	}

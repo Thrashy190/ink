@@ -82,13 +82,13 @@ type Store interface {
 	SetTaskDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Task, error)
 	DeleteTask(ctx context.Context, sc store.Scope, id string) error
 
-	Events(ctx context.Context, sc store.Scope, from, to string) ([]store.Event, error)
+	Events(ctx context.Context, sc store.Scope, from, to string, folders *[]string) ([]store.Event, error)
 	CreateEvent(ctx context.Context, sc store.Scope, in store.NewEvent) (store.Event, error)
 	UpdateEvent(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, error)
 	DeleteEvent(ctx context.Context, sc store.Scope, id string) error
 	SetEventDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Event, error)
 
-	Boards(ctx context.Context, sc store.Scope) ([]store.Board, error)
+	Boards(ctx context.Context, sc store.Scope, folders *[]string) ([]store.Board, error)
 	Board(ctx context.Context, sc store.Scope, id string) (store.BoardDetail, error)
 	CreateBoard(ctx context.Context, sc store.Scope, in store.NewBoard) (store.Board, error)
 	UpdateBoard(ctx context.Context, sc store.Scope, id string, patch store.BoardPatch) (store.Board, error)
@@ -102,7 +102,12 @@ type Store interface {
 	CreateStory(ctx context.Context, sc store.Scope, boardID string, in store.NewStory) (store.Story, error)
 	UpdateStory(ctx context.Context, sc store.Scope, id string, patch store.StoryPatch) (store.Story, error)
 	DeleteStory(ctx context.Context, sc store.Scope, id string) error
-	DueStories(ctx context.Context, sc store.Scope, from, to string) ([]store.DueStory, error)
+	DueStories(ctx context.Context, sc store.Scope, from, to string, folders *[]string) ([]store.DueStory, error)
+	Calendars(ctx context.Context, sc store.Scope, folders *[]string) ([]store.Calendar, error)
+	CreateCalendar(ctx context.Context, sc store.Scope, in store.NewCalendar) (store.Calendar, error)
+	UpdateCalendar(ctx context.Context, sc store.Scope, id string, p store.CalendarPatch) (store.Calendar, error)
+	DeleteCalendar(ctx context.Context, sc store.Scope, id string) error
+	PageOf(ctx context.Context, vaultID, kind, id string) (store.Page, error)
 	TodayStories(ctx context.Context, sc store.Scope, day string) ([]store.DueStory, error)
 	CreateLabel(ctx context.Context, sc store.Scope, boardID, id, name, color string) (store.Label, error)
 	UpdateLabel(ctx context.Context, sc store.Scope, id string, name, color *string) (store.Label, error)

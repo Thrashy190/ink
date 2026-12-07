@@ -173,7 +173,7 @@ func (a Access) FolderRole(id *string) Role {
 
 // Filter keeps what the guest reaches. What was shared shows at the root: the folders above it stay hidden.
 func (a Access) Filter(t Tree) Tree {
-	out := Tree{Folders: []Folder{}, Notes: []Note{}, Attachments: []Attachment{}}
+	out := Tree{Folders: []Folder{}, Notes: []Note{}, Attachments: []Attachment{}, Boards: []Board{}, Calendars: []Calendar{}}
 	for _, f := range t.Folders {
 		if a.Folders[f.ID] == "" {
 			continue
@@ -192,11 +192,30 @@ func (a Access) Filter(t Tree) Tree {
 		}
 		out.Notes = append(out.Notes, n)
 	}
-	// Attachments come with the folders they are in
+	// Attachments and pages come with the folders they are in
 	for _, f := range t.Attachments {
 		if a.FolderRole(f.FolderID) != "" {
 			out.Attachments = append(out.Attachments, f)
 		}
 	}
+	for _, b := range t.Boards {
+		if a.FolderRole(b.FolderID) != "" {
+			out.Boards = append(out.Boards, b)
+		}
+	}
+	for _, c := range t.Calendars {
+		if a.FolderRole(c.FolderID) != "" {
+			out.Calendars = append(out.Calendars, c)
+		}
+	}
 	return out
+}
+
+// FolderList is the folders the guest reaches, for listing pages and events in them.
+func (a Access) FolderList() *[]string {
+	list := make([]string, 0, len(a.Folders))
+	for id := range a.Folders {
+		list = append(list, id)
+	}
+	return &list
 }

@@ -1,6 +1,9 @@
 // Areas, tasks, events and boards: read with react-query, changed through the functions below. Changes show at once
 // (the cached lists are updated before the server answers) and are put right by a refetch if the server disagrees.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { shownEvent } from "../lib/calendars";
+import { PALETTE } from "../lib/palette";
 import { api, errorMessage, type StoryPatch, type TaskPatch } from "../lib/api";
 import { newId } from "../lib/folders";
 import { queryClient } from "../lib/query";
@@ -25,6 +28,14 @@ export const useTasks = (from: Day, to: Day) =>
   useQuery({ queryKey: keys.tasks(from, to), queryFn: () => api.tasks(from, to), placeholderData: keepPreviousData });
 export const useEvents = (from: Day, to: Day) =>
   useQuery({ queryKey: keys.events(from, to), queryFn: () => api.events(from, to), placeholderData: keepPreviousData });
+/** The events between from and to that show where the person is: on a calendar page, its own; elsewhere, those of
+ * every calendar not hidden. */
+export function useShownEvents(from: Day, to: Day): CalendarEvent[] | undefined {
+  const data = useEvents(from, to).data;
+  const page = useVault((s) => (s.view === "calendar" ? s.activeCalendarId : null));
+  const hidden = useVault((s) => s.hiddenCalendars);
+  return useMemo(() => data?.filter((e) => shownEvent(e, page, hidden)), [data, page, hidden]);
+}
 export const useBoards = () => useQuery({ queryKey: keys.boards, queryFn: api.boards });
 export const useBoard = (id: string | null) =>
   useQuery({ queryKey: keys.board(id ?? ""), queryFn: () => api.board(id!), enabled: !!id });
@@ -59,7 +70,7 @@ const without = (id: string) => <T extends { id: string }>(list: T[]) => list.fi
 
 // ---- Areas ----
 
-export const AREA_COLORS = ["#4aaeaf", "#d4707f", "#c98f7e", "#c9a66e", "#9aa58c", "#8fa3b8", "#9b9fc4", "#b38fa8"];
+export const AREA_COLORS = PALETTE;
 
 export async function createArea(name: string, color: string): Promise<Area | null> {
   const area = await attempt(() => api.createArea({ id: newId(), name, color }), [keys.areas]);
@@ -139,18 +150,24 @@ export async function deleteEvent(event: CalendarEvent) {
 
 // ---- Boards ----
 
-export async function createBoard(name: string, areaId: string | null): Promise<Board | null> {
-  const board = await attempt(() => api.createBoard({ id: newId(), name, areaId }), [keys.boards]);
+/** Makes a board: the person's own, or (page given) a page of the tree in page.folderId. */
+export async function createBoard(name: string, areaId: string | null, page?: { folderId: string | null }): Promise<Board | null> {
+  const body = page ? { id: newId(), name, areaId: null, place: "tree" as const, folderId: page.folderId } : { id: newId(), name, areaId };
+  const board = await attempt(() => api.createBoard(body), [keys.boards]);
   if (board) {
     queryClient.setQueryData<Board[]>(keys.boards, (list) => [...(list ?? []), board]);
+    if (page) useVault.getState().upsertPage("board", board);
     useVault.getState().openBoard(board.id);
   }
   return board;
 }
 
-export async function updateBoard(board: Board, patch: { name?: string; areaId?: string | null }): Promise<string | null> {
+/** Renames a board, changes its area, or moves it: into the tree (folderId), within it, or out to its owner's own
+ * (place "personal"). */
+export async function updateBoard(board: Board, patch: { name?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }): Promise<string | null> {
   try {
-    await api.updateBoard(board.id, patch);
+    const changed = await api.updateBoard(board.id, patch);
+    if (changed.place === "tree" || board.place === "tree") useVault.getState().upsertPage("board", changed);
     return null;
   } catch (err) {
     return errorMessage(err);
@@ -160,9 +177,10 @@ export async function updateBoard(board: Board, patch: { name?: string; areaId?:
   }
 }
 
-export async function deleteBoard(board: Board) {
+export async function deleteBoard(board: Pick<Board, "id">) {
   queryClient.setQueryData<Board[]>(keys.boards, (list) => list?.filter((b) => b.id !== board.id));
   useVault.getState().forgetBoard(board.id);
+  useVault.getState().removePage("board", board.id);
   await attempt(() => api.deleteBoard(board.id), [keys.boards, ["due"]]);
 }
 
