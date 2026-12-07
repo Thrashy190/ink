@@ -8,7 +8,7 @@ import { ui } from "../lib/ui";
 import { useSession } from "../stores/session";
 import { changeRoutine, createEvent, deleteEvent, deleteRoutineDays, updateEvent } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
-import { ColorPicker, Field, Modal } from "./forms";
+import { ColorPicker, Field, Modal, TimeField } from "./forms";
 import { RepeatField } from "./RepeatField";
 
 export interface EventDraft {
@@ -195,24 +195,23 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
         )}
         {!allDay && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Starts">
-              <input
-                type="time"
-                className={ui.textField}
+            <div className={ui.label}>
+              Starts
+              <TimeField
+                label="Starts"
                 value={starts}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (!next) return;
+                onChange={(next) => {
                   // Keep the length when the start moves
                   const length = Math.max(15, minutes(ends) - minutes(starts));
                   setStarts(next);
                   setEnds(clock(Math.min(minutes(next) + length, 23 * 60 + 59)));
                 }}
               />
-            </Field>
-            <Field label="Ends">
-              <input type="time" className={ui.textField} value={ends} onChange={(e) => e.target.value && setEnds(e.target.value)} />
-            </Field>
+            </div>
+            <div className={ui.label}>
+              Ends
+              <TimeField label="Ends" value={ends} min={starts} onChange={setEnds} />
+            </div>
           </div>
         )}
         <RepeatField

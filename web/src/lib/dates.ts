@@ -99,5 +99,20 @@ export function showSpan(from: string, to: string, style: ClockStyle): string {
   return half(from) === half(to) ? `${twelve(from)}–${twelve(to)} ${half(to)}` : `${showTime(from, style)}–${showTime(to, style)}`;
 }
 
+/** A time as someone types it, on either clock: "9", "930", "9:30", "21:30", "9:30 pm", "9p", "12am". Null when it
+ * is not one. */
+export function parseTime(text: string): string | null {
+  const m = /^(\d{1,2})(?::?(\d{2}))?\s*(a|am|p|pm)?$/.exec(text.trim().toLowerCase().replace(/\./g, ""));
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const mins = m[2] ? Number(m[2]) : 0;
+  if (mins > 59) return null;
+  if (m[3]) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (m[3].startsWith("p") ? 12 : 0);
+  } else if (hour > 23) return null;
+  return clock(hour * 60 + mins);
+}
+
 /** The mark of an hour on a day's grid: "13:00", or "1 PM". */
 export const showHour = (hour: number, style: ClockStyle) => (style === "24h" ? clock(hour * 60) : `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`);

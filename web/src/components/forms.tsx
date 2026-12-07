@@ -1,7 +1,9 @@
 import { Check, X } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { clock, parseTime } from "../lib/dates";
 import { cx, ui } from "../lib/ui";
+import { useClock } from "../stores/me";
 import { IconButton } from "./ui";
 
 /** A dialog over the app. Escape and a click outside close it. */
@@ -137,5 +139,107 @@ export function EditableText({ value, onSave, className, label }: { value: strin
       }}
       className={cx("min-w-0 rounded bg-transparent outline-1 outline-line-strong", className)}
     />
+  );
+}
+
+const QUARTERS = Array.from({ length: 96 }, (_, i) => clock(i * 15));
+
+/** A time of day ("09:30") shown and picked on the person's own clock, 12 or 24 hours, whatever the browser's language:
+ * typed ("930", "9:30 pm") or chosen from the quarters of the day. */
+export function TimeField({ value, onChange, label, min }: { value: string; onChange: (v: string) => void; label?: string; min?: string }) {
+  const { time } = useClock();
+  const [text, setText] = useState(time(value));
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  // Whether the arrows chose the quarter lit since anything was typed: Enter takes it then, and what was typed otherwise
+  const [arrowed, setArrowed] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const id = useId();
+  useEffect(() => setText(time(value)), [value, time]);
+  const choices = min ? QUARTERS.filter((q) => q > min) : QUARTERS;
+  // Opened, the list shows the time chosen, or the quarter after it
+  useEffect(() => {
+    if (!open) return;
+    const at = Math.max(0, choices.findIndex((q) => q >= value));
+    setActive(at);
+    list.current?.children[at]?.scrollIntoView({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  useEffect(() => {
+    if (open && active >= 0) list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
+  const pick = (v: string) => {
+    setOpen(false);
+    setArrowed(false);
+    setText(time(v));
+    if (v !== value) onChange(v);
+  };
+  const commit = () => {
+    const v = parseTime(text);
+    if (v) pick(v);
+    else (setText(time(value)), setOpen(false));
+  };
+  return (
+    <div className="relative">
+      <input
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={`${id}-times`}
+        aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
+        className={ui.textField}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setArrowed(false);
+          setOpen(true);
+        }}
+        onFocus={(e) => e.target.select()}
+        onClick={() => setOpen(true)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!open) return setOpen(true);
+            setArrowed(true);
+            setActive((a) => Math.max(0, Math.min(choices.length - 1, a + (e.key === "ArrowDown" ? 1 : -1))));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (open && arrowed && active >= 0) pick(choices[active]);
+            else commit();
+          } else if (e.key === "Escape" && open) {
+            e.stopPropagation();
+            e.nativeEvent.stopImmediatePropagation();
+            setOpen(false);
+            setText(time(value));
+          }
+        }}
+      />
+      {open && (
+        <ul
+          ref={list}
+          id={`${id}-times`}
+          role="listbox"
+          aria-label={label ? `${label}: times` : "Times"}
+          className={cx(ui.popover, "absolute inset-x-0 top-full z-10 mt-1 max-h-52 overflow-y-auto p-1")}
+          // Keeps the field focused, so choosing does not blur it first
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {choices.map((q, i) => (
+            <li
+              key={q}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => pick(q)}
+              className={cx("cursor-pointer rounded px-2 py-1 font-mono text-[13px] text-soft aria-selected:bg-hover aria-selected:text-fg", q === value && "text-accent")}
+            >
+              {time(q)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

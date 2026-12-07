@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addMonths, formatDays, monthGrid, relativeDay, showHour, showSpan, showTime, startOfWeek, weekday, weekDays, weekOrder } from "./dates";
+import { addDays, addMonths, formatDays, monthGrid, parseTime, relativeDay, showHour, showSpan, showTime, startOfWeek, weekday, weekDays, weekOrder } from "./dates";
 import { occurs } from "./recurrence";
 import { doneOn, groupByArea, isOverdue, occursOn, onDay } from "./tasks";
 import type { Area, Task } from "./types";
@@ -70,6 +70,16 @@ describe("dates", () => {
     expect(relativeDay("2026-12-07", "2026-12-07")).toBe("Today");
     expect(relativeDay("2026-12-06", "2026-12-07")).toBe("Yesterday");
     expect(relativeDay("2026-12-01", "2026-12-07")).toBe("Dec 1");
+  });
+
+  it("reads times as they are typed, on either clock", () => {
+    const read = (text: string) => parseTime(text);
+    expect(["9", "09", "9:00", "900", "9am", "9 AM", "9:00 a.m."].map(read)).toEqual(Array(7).fill("09:00"));
+    expect(["21:30", "2130", "9:30 pm", "9:30p"].map(read)).toEqual(Array(4).fill("21:30"));
+    expect(read("12am")).toBe("00:00");
+    expect(read("12 pm")).toBe("12:00");
+    expect(read("0:15")).toBe("00:15");
+    expect(["", "24:00", "9:60", "13pm", "0am", "noon", "9:5"].map(read)).toEqual(Array(7).fill(null));
   });
 
   it("names a week as shortly as it reads", () => {
