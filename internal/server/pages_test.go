@@ -146,7 +146,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("no scope: %d, want 400", code)
 	}
 
-		var tree treeResponse
+	var tree treeResponse
 	k.call(gb, "GET", v+"/tree", nil, &tree)
 	if len(tree.Boards) != 1 || len(tree.Calendars) != 1 {
 		t.Errorf("the guest's tree: %d boards, %d calendars", len(tree.Boards), len(tree.Calendars))
