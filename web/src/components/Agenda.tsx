@@ -29,6 +29,7 @@ export function DailyNoteCard({ day }: { day: Day }) {
   // Daily notes are kept in a folder at the root of the vault
   const canWrite = useVault((s) => mayCreateIn(null, s));
   const preview = note ? note.content.split("\n").map(plainLine).filter(Boolean).slice(0, 3).join(" ") : "";
+  const folder = useVault((s) => s.settings.daily?.folder ?? "Daily notes");
   // A reader can open the day's note, not start one
   if (!note && !canWrite) return null;
   return (
@@ -43,7 +44,7 @@ export function DailyNoteCard({ day }: { day: Day }) {
           <NotePencil className="size-4 text-muted" />
           {note ? note.title : `Write about ${formatDay(day, "dayMonth")}`}
         </span>
-        <span className="mt-1 line-clamp-2 block text-[13px] text-muted">{note ? preview || "Empty so far." : "A note for this day, kept in Daily notes."}</span>
+        <span className="mt-1 line-clamp-2 block text-[13px] text-muted">{note ? preview || "Empty so far." : `A note for this day, kept in ${folder}.`}</span>
       </button>
     </section>
   );

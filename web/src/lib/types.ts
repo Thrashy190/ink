@@ -161,6 +161,10 @@ export interface AttachmentPlace {
 
 export interface VaultSettings {
   attachments: AttachmentPlace & { rules?: (AttachmentPlace & { folderId: string })[] };
+  /** What new notes start with in a folder and those inside it (lib/templates.ts). */
+  templates?: { folderId: string; content: string }[];
+  /** Where each day's note goes (a folder's path), how it is titled, and what it starts with. */
+  daily?: { folder: string; format: string; template: string };
   /** The largest attachment Ink accepts, in megabytes (from the server, not a vault setting). */
   uploadMaxMB?: number;
 }

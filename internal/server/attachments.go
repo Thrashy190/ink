@@ -169,7 +169,11 @@ func (h *handlers) deleteAttachment(c *gin.Context) {
 // vaultSettings answers with the vault's settings, and the largest attachment this Ink accepts.
 func (h *handlers) vaultSettings(c *gin.Context) {
 	s, err := h.store.VaultSettings(c.Request.Context(), scopeOf(c))
-	respond(c, http.StatusOK, gin.H{"attachments": s.Attachments, "uploadMaxMB": h.uploadMax >> 20}, err)
+	// All of them, and the largest attachment the server takes
+	respond(c, http.StatusOK, struct {
+		store.VaultSettings
+		UploadMaxMB int64 `json:"uploadMaxMB"`
+	}{s, h.uploadMax >> 20}, err)
 }
 
 func (h *handlers) setVaultSettings(c *gin.Context) {

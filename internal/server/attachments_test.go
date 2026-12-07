@@ -53,6 +53,21 @@ func TestAttachments(t *testing.T) {
 	k.call(ada, "POST", "/api/vaults/"+v+"/folders", map[string]string{"name": "Shared"}, &shared)
 	k.call(ada, "POST", "/api/vaults/"+v+"/folders", map[string]string{"name": "Private"}, &private)
 
+	// The vault's settings come back whole: attachments, templates and daily notes, and the largest upload
+	k.call(ada, "PUT", "/api/vaults/"+v+"/settings", map[string]any{
+		"attachments": map[string]any{"where": "root"},
+		"templates":   []map[string]string{{"folderId": shared.ID, "content": "## Agenda"}},
+		"daily":       map[string]string{"folder": "Journal", "format": "D MMMM YYYY"},
+	}, nil)
+	var settings struct {
+		store.VaultSettings
+		UploadMaxMB int `json:"uploadMaxMB"`
+	}
+	k.call(ada, "GET", "/api/vaults/"+v+"/settings", nil, &settings)
+	if len(settings.Templates) != 1 || settings.Daily.Folder != "Journal" || settings.Attachments.Where != "root" || settings.UploadMaxMB != 0 {
+		t.Errorf("the vault's settings read back: %+v", settings)
+	}
+
 	var photo store.Attachment
 	if code := k.upload(ada, v, private.ID, "../../etc/photo.PNG", pngBytes, &photo); code != http.StatusCreated {
 		t.Fatalf("uploading a PNG: %d", code)

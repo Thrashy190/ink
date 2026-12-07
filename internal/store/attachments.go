@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Thrashy190/ink/internal/markdown"
+
+	"github.com/google/uuid"
 )
 
 // Attachment is an image or a PDF in a vault's tree. Its file is on disk (internal/files).
@@ -159,7 +161,29 @@ func (s *Store) AttachmentExists(ctx context.Context, vaultID, id string) (bool,
 // VaultSettings are what a vault's owners choose for it.
 type VaultSettings struct {
 	Attachments AttachmentPlace `json:"attachments"`
+	// Templates are what new notes start with in a folder and the folders inside it; the nearest one wins
+	Templates []NoteTemplate `json:"templates"`
+	// Daily is where each day's note goes, how it is titled and what it starts with
+	Daily DailyNotes `json:"daily"`
 }
+
+// NoteTemplate is the text new notes in a folder start with. {{title}}, {{date}} (2026-12-07) and {{time}} (14:30)
+// become the note's, the browser's, when the note is made.
+type NoteTemplate struct {
+	FolderID string `json:"folderId"`
+	Content  string `json:"content"`
+}
+
+// DailyNotes: the path of the folder they go in, how their titles read ("YYYY-MM-DD", "DD-MM-YYYY", "MM-DD-YYYY",
+// "D MMMM YYYY" or "MMMM D, YYYY"), and the text each starts with, with the same placeholders as a template.
+type DailyNotes struct {
+	Folder   string `json:"folder"`
+	Format   string `json:"format"`
+	Template string `json:"template"`
+}
+
+// MaxTemplate is how long a template may be, in characters.
+const MaxTemplate = 20000
 
 // AttachmentPlace says where new attachments go: "root"; "same" (the note's folder); "subfolder" (a folder named
 // Subfolder inside the note's folder); or "folder" (the folder at path Folder, such as "Attachments" or
@@ -179,7 +203,11 @@ type FolderRule struct {
 }
 
 // DefaultSettings are a vault's settings until its owners change them: attachments in a folder called Attachments.
-var DefaultSettings = VaultSettings{Attachments: AttachmentPlace{Where: "folder", Folder: "Attachments", Subfolder: "attachments"}}
+var DefaultSettings = VaultSettings{
+	Attachments: AttachmentPlace{Where: "folder", Folder: "Attachments", Subfolder: "attachments"},
+	Templates:   []NoteTemplate{},
+	Daily:       DailyNotes{Folder: "Daily notes", Format: "YYYY-MM-DD"},
+}
 
 func validPlace(where, subfolder, folder string) error {
 	switch where {
@@ -210,6 +238,15 @@ func (s *Store) VaultSettings(ctx context.Context, sc Scope) (VaultSettings, err
 	if out.Attachments.Where == "" {
 		out.Attachments = DefaultSettings.Attachments
 	}
+	if out.Templates == nil {
+		out.Templates = []NoteTemplate{}
+	}
+	if out.Daily.Folder == "" {
+		out.Daily.Folder = DefaultSettings.Daily.Folder
+	}
+	if out.Daily.Format == "" {
+		out.Daily.Format = DefaultSettings.Daily.Format
+	}
 	return out, nil
 }
 
@@ -222,6 +259,34 @@ func (s *Store) SetVaultSettings(ctx context.Context, sc Scope, v VaultSettings)
 		if err := validPlace(r.Where, r.Subfolder, r.Folder); err != nil {
 			return VaultSettings{}, err
 		}
+	}
+	seen := map[string]bool{}
+	for _, t := range v.Templates {
+		if uuid.Validate(t.FolderID) != nil || seen[t.FolderID] {
+			return VaultSettings{}, invalid("a template is for one folder, once")
+		}
+		if len([]rune(t.Content)) > MaxTemplate || len([]rune(v.Daily.Template)) > MaxTemplate {
+			return VaultSettings{}, invalid("a template is up to 20,000 characters")
+		}
+		seen[t.FolderID] = true
+	}
+	if v.Templates == nil {
+		v.Templates = []NoteTemplate{}
+	}
+	switch v.Daily.Format {
+	case "", "YYYY-MM-DD", "DD-MM-YYYY", "MM-DD-YYYY", "D MMMM YYYY", "MMMM D, YYYY":
+	default:
+		return VaultSettings{}, invalid("daily notes are titled like 2026-12-07, 07-12-2026, 12-07-2026, 7 December 2026 or December 7, 2026")
+	}
+	v.Daily.Folder = strings.Trim(strings.TrimSpace(v.Daily.Folder), "/")
+	if v.Daily.Folder == "" {
+		v.Daily.Folder = DefaultSettings.Daily.Folder
+	}
+	if v.Daily.Format == "" {
+		v.Daily.Format = DefaultSettings.Daily.Format
+	}
+	if len([]rune(v.Daily.Template)) > MaxTemplate {
+		return VaultSettings{}, invalid("a template is up to 20,000 characters")
 	}
 	raw, _ := json.Marshal(v)
 	if _, err := s.pool.Exec(ctx, `UPDATE vaults SET settings = $2, updated_at = now() WHERE id = $1`, sc.VaultID, raw); err != nil {

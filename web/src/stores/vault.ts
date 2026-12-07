@@ -10,6 +10,7 @@ import type { Attachment, Board, Calendar, Diagram, Folder, GraphSettings, Guest
 import { PALETTE } from "../lib/palette";
 import { queryClient } from "../lib/query";
 import { useMe } from "./me";
+import { fillTemplate, templateFor } from "../lib/templates";
 
 type Status = "loading" | "ready" | "error";
 
@@ -95,6 +96,7 @@ interface VaultState {
   refreshTree(): Promise<void>;
   /** Forgets the vault that was open, before another one opens. */
   reset(role: VaultRole): void;
+  /** Makes a note; without content, it starts with its folder's template, if there is one. */
   createNote(opts?: { title?: string; folderId?: string | null; content?: string; focus?: FocusTarget }): Promise<Note | null>;
   /** The open note's text, from its editor (typed here, or arriving from the server). */
   setContent(id: string, content: string): void;
@@ -132,7 +134,8 @@ interface VaultState {
   renameAttachment(id: string, name: string): Promise<string | null>;
   moveAttachment(id: string, folderId: string | null): Promise<void>;
   deleteAttachment(id: string): Promise<void>;
-  setSettings(settings: VaultSettings): Promise<string | null>;
+  /** Changes some of the vault's settings, keeping the rest. */
+  setSettings(patch: Partial<VaultSettings>): Promise<string | null>;
   setShowAttachments(show: boolean): void;
   setShowRoutines(show: boolean): void;
   /** Resolves to an error message, or null when the rename worked. */
@@ -499,15 +502,16 @@ export const useVault = create<VaultState>()(
           set({ ...initialData, ...defaultLayout, role, canWrite: role === "owner" || role === "editor", guest: null, shared: {} });
         },
 
-        async createNote({ title, folderId = null, content = "", focus = "title" } = {}) {
+        async createNote({ title, folderId = null, content, focus = "title" } = {}) {
           if (!mayCreateIn(folderId)) {
             get().toast(get().guest ? chooseShared : readOnly);
             return null;
           }
           const finalTitle = uniqueTitle(get().notes, sanitizeTitle(title ?? "") || "Untitled");
+          const template = content === undefined ? templateFor(folderId, get().settings, get().folders) : null;
           const still = sameVault();
           try {
-            const note = await api.createNote({ id: newId(), title: finalTitle, folderId, content });
+            const note = await api.createNote({ id: newId(), title: finalTitle, folderId, content: content ?? (template ? fillTemplate(template, finalTitle) : "") });
             if (!still()) return null;
             set((s) => ({ notes: { ...s.notes, [note.id]: note }, structureVersion: s.structureVersion + 1 }));
             expandTo(folderId);
@@ -750,9 +754,10 @@ export const useVault = create<VaultState>()(
           }
         },
 
-        async setSettings(settings) {
+        async setSettings(patch) {
           try {
-            const saved = await api.setSettings(settings);
+            const { uploadMaxMB: _, ...current } = get().settings;
+            const saved = await api.setSettings({ ...current, ...patch });
             set((s) => ({ settings: { ...saved, uploadMaxMB: s.settings.uploadMaxMB } }));
             return null;
           } catch (err) {

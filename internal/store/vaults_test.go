@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -240,5 +241,36 @@ func TestPins(t *testing.T) {
 	must[[]Pin](t)(st.SetPins(ctx, ada, nil))
 	if got := must[[]Pin](t)(st.Pins(ctx, ada)); len(got) != 0 {
 		t.Errorf("after unpinning everything: %v", got)
+	}
+}
+
+// A vault's owners choose what new notes start with in each folder, and how daily notes are made.
+func TestNoteTemplatesAndDailyNotes(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	got := must[VaultSettings](t)(st.VaultSettings(ctx, sc))
+	if got.Daily != (DailyNotes{Folder: "Daily notes", Format: "YYYY-MM-DD"}) || len(got.Templates) != 0 {
+		t.Errorf("a vault's settings before anyone chose: %+v", got)
+	}
+	meetings := "6f1c2a3e-8b4d-4c5e-9f60-718293a4b5c6"
+	got.Templates = []NoteTemplate{{FolderID: meetings, Content: "## Attendees\n\n## Decisions\n\n## To do\n- [ ] "}}
+	got.Daily = DailyNotes{Folder: " /Journal/Days/ ", Format: "D MMMM YYYY", Template: "# {{title}}\n"}
+	saved := must[VaultSettings](t)(st.SetVaultSettings(ctx, sc, got))
+	if saved.Daily.Folder != "Journal/Days" {
+		t.Errorf("the daily folder is kept as %q, want it tidied", saved.Daily.Folder)
+	}
+	if back := must[VaultSettings](t)(st.VaultSettings(ctx, sc)); len(back.Templates) != 1 || back.Daily.Format != "D MMMM YYYY" || back.Attachments.Where == "" {
+		t.Errorf("read back: %+v", back)
+	}
+	for name, bad := range map[string]VaultSettings{
+		"a template for the same folder twice": {Attachments: got.Attachments, Templates: []NoteTemplate{{FolderID: meetings}, {FolderID: meetings}}},
+		"a template for no folder":             {Attachments: got.Attachments, Templates: []NoteTemplate{{FolderID: "meetings"}}},
+		"a title format that is none":          {Attachments: got.Attachments, Daily: DailyNotes{Format: "YY/M/D"}},
+		"a template too long":                  {Attachments: got.Attachments, Daily: DailyNotes{Template: strings.Repeat("x", MaxTemplate+1)}},
+	} {
+		if _, err := st.SetVaultSettings(ctx, sc, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

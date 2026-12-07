@@ -3,6 +3,7 @@ import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
 import { type CommandId, COMMANDS, comboFor, comboOf, parseShortcuts, showCombo, writeShortcuts } from "../lib/shortcuts";
+import { DAILY_FORMATS, dailyTitle } from "../lib/templates";
 import type { ClockStyle, WeekStart } from "../lib/dates";
 import type { Accent, Theme } from "../lib/theme";
 import type { AttachmentPlace, StartScreen, UserSettings, VaultSettings } from "../lib/types";
@@ -84,6 +85,14 @@ export function SettingsView() {
 
         <Section title="Attachments" note={`Images (PNG, JPEG, GIF, WebP) and PDFs, up to ${settings.uploadMaxMB ?? 10} MB each. Drop or paste them in a note, or type /file. They show where they are written as ![[name]].`}>
           <AttachmentSettings settings={settings} editable={owner} />
+        </Section>
+
+        <Section title="Daily notes" note="One note for each day, opened from Today and the calendar. {{title}}, {{date}} and {{time}} in the template become the note's title and the moment it is made.">
+          <DailySettings settings={settings} editable={owner} />
+        </Section>
+
+        <Section title="Note templates" note="What new notes start with in a folder and in the folders inside it; the nearest one wins. {{date}} and {{time}} work here too, and {{title}} is the title a note has when it is made (Untitled, for a new note you name after).">
+          <TemplateSettings settings={settings} editable={owner} />
         </Section>
 
         <Section title="Just for you" note="Kept with your account, in every vault.">
@@ -323,6 +332,122 @@ function PlaceFields({ place, onChange, disabled, label }: { place: AttachmentPl
 }
 
 /** Where new attachments go, and the folders with a place of their own. */
+const DAILY_EXAMPLE = "2026-12-07";
+
+function DailySettings({ settings, editable }: { settings: VaultSettings; editable: boolean }) {
+  const saved = settings.daily ?? { folder: "Daily notes", format: "YYYY-MM-DD", template: "" };
+  const [draft, setDraft] = useState(saved);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  if (!editable) return <p className="text-[14px] text-soft">Kept in {saved.folder}, titled like {dailyTitle(DAILY_EXAMPLE, saved.format)}.</p>;
+  return (
+    <>
+      <label className="flex items-center gap-2.5 text-[14px] text-soft">
+        <span className="w-40 shrink-0">Folder</span>
+        <input className={cx(ui.textField, "max-w-72")} value={draft.folder} onChange={(e) => setDraft({ ...draft, folder: e.target.value })} placeholder="Daily notes" />
+      </label>
+      <label className="flex items-center gap-2.5 text-[14px] text-soft">
+        <span className="w-40 shrink-0">Titled like</span>
+        <select className={ui.select} value={draft.format} onChange={(e) => setDraft({ ...draft, format: e.target.value })}>
+          {DAILY_FORMATS.map((f) => (
+            <option key={f} value={f}>
+              {dailyTitle(DAILY_EXAMPLE, f)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1.5 text-[14px] text-soft">
+        Each starts with
+        <textarea className={cx(ui.textarea, "min-h-28 font-mono text-[13px]")} value={draft.template} onChange={(e) => setDraft({ ...draft, template: e.target.value })} placeholder={"## Plan\n\n## Notes\n"} />
+      </label>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          className={ui.primary}
+          disabled={!changed}
+          onClick={async () => {
+            const err = await useVault.getState().setSettings({ daily: draft });
+            setNote(err ? { text: err, error: true } : { text: "Saved. Daily notes already made keep their titles." });
+          }}
+        >
+          Save
+        </button>
+        {note && <span className={cx("text-[13px]", note.error ? "text-danger" : "text-muted")}>{note.text}</span>}
+      </div>
+    </>
+  );
+}
+
+function TemplateSettings({ settings, editable }: { settings: VaultSettings; editable: boolean }) {
+  const folders = useVault((s) => s.folders);
+  const saved = settings.templates ?? [];
+  const [draft, setDraft] = useState(saved);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  const pathOf = (id: string) => folderPath(id, folders).join(" / ") || "(a deleted folder)";
+  const free = Object.values(folders)
+    .filter((f) => !draft.some((t) => t.folderId === f.id))
+    .sort((a, b) => pathOf(a.id).localeCompare(pathOf(b.id)));
+  if (!editable) {
+    return saved.length ? (
+      <div className="grid gap-1 text-[14px] text-soft">
+        {saved.map((t) => (
+          <p key={t.folderId}>New notes in {pathOf(t.folderId)} start with a template.</p>
+        ))}
+      </div>
+    ) : (
+      <p className="text-[14px] text-muted">No folder has a template.</p>
+    );
+  }
+  return (
+    <>
+      {draft.map((t, i) => (
+        <div key={t.folderId} className="grid gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="flex-1 truncate text-[14px] text-soft">{pathOf(t.folderId)}</span>
+            <IconButton icon={Trash} label={`Remove the template of ${pathOf(t.folderId)}`} onClick={() => setDraft(draft.filter((_, j) => j !== i))} />
+          </div>
+          <textarea
+            aria-label={`Template for ${pathOf(t.folderId)}`}
+            className={cx(ui.textarea, "min-h-28 font-mono text-[13px]")}
+            value={t.content}
+            onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)))}
+          />
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-3">
+        {free.length > 0 && (
+          <select
+            aria-label="Give a folder a template"
+            className={ui.select}
+            value=""
+            onChange={(e) => e.target.value && setDraft([...draft, { folderId: e.target.value, content: "## Attendees\n\n## Decisions\n\n## To do\n- [ ] " }])}
+          >
+            <option value="">Give a folder a template…</option>
+            {free.map((f) => (
+              <option key={f.id} value={f.id}>
+                {pathOf(f.id)}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          className={ui.primary}
+          disabled={!changed}
+          onClick={async () => {
+            const err = await useVault.getState().setSettings({ templates: draft });
+            setNote(err ? { text: err, error: true } : { text: "Saved." });
+          }}
+        >
+          Save
+        </button>
+        {note && <span className={cx("text-[13px]", note.error ? "text-danger" : "text-muted")}>{note.text}</span>}
+      </div>
+    </>
+  );
+}
+
 function AttachmentSettings({ settings, editable }: { settings: VaultSettings; editable: boolean }) {
   const folders = useVault((s) => s.folders);
   const [draft, setDraft] = useState(settings.attachments);
