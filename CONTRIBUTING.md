@@ -39,6 +39,8 @@ Releases are automatic. When a push to `main` passes CI, [semantic-release](http
 
 Write what changes for the person using Ink: the message becomes the release notes. One change per commit.
 
+Each release also publishes the Docker image to `ghcr.io/thrashy190/ink` (`.github/workflows/image.yml`). Ink is still in `0.x`, where a `feat:` raises the middle number (`v0.3.0` becomes `v0.4.0`); a breaking change would make `v1.0.0`, so mark one only when that is the plan.
+
 ## Where things are
 
 See [docs/architecture.md](docs/architecture.md) for the code map.
