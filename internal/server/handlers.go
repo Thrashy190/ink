@@ -338,7 +338,9 @@ func (h *handlers) deleteFolder(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func samePlace(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+func samePlace(a, b *string) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
 
 // folderName is a folder's name for the activity, or "" for the root.
 func (h *handlers) folderName(c *gin.Context, id *string) string {
