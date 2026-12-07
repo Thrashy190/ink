@@ -1,13 +1,15 @@
-import { Command, Graph, NotePencil } from "@phosphor-icons/react";
+import { Clock, Command, Graph, Kanban, NotePencil } from "@phosphor-icons/react";
 import { type RefObject, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { editorBridge } from "../editor/bridge";
+import { formatDay } from "../lib/dates";
 import { folderPath } from "../lib/folders";
 import { countWords } from "../lib/markdown";
 import { keys } from "../lib/shortcuts";
 import { cx, ui } from "../lib/ui";
 import { useActiveNote, useLinkIndex } from "../stores/selectors";
 import { currentFolderId, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
-import type { Note } from "../lib/types";
+import type { Note, NoteTie } from "../lib/types";
+import { tieTarget } from "../stores/ties";
 import { Editor } from "../components/Editor";
 import { Kbd } from "../components/ui";
 
@@ -134,7 +136,33 @@ function Details({ note }: { note: Note }) {
     `edited ${sinceNow(note.updatedAt)}`,
     !canWrite && "read only",
   ].filter(Boolean);
-  return <p className="mt-3 mb-8 border-b border-line pb-5 text-[13.5px] text-muted">{parts.join("  ·  ")}</p>;
+  return (
+    <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-1 border-b border-line pb-5 text-[13.5px] text-muted">
+      {note.tie && <TiedTo tie={note.tie} />}
+      <span>{parts.join("  ·  ")}</span>
+    </p>
+  );
+}
+
+/** What a tied note is the notes of (a story, an epic, an event's day), which it opens. */
+function TiedTo({ tie }: { tie: NoteTie }) {
+  // Cards and events load with the vault: drawn again once they have
+  useVault((s) => s.structureVersion);
+  const target = tieTarget(tie);
+  if (!target) return <span className="mr-2">{tie.kind === "event" ? "The notes of an event" : "The notes of a card"} no longer there ·</span>;
+  const s = useVault.getState();
+  return (
+    <button
+      type="button"
+      onClick={() => ("card" in target ? s.openCard(target.card) : s.openEvent(target.event, target.day))}
+      className="mr-2 inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-soft transition-colors hover:border-line-strong hover:text-fg"
+    >
+      {"card" in target ? <Kanban className="size-3.5" /> : <Clock className="size-3.5" />}
+      <span className="max-w-80 truncate">
+        {"card" in target ? `${target.card.key} · ${target.card.title}` : `${target.event.title} · ${formatDay(target.day, "dayMonth")}`}
+      </span>
+    </button>
+  );
 }
 
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });

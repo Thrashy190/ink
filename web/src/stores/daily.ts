@@ -7,7 +7,7 @@ import type { Day, Folder, Note } from "../lib/types";
 import { useVault } from "./vault";
 
 /** The vault's choice of folder, title format and template for daily notes. */
-const daily = () => useVault.getState().settings.daily ?? { folder: "Daily notes", format: "YYYY-MM-DD", template: "" };
+export const daily = () => useVault.getState().settings.daily ?? { folder: "Daily notes", format: "YYYY-MM-DD", template: "" };
 
 /** A day's note: titled as the vault titles them now, or as an ISO date (as they all were before). */
 export function findDailyNote(notes: Record<string, Note>, day: Day): Note | undefined {
@@ -16,7 +16,7 @@ export function findDailyNote(notes: Record<string, Note>, day: Day): Note | und
 }
 
 /** The folder at a path ("Journal/Days"), made where it is missing. */
-async function folderAt(path: string): Promise<Folder | null> {
+export async function folderAt(path: string): Promise<Folder | null> {
   let parentId: string | null = null;
   let folder: Folder | null = null;
   for (const name of path.split("/").map((p) => p.trim()).filter(Boolean)) {

@@ -42,6 +42,8 @@ type createNoteRequest struct {
 	Title    string  `json:"title"`
 	FolderID *string `json:"folderId"`
 	Content  string  `json:"content"`
+	// Tie makes it the notes of a story, an epic or an event's day
+	Tie *store.NoteTie `json:"tie"`
 }
 
 type updateNoteRequest struct {
@@ -163,11 +165,11 @@ func (h *handlers) createNote(c *gin.Context) {
 	if req.ID != "" {
 		id = &req.ID
 	}
-	if !validOptionalID(c, id, req.FolderID) || !folderFor(c, req.FolderID) {
+	if !validOptionalID(c, id, req.FolderID) || !folderFor(c, req.FolderID) || (req.Tie != nil && !h.mayTie(c, req.Tie)) {
 		return
 	}
 	note, err := h.store.CreateNote(c.Request.Context(), scopeOf(c), store.NewNote{
-		ID: req.ID, Title: req.Title, FolderID: req.FolderID, Content: req.Content,
+		ID: req.ID, Title: req.Title, FolderID: req.FolderID, Content: req.Content, Tie: req.Tie,
 	})
 	if err != nil {
 		fail(c, err)
@@ -177,6 +179,29 @@ func (h *handlers) createNote(c *gin.Context) {
 	h.record(c, store.NewActivity{Action: "note.create", NoteID: &note.ID, Title: note.Title})
 	go h.mentions.saved(scopeOf(c).VaultID, note, "", userOf(c).ID)
 	c.JSON(http.StatusCreated, note)
+}
+
+// mayTie checks that what a new note is to be the notes of is in the vault and reached by the person: a story or an
+// epic on a board they see, an event on a calendar they see, or one of their own.
+func (h *handlers) mayTie(c *gin.Context, t *store.NoteTie) bool {
+	if t.Kind != "story" && t.Kind != "epic" && t.Kind != "event" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "a note is the notes of a story, an epic or an event"})
+		return false
+	}
+	if !validOptionalID(c, &t.ID) {
+		return false
+	}
+	p, err := h.store.PageOf(c.Request.Context(), scopeOf(c).VaultID, t.Kind, t.ID)
+	if err != nil {
+		fail(c, err)
+		return false
+	}
+	// Someone else's own board or event is not found, as everywhere
+	if !p.Tree && (p.OwnerID == nil || *p.OwnerID != userOf(c).ID) {
+		c.JSON(http.StatusNotFound, gin.H{"error": t.Kind + " not found"})
+		return false
+	}
+	return h.mayPage(c, p, false)
 }
 
 // updateNote renames, moves or rewrites a note. A rename rewrites the links to it in other notes, while every note

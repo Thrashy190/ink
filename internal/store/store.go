@@ -21,6 +21,15 @@ type Note struct {
 	Content   string    `json:"content"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Tie is what the note is the notes of, if anything: a story, an epic, or an event on a day
+	Tie *NoteTie `json:"tie,omitempty"`
+}
+
+// NoteTie is what a note is tied to: Kind "story", "epic" or "event" and its ID; for an event, the Day.
+type NoteTie struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Day  string `json:"day,omitempty"`
 }
 
 type Folder struct {
@@ -132,13 +141,22 @@ func (s *Store) Close() { s.pool.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 const (
-	noteColumns   = `id::text, title, folder_id::text, content, created_at, updated_at`
+	noteColumns   = `id::text, title, folder_id::text, content, created_at, updated_at, story_id::text, epic_id::text, event_id::text, event_day::text`
 	folderColumns = `id::text, name, parent_id::text, created_at, updated_at`
 )
 
 func scanNote(row pgx.Row) (Note, error) {
 	var n Note
-	err := row.Scan(&n.ID, &n.Title, &n.FolderID, &n.Content, &n.CreatedAt, &n.UpdatedAt)
+	var story, epic, event, day *string
+	err := row.Scan(&n.ID, &n.Title, &n.FolderID, &n.Content, &n.CreatedAt, &n.UpdatedAt, &story, &epic, &event, &day)
+	switch {
+	case story != nil:
+		n.Tie = &NoteTie{Kind: "story", ID: *story}
+	case epic != nil:
+		n.Tie = &NoteTie{Kind: "epic", ID: *epic}
+	case event != nil && day != nil:
+		n.Tie = &NoteTie{Kind: "event", ID: *event, Day: *day}
+	}
 	return n, err
 }
 

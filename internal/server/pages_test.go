@@ -123,6 +123,27 @@ func TestPages(t *testing.T) {
 		t.Errorf("giving a story of one's own board to someone: %d, want 400", code)
 	}
 
+	// A story's notes: one, by whoever reaches it, in a folder they may write in; never of what they don't reach
+	tie := func(who *http.Client, title string, folder *string, kind, id string) (int, store.Note) {
+		var n store.Note
+		code := k.call(who, "POST", v+"/notes", map[string]any{"title": title, "folderId": folder, "tie": map[string]string{"kind": kind, "id": id}}, &n)
+		return code, n
+	}
+	if code, n := tie(ada, "Notes of the guide", &shared.ID, "story", story.ID); code != http.StatusCreated || n.Tie == nil || n.Tie.ID != story.ID {
+		t.Errorf("the story's notes: %d %+v", code, n.Tie)
+	}
+	if code, _ := tie(gb, "More notes", &shared.ID, "story", story.ID); code != http.StatusConflict {
+		t.Errorf("a second note for the story: %d, want 409", code)
+	}
+	if code, _ := tie(gb, "Ada's groceries", &shared.ID, "story", mineStory.ID); code != http.StatusNotFound {
+		t.Errorf("the guest's notes of ada's own story: %d, want 404", code)
+	}
+	var hiddenStory store.Story
+	k.call(ada, "POST", v+"/boards/"+hidden.ID+"/stories", map[string]any{"columnId": hiddenDetail.Columns[0].ID, "title": "Secret"}, &hiddenStory)
+	if code, _ := tie(gb, "Secret notes", &shared.ID, "story", hiddenStory.ID); code != http.StatusNotFound {
+		t.Errorf("the guest's notes of a story not shared: %d, want 404", code)
+	}
+
 	// A calendar page: its events are for everyone who reaches it, beside each person's own
 	var cal store.Calendar
 	if code := k.call(ada, "POST", v+"/calendars", map[string]any{"name": "Team days", "color": "#4aaeaf", "folderId": shared.ID}, &cal); code != http.StatusCreated {

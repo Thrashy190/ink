@@ -143,7 +143,11 @@ export interface Note {
   content: string;
   createdAt: string;
   updatedAt: string;
+  /** What the note is the notes of: a story, an epic, or an event on a day. */
+  tie?: NoteTie;
 }
+
+export type NoteTie = { kind: "story" | "epic"; id: string; day?: undefined } | { kind: "event"; id: string; day: Day };
 
 /** An image or a PDF in a vault's tree, shown in notes with ![[name]]. Names are unique in a vault. */
 export interface Attachment {

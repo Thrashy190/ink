@@ -13,13 +13,16 @@ export interface PlannerIndex {
   days: Map<string, EventRef>;
   /** Lower-cased title → the routines of that title. */
   routines: Map<string, EventRef[]>;
+  /** Every card and event by its id, those whose names others share too. */
+  byId: Map<string, CardRef | EventRef>;
 }
 
-export const emptyPlannerIndex = (): PlannerIndex => ({ cards: new Map(), days: new Map(), routines: new Map() });
+export const emptyPlannerIndex = (): PlannerIndex => ({ cards: new Map(), days: new Map(), routines: new Map(), byId: new Map() });
 
 export function buildPlannerIndex(l: Linkables): PlannerIndex {
   const index = emptyPlannerIndex();
   for (const c of l.cards) index.cards.set(c.key.toLowerCase(), c);
+  for (const x of [...l.cards, ...l.events]) index.byId.set(x.id, x);
   for (const e of l.events) {
     if (e.repeat) {
       const key = e.title.toLowerCase();

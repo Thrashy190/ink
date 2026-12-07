@@ -19,6 +19,7 @@ import type {
   GuestAccess,
   MainView,
   Note,
+  NoteTie,
   PanelTab,
   SaveState,
   SidebarTab,
@@ -125,7 +126,7 @@ interface VaultState {
   /** Forgets the vault that was open, before another one opens. */
   reset(role: VaultRole): void;
   /** Makes a note; without content, it starts with its folder's template, if there is one. */
-  createNote(opts?: { title?: string; folderId?: string | null; content?: string; focus?: FocusTarget }): Promise<Note | null>;
+  createNote(opts?: { title?: string; folderId?: string | null; content?: string; focus?: FocusTarget; tie?: NoteTie }): Promise<Note | null>;
   /** The open note's text, from its editor (typed here, or arriving from the server). */
   setContent(id: string, content: string): void;
   /** Keeps text that could not be merged with the server's as a copy of the note, and says so. */
@@ -548,7 +549,7 @@ export const useVault = create<VaultState>()(
           set({ ...initialData, ...defaultLayout, role, canWrite: role === "owner" || role === "editor", guest: null, shared: {} });
         },
 
-        async createNote({ title, folderId = null, content, focus = "title" } = {}) {
+        async createNote({ title, folderId = null, content, focus = "title", tie } = {}) {
           if (!mayCreateIn(folderId)) {
             get().toast(get().guest ? chooseShared : readOnly);
             return null;
@@ -557,7 +558,7 @@ export const useVault = create<VaultState>()(
           const template = content === undefined ? templateFor(folderId, get().settings, get().folders) : null;
           const still = sameVault();
           try {
-            const note = await api.createNote({ id: newId(), title: finalTitle, folderId, content: content ?? (template ? fillTemplate(template, finalTitle) : "") });
+            const note = await api.createNote({ id: newId(), title: finalTitle, folderId, content: content ?? (template ? fillTemplate(template, finalTitle) : ""), tie });
             if (!still()) return null;
             set((s) => ({ notes: { ...s.notes, [note.id]: note }, structureVersion: s.structureVersion + 1 }));
             expandTo(folderId);

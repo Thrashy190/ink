@@ -1,6 +1,6 @@
 // A card of a board opened: a story, task or bug, or an epic's page. It opens over the board, centred, and can take the
 // whole of the board's space instead; Escape closes it either way.
-import { ArrowSquareOut, ArrowsIn, ArrowsOut, HourglassMedium, Plus, Trash, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, ArrowsIn, ArrowsOut, HourglassMedium, NotePencil, Plus, Trash, X } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Checklist } from "../components/Checklist";
@@ -12,6 +12,8 @@ import { today as todayOf } from "../lib/dates";
 import type { BoardDetail, Epic, Story, StoryKind } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { addLabel, addStory, AREA_COLORS, cardKey, deleteEpic, deleteLabel, deleteStory, isDone, updateEpic, updateStory } from "../stores/planner";
+import { openTiedNote, tiedNote } from "../stores/ties";
+import { mayCreateIn, useVault } from "../stores/vault";
 import { KINDS, useEditable } from "./boardParts";
 
 /** What is open of a board: one of its stories, or one of its epics. */
@@ -66,6 +68,7 @@ export function CardDialog({ card, detail, onOpen, onClose }: { card: OpenCard; 
           {epic && " · Epic"}
         </span>
         <span className="flex-1" />
+        <CardNotes card={story ?? epic!} kind={story ? "story" : "epic"} cardKey={key} detail={detail} />
         <CardActions story={story} epic={epic} detail={detail} onClose={onClose} />
         <IconButton icon={full ? ArrowsIn : ArrowsOut} label={full ? "Show as a dialog" : "Show as large as the board"} onClick={() => setFull(!full)} />
         <IconButton icon={X} label="Close (Esc)" onClick={onClose} />
@@ -86,6 +89,23 @@ export function CardDialog({ card, detail, onOpen, onClose }: { card: OpenCard; 
       {frame}
     </div>,
     document.body,
+  );
+}
+
+/** The card's own notes: opened, or made the first time beside the board (with the daily notes, for one's own). */
+function CardNotes({ card, kind, cardKey: key, detail }: { card: Story | Epic; kind: "story" | "epic"; cardKey: string; detail: BoardDetail }) {
+  const has = useVault((s) => !!tiedNote(s.notes, { kind, id: card.id }));
+  const board = detail.board;
+  const canWrite = useVault((s) => mayCreateIn(board.place === "tree" ? board.folderId : null, s));
+  if (!has && !canWrite) return null;
+  return (
+    <button
+      type="button"
+      className={cx(ui.quiet, "h-7 px-2 py-0 text-[13px]", has ? "text-soft" : "text-muted")}
+      onClick={() => void openTiedNote({ kind, id: card.id }, `${key} ${card.title}`, board.place === "tree" ? { id: board.folderId } : "daily")}
+    >
+      <NotePencil className="size-3.5" /> {has ? "Its notes" : "Write its notes"}
+    </button>
   );
 }
 

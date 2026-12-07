@@ -1,11 +1,12 @@
-import { Trash } from "@phosphor-icons/react";
+import { NotePencil, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { defaultColor } from "../lib/calendars";
 import { addDays, clock, daysBetween, formatDay, minutes } from "../lib/dates";
 import { PALETTE } from "../lib/palette";
 import type { Area, CalendarEvent, Day, RoutineScope } from "../lib/types";
-import { ui } from "../lib/ui";
+import { cx, ui } from "../lib/ui";
 import { useSession } from "../stores/session";
+import { openTiedNote, tiedNote } from "../stores/ties";
 import { changeRoutine, createEvent, deleteEvent, deleteRoutineDays, updateEvent } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 import { ColorPicker, Field, Modal, TimeField } from "./forms";
@@ -53,6 +54,7 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
   const routineDay = event?.repeat ? (props.day ?? event.day) : undefined;
   const me = useSession((s) => s.info?.user?.id);
   const calendars = useVault((s) => s.calendars);
+  const tied = useVault((s) => (event ? tiedNote(s.notes, { kind: "event", id: event.id, day: routineDay ?? event.day }) : undefined));
   // Someone else's event on a calendar page they may only read opens to read
   const readOnly = !!event?.calendarId && !mayChangePage("calendar", event.calendarId);
   const [calendarId, setCalendarId] = useState(event?.calendarId ?? draft?.calendarId ?? "");
@@ -266,9 +268,38 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
           <textarea className={ui.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Where, who, what to bring…" />
         </Field>
       </fieldset>
-      {/* The notes that link to it: to its day, or (a routine's) to it by its title alone */}
-      {event && <LinkedFrom names={event.repeat ? [eventName(event.title, routineDay ?? event.day), event.title] : [eventName(event.title, event.day)]} />}
+      {/* Its notes for the day it was opened on, and the notes that link to it: to that day, or (a routine's) to it by
+          its title alone */}
+      {event && <EventNotes event={event} day={routineDay ?? event.day} onClose={onClose} />}
+      {event && (
+        <LinkedFrom
+          names={event.repeat ? [eventName(event.title, routineDay ?? event.day), event.title] : [eventName(event.title, event.day)]}
+          noteId={tied?.id}
+        />
+      )}
     </Modal>
+  );
+}
+
+/** The notes of an event on a day (a meeting's): opened, or made the first time beside its calendar, or with the daily
+ * notes for one's own event. */
+function EventNotes({ event, day, onClose }: { event: CalendarEvent; day: Day; onClose: () => void }) {
+  const tie = { kind: "event" as const, id: event.id, day };
+  const has = useVault((s) => !!tiedNote(s.notes, tie));
+  const folderId = useVault((s) => (event.calendarId ? (s.calendars[event.calendarId]?.folderId ?? null) : null));
+  const canWrite = useVault((s) => mayCreateIn(event.calendarId ? folderId : null, s));
+  if (!has && !canWrite) return null;
+  return (
+    <button
+      type="button"
+      className={cx(ui.quiet, "justify-self-start", has ? "text-soft" : "text-muted")}
+      onClick={() => {
+        onClose();
+        void openTiedNote(tie, eventName(event.title, day), event.calendarId ? { id: folderId } : "daily");
+      }}
+    >
+      <NotePencil className="size-4" /> {has ? `Its notes for ${formatDay(day, "dayMonth")}` : `Write its notes for ${formatDay(day, "dayMonth")}`}
+    </button>
   );
 }
 

@@ -5,6 +5,7 @@ import type {
   AuthInfo,
   Board,
   Linkables,
+  NoteTie,
   Calendar,
   BoardColumn,
   BoardDetail,
@@ -211,7 +212,7 @@ export const api = {
   settings: () => request<VaultSettings>(v("/settings")),
   setSettings: (s: VaultSettings) => request<VaultSettings>(v("/settings"), json("PUT", s)),
 
-  createNote: (body: { id: string; title: string; folderId: string | null; content: string }) =>
+  createNote: (body: { id: string; title: string; folderId: string | null; content: string; tie?: NoteTie }) =>
     request<Note>(v("/notes"), json("POST", body)),
   /** `updated` lists other notes whose links were rewritten because this one was renamed. */
   /** Checks or unchecks a dated checkbox of a note, named by its text and the day it is due. */

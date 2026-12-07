@@ -17,6 +17,8 @@ type NewNote struct {
 	Title    string
 	FolderID *string
 	Content  string
+	// Tie makes it the notes of a story, an epic or an event's day, which the caller found in the vault
+	Tie *NoteTie
 }
 
 // NotePatch lists the changes to make to a note. Nil fields are left alone.
@@ -45,9 +47,29 @@ func (s *Store) CreateNote(ctx context.Context, sc Scope, in NewNote) (Note, err
 	if id == "" {
 		id = uuid.NewString()
 	}
+	var story, epic, event, day *string
+	if t := in.Tie; t != nil {
+		switch t.Kind {
+		case "story":
+			story = &t.ID
+		case "epic":
+			epic = &t.ID
+		case "event":
+			if err := validDay(t.Day); err != nil {
+				return Note{}, err
+			}
+			event, day = &t.ID, &t.Day
+		default:
+			return Note{}, invalid("a note is the notes of a story, an epic or an event")
+		}
+	}
 	n, err := scanNote(s.pool.QueryRow(ctx,
-		`INSERT INTO notes (id, vault_id, title, folder_id, content) VALUES ($1, $2, $3, $4, $5) RETURNING `+noteColumns,
-		id, sc.VaultID, title, in.FolderID, in.Content))
+		`INSERT INTO notes (id, vault_id, title, folder_id, content, story_id, epic_id, event_id, event_day)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date) RETURNING `+noteColumns,
+		id, sc.VaultID, title, in.FolderID, in.Content, story, epic, event, day))
+	if isConstraint(err, "notes_story_key") || isConstraint(err, "notes_epic_key") || isConstraint(err, "notes_event_key") {
+		return Note{}, conflict("it has its notes already")
+	}
 	if err != nil {
 		return Note{}, mapPgError(err, titleTaken(title))
 	}

@@ -4,12 +4,14 @@ import { cx, ui } from "../lib/ui";
 import { useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 
-/** The notes that link to something that is not a note (a card, an event) by any of its names; each opens. */
-export function LinkedFrom({ names, className }: { names: string[]; className?: string }) {
+/** The notes that link to something that is not a note (a card, an event) by any of its names; each opens. A note named
+ * as it is (the notes of an event's day, "Team sync 2026-12-08") takes those links: they are listed with it (noteId). */
+export function LinkedFrom({ names, noteId, className }: { names: string[]; noteId?: string; className?: string }) {
   const { index, notes } = useLinkIndex();
   const keys = names.map(titleKey);
+  const viaNote = noteId ? (index.backlinks.get(noteId) ?? new Set<string>()) : new Set<string>();
   const linking = Object.values(notes)
-    .filter((n) => keys.some((k) => index.unresolved.get(n.id)?.has(k)))
+    .filter((n) => n.id !== noteId && (viaNote.has(n.id) || keys.some((k) => index.unresolved.get(n.id)?.has(k))))
     .sort((a, b) => a.title.localeCompare(b.title));
   return (
     <div className={cx("grid gap-1", className)}>
