@@ -116,6 +116,8 @@ type Store interface {
 	UpdateDiagram(ctx context.Context, sc store.Scope, id string, p store.DiagramPatch) (store.Diagram, []store.Note, error)
 	SaveDiagram(ctx context.Context, sc store.Scope, id string, base int, doc json.RawMessage) (store.Diagram, error)
 	DeleteDiagram(ctx context.Context, sc store.Scope, id string) error
+	Pins(ctx context.Context, sc store.Scope) ([]store.Pin, error)
+	SetPins(ctx context.Context, sc store.Scope, pins []store.Pin) ([]store.Pin, error)
 	DiagramVersions(ctx context.Context, sc store.Scope, id string) ([]store.DiagramVersion, error)
 	DiagramVersionDoc(ctx context.Context, sc store.Scope, id string, version int64) (store.DiagramVersion, error)
 	RestoreDiagramVersion(ctx context.Context, sc store.Scope, id string, version int64) (store.Diagram, error)
@@ -241,6 +243,9 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) htt
 	v.GET("/attachments/:id/file", validID, h.attachmentFile)
 
 	v.GET("/tree", h.tree)
+	// What each person pinned to the top of their sidebar: their own, whatever their role
+	v.GET("/pins", h.pins)
+	v.PUT("/pins", h.setPins)
 	v.GET("/search", h.search)
 	v.GET("/live", h.live)
 

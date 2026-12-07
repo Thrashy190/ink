@@ -1,4 +1,4 @@
-import { Plus, Trash } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, Plus, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
@@ -88,6 +88,7 @@ export function SettingsView() {
         <Section title="Just for you" note="Kept with your account, in every vault.">
           <Choice label="Theme" value={me.theme} options={THEMES} onChange={(v) => setMine({ theme: v as Theme })} />
           <AccentChoice value={me.accent} onChange={(accent) => setMine({ accent })} />
+          <SidebarSections order={me.sidebar} hidden={me.sidebarHidden} onChange={(sidebar, sidebarHidden) => setMine({ sidebar, sidebarHidden })} />
           <Choice label="Notes show" value={me.editorMode} options={EDITOR_MODES} onChange={(v) => setMine({ editorMode: v as typeof me.editorMode })} />
           <Choice label="Text in notes" value={me.textSize} options={TEXT_SIZES} onChange={(v) => setMine({ textSize: v as typeof me.textSize })} />
           <Choice label="Width of notes" value={me.noteWidth} options={NOTE_WIDTHS} onChange={(v) => setMine({ noteWidth: v as typeof me.noteWidth })} />
@@ -165,6 +166,42 @@ function AccentChoice({ value, onChange }: { value: Accent; onChange: (a: Accent
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+const SECTION_NAMES: Record<string, string> = { pinned: "Pinned", boards: "Boards", diagrams: "Diagrams" };
+
+/** The sidebar's sections above the notes: shown or hidden, and in which order. */
+function SidebarSections({ order, hidden, onChange }: { order: string; hidden: string; onChange: (order: string, hidden: string) => void }) {
+  const list = order.split(",");
+  const off = new Set(hidden.split(",").filter(Boolean));
+  const move = (i: number, by: -1 | 1) => {
+    const next = [...list];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    onChange(next.join(","), hidden);
+  };
+  const toggle = (name: string) => {
+    if (off.has(name)) off.delete(name);
+    else off.add(name);
+    onChange(order, [...off].join(","));
+  };
+  return (
+    <div className="flex items-start gap-2.5 text-[14px] text-soft" role="group" aria-label="Sidebar">
+      <span className="w-40 shrink-0 pt-1">Sidebar</span>
+      <ol className="grid gap-1">
+        {list.map((name, i) => (
+          <li key={name} className="flex items-center gap-2">
+            <label className="flex w-28 items-center gap-2">
+              <input type="checkbox" className="size-4 accent-[var(--ink-brand)]" checked={!off.has(name)} onChange={() => toggle(name)} />
+              {SECTION_NAMES[name]}
+            </label>
+            <IconButton icon={ArrowUp} label={`Move ${SECTION_NAMES[name]} up`} disabled={i === 0} onClick={() => move(i, -1)} />
+            <IconButton icon={ArrowDown} label={`Move ${SECTION_NAMES[name]} down`} disabled={i === list.length - 1} onClick={() => move(i, 1)} />
+          </li>
+        ))}
+        <li className="pt-0.5 text-[13px] text-muted">Then the notes.</li>
+      </ol>
     </div>
   );
 }

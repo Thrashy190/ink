@@ -44,6 +44,8 @@ export const useMe = create<MeState>()((set, get) => ({
     noteWidth: "medium",
     noteFont: "sans",
     editorMode: "preview",
+    sidebar: "pinned,boards,diagrams",
+    sidebarHidden: "",
   },
   load() {
     loading = (async () => {

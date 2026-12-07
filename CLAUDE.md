@@ -69,10 +69,9 @@ Done from the requests of 2026-12-07: routines only in the week, a colour for ea
 
 - Cloud providers' official icon sets have their own terms: check them and ask the maintainer before shipping any. Today's icons are Phosphor's.
 
-**Customization, for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; shown in Settings → Just for you; `stores/me.ts`). Done: theme, accent colour, text size, width and font of notes, formatted or plain Markdown, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
+**Customization, for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; shown in Settings → Just for you; `stores/me.ts`). Done: theme, accent colour, text size, width and font of notes, formatted or plain Markdown, pins and the order of the sidebar's sections, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
 
 - Keyboard shortcuts that can be changed (`lib/shortcuts.ts`).
-- The sidebar: pinned favourites, and sections that can be reordered and hidden.
 
 **Customization, for each vault** (chosen by its owners: `VaultSettings`, the Settings view).
 

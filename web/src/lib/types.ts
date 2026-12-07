@@ -416,6 +416,15 @@ export interface UserSettings {
   noteFont: "sans" | "serif" | "mono";
   /** Notes format themselves as they are typed ("preview"), or show their Markdown as written ("plain"). */
   editorMode: "preview" | "plain";
+  /** The order of the sidebar's sections above the notes ("pinned,boards,diagrams"), and those hidden. */
+  sidebar: string;
+  sidebarHidden: string;
+}
+
+/** Something pinned to the top of the sidebar in a vault, by the person. */
+export interface Pin {
+  kind: "note" | "board" | "calendar" | "diagram";
+  id: string;
 }
 
 /** What Ink opens on: where the person left off, Today, the last note they had open, or the calendar. */

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -430,10 +432,15 @@ type UserSettings struct {
 	NoteFont  string `json:"noteFont"`
 	// EditorMode is "preview" (notes format themselves as they are typed) or "plain" (Markdown as it is written)
 	EditorMode string `json:"editorMode"`
+	// Sidebar is the order of the sidebar's sections above the notes, each of "pinned", "boards" and "diagrams" once,
+	// separated by commas; SidebarHidden, those of them hidden
+	Sidebar       string `json:"sidebar"`
+	SidebarHidden string `json:"sidebarHidden"`
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
-var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"}
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview",
+	Sidebar: "pinned,boards,diagrams"}
 
 // withDefaults fills in what was never chosen, or was saved by an older Ink.
 func (u UserSettings) withDefaults() UserSettings {
@@ -463,6 +470,9 @@ func (u UserSettings) withDefaults() UserSettings {
 	}
 	if u.EditorMode == "" {
 		u.EditorMode = DefaultUserSettings.EditorMode
+	}
+	if u.Sidebar == "" {
+		u.Sidebar = DefaultUserSettings.Sidebar
 	}
 	return u
 }
@@ -500,6 +510,18 @@ func (u UserSettings) validate() error {
 		return invalid(`a note's font is "sans", "serif" or "mono"`)
 	case u.EditorMode != "preview" && u.EditorMode != "plain":
 		return invalid(`the editor shows notes in "preview" or "plain"`)
+	}
+	sections := strings.Split(u.Sidebar, ",")
+	slices.Sort(sections)
+	if strings.Join(sections, ",") != "boards,diagrams,pinned" {
+		return invalid(`the sidebar's sections are "pinned", "boards" and "diagrams", each once`)
+	}
+	if u.SidebarHidden != "" {
+		for _, s := range strings.Split(u.SidebarHidden, ",") {
+			if !slices.Contains(sections, s) {
+				return invalid(`the sidebar hides some of "pinned", "boards" and "diagrams"`)
+			}
+		}
 	}
 	return nil
 }

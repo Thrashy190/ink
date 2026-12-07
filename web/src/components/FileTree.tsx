@@ -3,6 +3,8 @@ import {
   ArrowsInLineVertical,
   CalendarBlank,
   FlowArrow,
+  PushPin,
+  PushPinSlash,
   CaretRight,
   Eye,
   EyeSlash,
@@ -21,13 +23,15 @@ import {
 } from "@phosphor-icons/react";
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isImage } from "../lib/attachments";
-import type { Attachment, Board, Calendar, Diagram, Folder, Note } from "../lib/types";
+import type { Attachment, Board, Calendar, Diagram, Folder, Note, Pin } from "../lib/types";
 import { createBoard, deleteBoard, updateBoard } from "../stores/planner";
 import { currentFolderId, mayChange, mayChangePage, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
 import { ShareDialog } from "./ShareDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { cx, ui } from "../lib/ui";
 import { IconButton, SectionHead, useFolded } from "./ui";
+import { queryClient } from "../lib/query";
+import { isPinned, togglePin } from "../stores/pins";
 
 type Row =
   | { kind: "folder"; id: string; name: string; depth: number; open: boolean; parentId: string | null }
@@ -208,6 +212,11 @@ export function FileTree() {
       );
     }
     if (row?.kind === "file") add({ label: "Open", icon: ArrowSquareOut, onSelect: () => s.openAttachment(row.id) });
+    if (row && row.kind !== "folder" && row.kind !== "file") {
+      const pin = { kind: row.kind, id: row.id };
+      const pinned = isPinned(queryClient.getQueryData<Pin[]>(["pins"]), pin);
+      add({ label: pinned ? "Unpin from the sidebar" : "Pin to the sidebar", icon: pinned ? PushPinSlash : PushPin, onSelect: () => togglePin(pin) });
+    }
     if (row) {
       const more: MenuItem[] = [];
       if (owner && (row.kind === "folder" || row.kind === "note")) more.push({ label: "Share…", icon: ShareIcon, onSelect: () => setSharing(row) });

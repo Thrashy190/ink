@@ -24,6 +24,7 @@ import type {
   Note,
   Notification,
   Person,
+  Pin,
   RoutineScope,
   SearchHit,
   SessionInfo,
@@ -226,6 +227,9 @@ export const api = {
   createCalendar: (body: { id: string; name: string; color: string; folderId: string | null }) => request<Calendar>(v("/calendars"), json("POST", body)),
   updateCalendar: (id: string, patch: { name?: string; color?: string; folderId?: string | null }) => request<Calendar>(v(`/calendars/${id}`), json("PATCH", patch)),
   deleteCalendar: (id: string) => request<void>(v(`/calendars/${id}`), { method: "DELETE" }),
+
+  pins: () => request<Pin[]>(v("/pins")),
+  setPins: (pins: Pin[]) => request<Pin[]>(v("/pins"), json("PUT", pins)),
 
   diagram: (id: string) => request<DiagramDoc>(v(`/diagrams/${id}`)),
   createDiagram: (body: { id: string; name: string; folderId: string | null; doc?: Record<string, unknown> }) => request<Diagram>(v("/diagrams"), json("POST", body)),

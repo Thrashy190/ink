@@ -202,11 +202,11 @@ func TestUserSettings(t *testing.T) {
 	}
 	_, err := st.pool.Exec(ctx, `UPDATE users SET settings = '{"storiesInToday": true}' WHERE id = $1`, ada.ID)
 	noErr(t, err)
-	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"}) {
+	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"}) {
 		t.Errorf("settings saved by an older Ink: %+v", got)
 	}
 
-	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet", TextSize: "large", NoteWidth: "full", NoteFont: "serif", EditorMode: "plain"}
+	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet", TextSize: "large", NoteWidth: "full", NoteFont: "serif", EditorMode: "plain", Sidebar: "diagrams,pinned,boards", SidebarHidden: "boards"}
 	if got, err := st.SetUserSettings(ctx, ada.ID, want); err != nil || got != want {
 		t.Errorf("set %+v: got %+v, %v", want, got, err)
 	}
@@ -214,15 +214,17 @@ func TestUserSettings(t *testing.T) {
 		t.Errorf("read back %+v, want %+v", got, want)
 	}
 	for _, bad := range []UserSettings{
-		{WeekStart: 3, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "am/pm", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "graph", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "sepia", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "neon", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "huge", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "page", NoteFont: "sans", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "comic", EditorMode: "preview"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "wysiwyg"},
+		{WeekStart: 3, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "am/pm", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "graph", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "sepia", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "neon", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "huge", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "page", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "comic", EditorMode: "preview", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "wysiwyg", Sidebar: "pinned,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "boards,boards,diagrams"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams", SidebarHidden: "notes"},
 	} {
 		if _, err := st.SetUserSettings(ctx, ada.ID, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("set %+v: err %v, want invalid", bad, err)

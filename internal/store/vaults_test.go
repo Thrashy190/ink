@@ -210,3 +210,35 @@ func TestCleanFileName(t *testing.T) {
 		}
 	}
 }
+
+// Each person pins their own things in each vault, in their order.
+func TestPins(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	ada := newScope(t, st, "ada")
+	bob := newScope(t, st, "bob")
+	note, board := "6f1c2a3e-8b4d-4c5e-9f60-718293a4b5c6", "7a2d3b4f-9c5e-4d6f-8a71-829304b5c6d7"
+	want := []Pin{{Kind: "board", ID: board}, {Kind: "note", ID: note}}
+	if got := must[[]Pin](t)(st.SetPins(ctx, ada, want)); len(got) != 2 {
+		t.Fatalf("set %v", got)
+	}
+	if got := must[[]Pin](t)(st.Pins(ctx, ada)); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("ada's pins: %v, want %v in that order", got, want)
+	}
+	if got := must[[]Pin](t)(st.Pins(ctx, bob)); len(got) != 0 {
+		t.Errorf("bob sees ada's pins: %v", got)
+	}
+	for name, bad := range map[string][]Pin{
+		"a kind of pin that is none": {{Kind: "folder", ID: note}},
+		"an id that is none":         {{Kind: "note", ID: "x"}},
+		"the same thing twice":       {{Kind: "note", ID: note}, {Kind: "note", ID: note}},
+	} {
+		if _, err := st.SetPins(ctx, ada, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	must[[]Pin](t)(st.SetPins(ctx, ada, nil))
+	if got := must[[]Pin](t)(st.Pins(ctx, ada)); len(got) != 0 {
+		t.Errorf("after unpinning everything: %v", got)
+	}
+}

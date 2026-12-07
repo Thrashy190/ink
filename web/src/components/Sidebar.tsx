@@ -1,4 +1,18 @@
-import { CalendarBlank, CheckSquare, Command, FlowArrow, Graph, MagnifyingGlass, NotePencil, Plus, SidebarSimple, SquaresFour, type Icon } from "@phosphor-icons/react";
+import {
+  CalendarBlank,
+  CheckSquare,
+  Command,
+  FileText,
+  FlowArrow,
+  Graph,
+  MagnifyingGlass,
+  NotePencil,
+  Plus,
+  PushPinSlash,
+  SidebarSimple,
+  SquaresFour,
+  type Icon,
+} from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { today as todayOf } from "../lib/dates";
 import { folderPath } from "../lib/folders";
@@ -6,6 +20,8 @@ import { keys } from "../lib/shortcuts";
 import { doneOn, onDay } from "../lib/tasks";
 import { cx, ui } from "../lib/ui";
 import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
+import { useMe } from "../stores/me";
+import { togglePin, usePins } from "../stores/pins";
 import { usePresence } from "../stores/presence";
 import { currentFolderId, mayCreateIn, useVault } from "../stores/vault";
 import { AccountButton } from "./Account";
@@ -45,8 +61,7 @@ export function Sidebar() {
         <Place icon={Graph} label="Graph" hint={keys("Ctrl G")} on={view === "graph"} onClick={() => s.setView(view === "graph" ? "editor" : "graph")} />
       </nav>
 
-      <Boards />
-      <Diagrams />
+      <Sections />
 
       {tab === "files" ? <FileTree /> : <SearchPanel />}
       <SaveStatus />
@@ -75,6 +90,67 @@ function TodayCount() {
   const tasks = useTasks(day, day).data;
   const left = useMemo(() => (tasks ?? []).filter((t) => onDay(t, day, day) && !doneOn(t, day)).length, [tasks, day]);
   return left > 0 ? <span className="font-mono text-[12.5px] text-muted tabular-nums">{left}</span> : null;
+}
+
+/** The sections above the notes, in the order the person chose, but those they hid. */
+function Sections() {
+  const order = useMe((s) => s.settings.sidebar);
+  const hidden = useMe((s) => s.settings.sidebarHidden);
+  const all: Record<string, ReactNode> = { pinned: <Pinned key="pinned" />, boards: <Boards key="boards" />, diagrams: <Diagrams key="diagrams" /> };
+  const gone = new Set(hidden.split(","));
+  return <>{order.split(",").filter((s) => all[s] && !gone.has(s)).map((s) => all[s])}</>;
+}
+
+/** What the person pinned in this vault: notes, boards, calendars and diagrams, in their order. Pinning is done from
+ * the tree; something deleted or no longer reached does not show. */
+function Pinned() {
+  const pins = usePins().data ?? [];
+  const notes = useVault((s) => s.notes);
+  const boardPages = useVault((s) => s.boardPages);
+  const calendars = useVault((s) => s.calendars);
+  const diagrams = useVault((s) => s.diagrams);
+  const own = useBoards().data ?? [];
+  const folded = useFolded("pinned");
+  const s = useVault.getState();
+  const rows = pins.flatMap((p) => {
+    const name =
+      p.kind === "note"
+        ? notes[p.id]?.title
+        : p.kind === "board"
+          ? (boardPages[p.id] ?? own.find((b) => b.id === p.id))?.name
+          : p.kind === "calendar"
+            ? calendars[p.id]?.name
+            : diagrams[p.id]?.name;
+    return name === undefined ? [] : [{ ...p, name }];
+  });
+  if (rows.length === 0) return null;
+  const glyph = { note: FileText, board: SquaresFour, calendar: CalendarBlank, diagram: FlowArrow };
+  const open = (p: (typeof rows)[number]) =>
+    p.kind === "note" ? s.openNote(p.id) : p.kind === "board" ? s.openBoard(p.id) : p.kind === "calendar" ? s.openCalendar(p.id) : s.openDiagram(p.id);
+  return (
+    <section className="pb-3" aria-label="Pinned">
+      <SectionHead section="pinned" title="Pinned" />
+      <div className={cx("flex max-h-56 flex-col gap-px overflow-y-auto px-2", folded && "hidden")}>
+        {rows.map((p) => {
+          const Glyph = glyph[p.kind];
+          return (
+            <div key={`${p.kind}:${p.id}`} className="group/pin relative">
+              <button type="button" className={cx(ui.row, "pr-8")} onClick={() => open(p)}>
+                <Glyph className="size-4 shrink-0 text-muted" />
+                <span className="flex-1 truncate">{p.name}</span>
+              </button>
+              <IconButton
+                icon={PushPinSlash}
+                label={`Unpin ${p.name}`}
+                onClick={() => togglePin({ kind: p.kind, id: p.id })}
+                className="absolute top-0 right-0 opacity-0 group-hover/pin:opacity-100 focus-visible:opacity-100"
+              />
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 /** Every board the person reaches: their own, and those in the notes tree, which say where they are. */

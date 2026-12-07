@@ -355,3 +355,21 @@ func (h *handlers) folderName(c *gin.Context, id *string) string {
 	}
 	return ""
 }
+
+func (h *handlers) pins(c *gin.Context) {
+	pins, err := h.store.Pins(c.Request.Context(), scopeOf(c))
+	respond(c, http.StatusOK, emptyIfNil(pins), err)
+}
+
+// setPins replaces what the person pinned in the vault; their other tabs hear of it.
+func (h *handlers) setPins(c *gin.Context) {
+	var pins []store.Pin
+	if !bind(c, &pins) {
+		return
+	}
+	got, err := h.store.SetPins(c.Request.Context(), scopeOf(c), pins)
+	if err == nil {
+		h.plannerChanged(c, []string{"pins"})
+	}
+	respond(c, http.StatusOK, emptyIfNil(got), err)
+}
