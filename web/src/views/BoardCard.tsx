@@ -384,7 +384,7 @@ function StoryWaits({ story, detail, onOpen }: { story: Story; detail: BoardDeta
           {holdsUp.map((s, i) => (
             <span key={s.id}>
               {i > 0 && ", "}
-              <button type="button" className="hover:text-fg hover:underline" onClick={() => onOpen({ story: s.id })}>
+              <button type="button" className="text-left hover:text-fg hover:underline" onClick={() => onOpen({ story: s.id })}>
                 {named(s)}
               </button>
             </span>
