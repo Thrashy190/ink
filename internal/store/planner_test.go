@@ -497,3 +497,59 @@ func TestBoardKeys(t *testing.T) {
 		t.Errorf("due = %+v, today = %+v; want APP-1 in both", due, today)
 	}
 }
+
+// Links name cards by their keys and events by their titles and days: Linkables lists what the member reaches, and
+// a new key, title or day takes the links with it, unless a note answers to the old name.
+func TestPlannerLinks(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	board := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Website"}))
+	col := must[BoardDetail](t)(st.Board(ctx, sc, board.ID)).Columns[0].ID
+	must[Epic](t)(st.CreateEpic(ctx, sc, board.ID, NewEpic{Title: "Accounts", Color: "#05696b"}))
+	must[Story](t)(st.CreateStory(ctx, sc, board.ID, NewStory{ColumnID: col, Title: "Sign-in page", Kind: "bug"}))
+	sync := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Team sync", Day: "2026-12-08"}))
+	gym := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Gym", Day: "2026-12-01", Repeat: "daily"}))
+	// Another vault's are not theirs to link
+	must[Board](t)(st.CreateBoard(ctx, newScope(t, st, "cy"), NewBoard{Name: "Elsewhere"}))
+
+	l := must[Linkables](t)(st.Linkables(ctx, sc, nil))
+	cards := map[string]string{}
+	for _, c := range l.Cards {
+		cards[c.Key] = c.Kind + " " + c.Title
+	}
+	if len(cards) != 2 || cards["WEB-1"] != "epic Accounts" || cards["WEB-2"] != "bug Sign-in page" {
+		t.Errorf("cards = %v, want WEB-1 the epic and WEB-2 the bug", cards)
+	}
+	if len(l.Events) != 2 {
+		t.Errorf("events = %+v, want the two", l.Events)
+	}
+
+	must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "WEB-9", Content: "a note named like a card"}))
+	note := must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Plan",
+		Content: "[[WEB-2]], [[web-1|the epic]], [[WEB-9]]; [[Team sync 2026-12-08]]; [[Gym]] and [[Gym 2026-12-09#notes]]"}))
+
+	key := "APP"
+	_, changed, err := st.UpdateBoard(ctx, sc, board.ID, BoardPatch{Key: &key})
+	if err != nil || len(changed) != 1 {
+		t.Fatalf("a new key: %v, %d notes changed, want 1", err, len(changed))
+	}
+	title, day := "Weekly sync", "2026-12-09"
+	if _, changed, err := st.UpdateEventLinks(ctx, sc, sync.ID, EventPatch{Title: &title, Day: &day}); err != nil || len(changed) != 1 {
+		t.Fatalf("a one-off event moved and renamed: %v, %d notes changed", err, len(changed))
+	}
+	lift := "Lifting"
+	if _, changed, err := st.UpdateEventLinks(ctx, sc, gym.ID, EventPatch{Title: &lift}); err != nil || len(changed) != 1 {
+		t.Fatalf("a routine renamed: %v, %d notes changed", err, len(changed))
+	}
+	got := must[Note](t)(st.Note(ctx, sc, note.ID)).Content
+	want := "[[APP-2]], [[APP-1|the epic]], [[WEB-9]]; [[Weekly sync 2026-12-09]]; [[Lifting]] and [[Lifting 2026-12-09#notes]]"
+	if got != want {
+		t.Errorf("the note reads\n%q, want\n%q", got, want)
+	}
+	// Changing what does not name the event changes no note
+	notes := "Bring the slides"
+	if _, changed, err := st.UpdateEventLinks(ctx, sc, sync.ID, EventPatch{Notes: &notes}); err != nil || len(changed) != 0 {
+		t.Errorf("new notes on the event: %v, %d notes changed", err, len(changed))
+	}
+}

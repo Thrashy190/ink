@@ -9,6 +9,8 @@ import { useSession } from "../stores/session";
 import { changeRoutine, createEvent, deleteEvent, deleteRoutineDays, updateEvent } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 import { ColorPicker, Field, Modal, TimeField } from "./forms";
+import { LinkedFrom } from "./LinkedFrom";
+import { eventName } from "../lib/plannerLinks";
 import { RepeatField } from "./RepeatField";
 
 export interface EventDraft {
@@ -264,6 +266,8 @@ export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: E
           <textarea className={ui.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Where, who, what to bring…" />
         </Field>
       </fieldset>
+      {/* The notes that link to it: to its day, or (a routine's) to it by its title alone */}
+      {event && <LinkedFrom names={event.repeat ? [eventName(event.title, routineDay ?? event.day), event.title] : [eventName(event.title, event.day)]} />}
     </Modal>
   );
 }

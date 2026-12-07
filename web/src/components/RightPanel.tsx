@@ -1,4 +1,4 @@
-import { CalendarBlank, FilePdf, FlowArrow, Image as ImageIcon, SquaresFour } from "@phosphor-icons/react";
+import { CalendarBlank, Clock, FilePdf, FlowArrow, Image as ImageIcon, Kanban, SquaresFour } from "@phosphor-icons/react";
 import { useDeferredValue, useMemo, type ReactNode } from "react";
 import { editorBridge } from "../editor/bridge";
 import { isImage } from "../lib/attachments";
@@ -7,7 +7,9 @@ import { linksTo } from "../lib/links";
 import { lineAround, parseHeadings, plainLine } from "../lib/markdown";
 import type { Note, PanelTab } from "../lib/types";
 import { cx, ui } from "../lib/ui";
-import { currentFiles, currentPages, useActiveNote, useLinkIndex } from "../stores/selectors";
+import { cardLabel } from "../lib/plannerLinks";
+import { plannerTarget } from "../stores/linkables";
+import { currentFiles, currentPages, graphDestination, useActiveNote, useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 import { openGraphNode } from "../views/Graph";
 import { GraphCanvas } from "./GraphCanvas";
@@ -64,7 +66,12 @@ function Links({ note }: { note: Note }) {
   const pageOf = (title: string) => currentPages().get(title.toLowerCase());
   const files = named.map(fileOf).filter((a) => !!a);
   const pages = named.filter((title) => !fileOf(title)).map(pageOf).filter((p) => !!p);
-  const missing = named.filter((title) => !fileOf(title) && !pageOf(title));
+  // Then cards (WEB-12) and events (Team sync 2026-12-08)
+  const planner = named.filter((title) => !fileOf(title) && !pageOf(title)).flatMap((title) => {
+    const target = plannerTarget(title);
+    return target ? [{ title, target }] : [];
+  });
+  const missing = named.filter((title) => !fileOf(title) && !pageOf(title) && !plannerTarget(title));
 
   return (
     <>
@@ -91,8 +98,8 @@ function Links({ note }: { note: Note }) {
         ))}
       </Section>
 
-      <Section title="Links to" count={outgoing.length + files.length + pages.length + missing.length}>
-        {outgoing.length + files.length + pages.length + missing.length === 0 && <p className={ui.empty}>This note doesn't link anywhere.</p>}
+      <Section title="Links to" count={outgoing.length + files.length + pages.length + planner.length + missing.length}>
+        {outgoing.length + files.length + pages.length + planner.length + missing.length === 0 && <p className={ui.empty}>This note doesn't link anywhere.</p>}
         {outgoing.map((n) => (
           <button key={n.id} onClick={() => s.openNote(n.id)} className={ui.row}>
             <span className="truncate">{n.title}</span>
@@ -114,6 +121,12 @@ function Links({ note }: { note: Note }) {
               <FlowArrow className="size-4 shrink-0 text-faint" />
             )}
             <span className="truncate">{p.name}</span>
+          </button>
+        ))}
+        {planner.map(({ title, target }) => (
+          <button key={title} onClick={() => void s.openByTitle(title, note.id)} className={ui.row}>
+            {target.kind === "card" ? <Kanban className="size-4 shrink-0 text-faint" /> : <Clock className="size-4 shrink-0 text-faint" />}
+            <span className="truncate">{target.kind === "card" ? cardLabel(target.card) : title}</span>
           </button>
         ))}
         {missing.map((title) => (
@@ -145,6 +158,7 @@ function Outline({ note }: { note: Note }) {
 function LocalGraph({ note }: { note: Note }) {
   const { index, notes } = useLinkIndex();
   const folders = useVault((s) => s.folders);
+  const structureVersion = useVault((s) => s.structureVersion);
   const data = useMemo(
     () =>
       buildGraphData(Object.values(notes), folders, index, {
@@ -154,10 +168,13 @@ function LocalGraph({ note }: { note: Note }) {
         attachments: Object.values(useVault.getState().attachments),
         showAttachments: useVault.getState().graph.showAttachments,
         pages: currentPages(),
+        destination: graphDestination,
         focusId: note.id,
         depth: 1,
       }),
-    [note.id, notes, folders, index],
+    // structureVersion: pages, cards and events come and go
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [note.id, notes, folders, index, structureVersion],
   );
   return (
     <div className="flex h-full flex-col p-3">

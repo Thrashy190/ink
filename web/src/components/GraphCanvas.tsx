@@ -29,6 +29,7 @@ const TOKENS = {
   folder: "graph-folder",
   unresolved: "graph-unresolved",
   tag: "graph-tag",
+  planner: "graph-planner",
   link: "graph-link",
   linkFaded: "graph-link-faded",
   /** Folder links beside mention links: dashed, so the two read apart. */
@@ -163,6 +164,8 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, groupColors
           ? COLORS.accent
           : n.kind === "tag"
             ? COLORS.tag
+            : n.kind === "planner"
+              ? COLORS.planner
             : n.kind === "unresolved"
               ? COLORS.unresolved
               : n.kind === "folder"
@@ -180,6 +183,15 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, groupColors
           ctx.fill();
           ctx.stroke();
         } else ctx.fill();
+      } else if (n.kind === "planner") {
+        // A page, a card or an event: a diamond, apart from notes' circles and folders' squares
+        const r = n.r * 1.25;
+        ctx.moveTo(n.x!, n.y! - r);
+        ctx.lineTo(n.x! + r, n.y!);
+        ctx.lineTo(n.x!, n.y! + r);
+        ctx.lineTo(n.x! - r, n.y!);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.arc(n.x!, n.y!, n.r, 0, Math.PI * 2);
         ctx.fill();

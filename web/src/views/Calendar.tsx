@@ -15,7 +15,7 @@ import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, RoutineScope, 
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
 import { useClock, useMe } from "../stores/me";
-import { cardKey, changeRoutine, createTask, updateEvent, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
+import { cardKey, changeRoutine, createTask, updateEvent, useAreas, useDueStories, useEvents, useShownEvents, useTasks } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 
 type Mode = "month" | "week";
@@ -84,6 +84,20 @@ export function CalendarView() {
   const weekStart = useMe((s) => s.settings.weekStart);
   const days = useMemo(() => (mode === "month" ? monthGrid(cursor, weekStart) : weekDays(cursor, weekStart)), [mode, cursor, weekStart]);
   const items = useDays(days, !!page);
+  // Arriving from a link to an event: its day, and the event open on it once it has loaded
+  const focus = useVault((s) => s.focusEvent);
+  useEffect(() => {
+    if (!focus) return;
+    setCursor(focus.day);
+    setSelected(focus.day);
+  }, [focus]);
+  const focusDay = useEvents(focus?.day ?? now, focus?.day ?? now).data;
+  useEffect(() => {
+    const event = focus && focusDay?.find((e) => e.id === focus.id);
+    if (!event) return;
+    setDialog({ event, day: focus.day });
+    useVault.setState({ focusEvent: null });
+  }, [focus, focusDay]);
   const step = (n: number) => setCursor(mode === "month" ? addMonths(startOfMonth(cursor), n) : addDays(cursor, 7 * n));
   const title = mode === "month" ? formatDay(cursor, "month") : formatDays(days[0], days[6]);
 

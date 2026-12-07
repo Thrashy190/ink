@@ -6,6 +6,7 @@ import { errorMessage, setOpenVault, vaults as vaultsApi } from "../lib/api";
 import { newId } from "../lib/folders";
 import { live } from "../lib/live";
 import { queryClient } from "../lib/query";
+import { resetLinkables } from "./linkables";
 import type { Vault, VaultRole } from "../lib/types";
 import { useSession } from "./session";
 import { openLayout, useVault } from "./vault";
@@ -109,6 +110,7 @@ export const useVaults = create<VaultsState>()((set, get) => ({
     live.disconnect();
     void queryClient.cancelQueries();
     queryClient.clear();
+    resetLinkables();
     useVault.getState().reset(vault.role);
     setOpenVault(id);
     live.connect(id);

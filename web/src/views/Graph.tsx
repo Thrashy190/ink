@@ -2,7 +2,7 @@ import { Crosshair, MagnifyingGlass, Plus, SlidersHorizontal, X } from "@phospho
 import { useCallback, useMemo, useRef, useState } from "react";
 import { buildCombined, buildGraphData, buildHierarchy, type GraphGroup, type GraphNode, groupColors } from "../lib/graph";
 import { PALETTE } from "../lib/palette";
-import { currentPages, useLinkIndex } from "../stores/selectors";
+import { currentPages, graphDestination, useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 import { useOpenVault } from "../stores/vaults";
 import type { GraphSettings } from "../lib/types";
@@ -18,6 +18,7 @@ export function openGraphNode(node: GraphNode) {
   else if (node.kind === "unresolved") void s.openByTitle(node.label, s.activeNoteId);
   else if (node.kind === "tag") s.openSearch(node.label);
   else if (node.kind === "attachment") s.openAttachment(node.id.slice(5));
+  else if (node.kind === "planner") void s.openByTitle(node.target ?? node.label, s.activeNoteId);
 }
 
 export function GraphView() {
@@ -51,8 +52,8 @@ export function GraphView() {
 
   const linked = useMemo(() => {
     const pages = currentPages();
-    if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, attachments, pages, search: filter });
-    if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, pages, search: filter, collapsed, root });
+    if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, attachments, pages, destination: graphDestination, search: filter });
+    if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, pages, destination: graphDestination, search: filter, collapsed, root });
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, notes, folders, index, settings, filter, collapsed, root, attachments, structureVersion]);

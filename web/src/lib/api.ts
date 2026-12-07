@@ -4,6 +4,7 @@ import type {
   Attachment,
   AuthInfo,
   Board,
+  Linkables,
   Calendar,
   BoardColumn,
   BoardDetail,
@@ -261,6 +262,7 @@ export const api = {
   deleteRoutineDays: (id: string, day: Day, scope: RoutineScope) => request<void>(v(`/events/${id}/days/${day}?scope=${scope}`), { method: "DELETE" }),
 
   boards: () => request<Board[]>(v("/boards")),
+  linkables: () => request<Linkables>(v("/linkables")),
   board: (id: string) => request<BoardDetail>(v(`/boards/${id}`)),
   createBoard: (body: { id: string; name: string; areaId: string | null; place?: Board["place"]; folderId?: string | null }) => request<Board>(v("/boards"), json("POST", body)),
   updateBoard: (id: string, patch: { name?: string; key?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }) =>

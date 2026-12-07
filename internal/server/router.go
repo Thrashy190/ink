@@ -91,6 +91,8 @@ type Store interface {
 	Events(ctx context.Context, sc store.Scope, from, to string, folders *[]string) ([]store.Event, error)
 	CreateEvent(ctx context.Context, sc store.Scope, in store.NewEvent) (store.Event, error)
 	UpdateEvent(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, error)
+	UpdateEventLinks(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, []store.Note, error)
+	Linkables(ctx context.Context, sc store.Scope, folders *[]string) (store.Linkables, error)
 	DeleteEvent(ctx context.Context, sc store.Scope, id string) error
 	SetEventDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Event, error)
 	ChangeRoutine(ctx context.Context, sc store.Scope, id, day string, scope store.RoutineScope, patch store.EventPatch) (store.Event, error)

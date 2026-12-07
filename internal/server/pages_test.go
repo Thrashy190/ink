@@ -70,6 +70,21 @@ func TestPages(t *testing.T) {
 		}
 	}
 
+	// What links can name: the guest, the cards of the page shared with them only
+	var hiddenDetail store.BoardDetail
+	k.call(ada, "GET", v+"/boards/"+hidden.ID, nil, &hiddenDetail)
+	k.call(ada, "POST", v+"/boards/"+hidden.ID+"/stories", map[string]any{"columnId": hiddenDetail.Columns[0].ID, "title": "Not for gus"}, nil)
+	var links store.Linkables
+	k.call(gb, "GET", v+"/linkables", nil, &links)
+	for _, c := range links.Cards {
+		if c.BoardID != page.ID {
+			t.Errorf("the guest can link %+v, of a board not shared with them", c)
+		}
+	}
+	if len(links.Cards) != 1 {
+		t.Errorf("the guest can link %d cards, want the one they added", len(links.Cards))
+	}
+
 	// A story of the page is given to someone who reaches it, who hears of it and sees it in Today
 	stranger := k.addUser("zed", "a stranger's battery", false)
 	today := "2026-12-07"

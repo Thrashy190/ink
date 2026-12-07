@@ -55,13 +55,18 @@ export function BoardView() {
     setMine(false);
     setCard(null);
   }, [boardId]);
-  // Arriving from Today, the calendar or a note with a story to show
+  // Arriving from Today, the calendar or a note with a story or an epic to show
+  const focusEpicId = useVault((s) => s.focusEpicId);
   useEffect(() => {
     if (focusStoryId && data?.stories.some((s) => s.id === focusStoryId)) {
       setCard({ story: focusStoryId });
       useVault.setState({ focusStoryId: null });
     }
-  }, [focusStoryId, data]);
+    if (focusEpicId && data?.epics.some((e) => e.id === focusEpicId)) {
+      setCard({ epic: focusEpicId });
+      useVault.setState({ focusEpicId: null });
+    }
+  }, [focusStoryId, focusEpicId, data]);
 
   const editable = useVault((s) => !data || data.board.place !== "tree" || mayCreateIn(data.board.folderId, s));
   if (isLoading) return <div className="flex-1" />;

@@ -1,13 +1,18 @@
 import { type Completion, type CompletionContext, type CompletionResult, type CompletionSection, startCompletion } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import { editDiagramWhenShown } from "../components/PageEmbed";
+import { addDays, today as todayOf } from "../lib/dates";
 import { folderPath } from "../lib/folders";
+import { cardLabel, eventName } from "../lib/plannerLinks";
+import { plannerIndex } from "../stores/linkables";
 import { mentionable } from "../stores/people";
 import { useVault } from "../stores/vault";
 import { pickFiles } from "./files";
 import { isInCode } from "./livePreview";
 
 type InkCompletion = Completion & { glyph?: string };
+
+const CARD_KINDS = { story: "Story", task: "Task", bug: "Bug", epic: "Epic" } as const;
 
 /** Draws the small icon box in front of each suggestion. */
 export function renderGlyph(completion: Completion): Node | null {
@@ -63,6 +68,23 @@ export function wikilinkCompletions(ctx: CompletionContext): CompletionResult | 
   for (const b of Object.values(boardPages)) options.push({ label: b.name, detail: `Board${b.folderId ? ` in ${where(b.folderId)}` : ""}`, glyph: "▦", type: "board", apply: insertLink(b.name) });
   for (const c of Object.values(calendars)) options.push({ label: c.name, detail: `Calendar${c.folderId ? ` in ${where(c.folderId)}` : ""}`, glyph: "◫", type: "calendar", apply: insertLink(c.name) });
   for (const d of Object.values(diagrams)) options.push({ label: d.name, detail: `Diagram${d.folderId ? ` in ${where(d.folderId)}` : ""}`, glyph: "⌘", type: "diagram", apply: insertLink(d.name) });
+  if (!embed) {
+    // Cards by their keys, found by key or title; events by their titles and days, those of the weeks around today
+    const { cards, days, routines } = plannerIndex();
+    for (const c of cards.values()) {
+      options.push({ label: `${c.key} ${c.title}`, displayLabel: cardLabel(c), detail: CARD_KINDS[c.kind], glyph: "#", type: "card", boost: -2, apply: insertLink(c.key) });
+    }
+    const [from, to] = [addDays(todayOf(), -60), addDays(todayOf(), 180)];
+    for (const e of days.values()) {
+      if (e.day < from || e.day > to) continue;
+      const name = eventName(e.title, e.day);
+      options.push({ label: name, detail: "Event", glyph: "◷", type: "event", boost: -3, apply: insertLink(name) });
+    }
+    for (const [, list] of routines) {
+      const r = list[0];
+      options.push({ label: r.title, detail: "Routine: add a day to link one of its days", glyph: "↻", type: "event", boost: -3, apply: insertLink(r.title) });
+    }
+  }
   // A title that matches nothing simply links to a note that doesn't exist yet; clicking it creates it.
   return { from: match.from + 2, options, validFor: /^[^[\]|#\n]*$/ };
 }

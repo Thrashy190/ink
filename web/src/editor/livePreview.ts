@@ -5,6 +5,7 @@ import type { SyntaxNode } from "@lezer/common";
 import { parseWikiLinkInner, titleKey } from "../lib/markdown";
 import { attachmentUrl } from "../lib/api";
 import { isImage } from "../lib/attachments";
+import { plannerTarget } from "../stores/linkables";
 import { currentFiles, currentPages, currentTitles } from "../stores/selectors";
 import { PageEmbedWidget } from "./embeds";
 import { isPlainMarkdown } from "./mode";
@@ -13,6 +14,7 @@ import {
   BulletWidget,
   calloutColor,
   CalloutLabelWidget,
+  CardTitleWidget,
   CheckboxWidget,
   CodeLangWidget,
   HrWidget,
@@ -172,7 +174,9 @@ function buildDecorations(view: EditorView): DecorationSet {
             return false;
           }
           const rendered = !active(from, to);
-          const cls = ["cm-md-wikilink", rendered && "cm-md-wikilink-rendered", !titles.has(titleKey(target)) && !file && !page && "cm-md-wikilink-unresolved"]
+          // Not a note, an attachment or a page: maybe a card (WEB-12) or an event ("Team sync 2026-12-08")
+          const planner = !titles.has(titleKey(target)) && !file && !page ? plannerTarget(target) : null;
+          const cls = ["cm-md-wikilink", rendered && "cm-md-wikilink-rendered", !titles.has(titleKey(target)) && !file && !page && !planner && "cm-md-wikilink-unresolved"]
             .filter(Boolean)
             .join(" ");
           const mark = Decoration.mark({ class: cls, attributes: { "data-target": target } });
@@ -182,6 +186,10 @@ function buildDecorations(view: EditorView): DecorationSet {
             hide(from, textFrom);
             hide(to - 2, to);
             if (to - 2 > textFrom) decos.push(mark.range(textFrom, to - 2));
+            // A card's key alone says little: its title follows, unless the link says what to show
+            if (planner?.kind === "card" && pipe === -1) {
+              decos.push(Decoration.widget({ widget: new CardTitleWidget(target, planner.card.title, planner.card.done), side: 1 }).range(to));
+            }
           } else decos.push(mark.range(from, to));
           return false;
         }

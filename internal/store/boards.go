@@ -400,7 +400,8 @@ func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, 
 }
 
 // UpdateBoard changes a board. Renaming a page of the tree points the links and embeds that name it at the new name,
-// in the same transaction, and returns the notes it changed (renamePageLinks).
+// and changing its key the links to its cards at the new key, in the same transaction; it returns the notes it changed
+// (renamePageLinks, rewriteKeyLinks).
 func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch BoardPatch) (Board, []Note, error) {
 	var u update
 	var name string
@@ -450,6 +451,14 @@ func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch Boar
 		if changed, err = renamePageLinks(ctx, tx, sc, id, old.Name, b.Name); err != nil {
 			return Board{}, nil, err
 		}
+	}
+	// Links name its cards by its key: [[WEB-12]] follows to [[APP-12]]
+	if b.Key != old.Key {
+		more, err := rewriteKeyLinks(ctx, tx, sc, old.Key, b.Key)
+		if err != nil {
+			return Board{}, nil, err
+		}
+		changed = append(changed, more...)
 	}
 	return b, changed, tx.Commit(ctx)
 }

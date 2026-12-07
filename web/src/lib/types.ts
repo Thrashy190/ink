@@ -462,6 +462,36 @@ export interface Pin {
 export type StartScreen = "left" | "today" | "note" | "calendar";
 
 /** A story with a due date, for the calendar. Done means it is in a done column. */
+/** A story, task, bug or epic as a [[link]] names it: by its key, WEB-12. */
+export interface CardRef {
+  id: string;
+  boardId: string;
+  key: string;
+  title: string;
+  kind: StoryKind | "epic";
+  done: boolean;
+}
+
+/** An event as a [[link]] names it: by its title and day ("Team sync 2026-12-08"), a routine by its title alone. */
+export interface EventRef {
+  id: string;
+  title: string;
+  day: Day;
+  lastDay: Day | null;
+  repeat: string;
+  until: Day | null;
+  skips: Day[];
+  seriesId: string | null;
+  seriesDay: Day | null;
+  calendarId: string | null;
+}
+
+/** The cards and events the person reaches in the vault, which links can name. */
+export interface Linkables {
+  cards: CardRef[];
+  events: EventRef[];
+}
+
 export interface DueStory extends Story {
   boardName: string;
   boardKey: string;

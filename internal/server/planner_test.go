@@ -21,9 +21,9 @@ func (f *plannerFake) SetTaskDone(_ context.Context, _ store.Scope, _ string, da
 	return store.Task{}, nil
 }
 
-func (f *plannerFake) UpdateEvent(_ context.Context, _ store.Scope, _ string, p store.EventPatch) (store.Event, error) {
+func (f *plannerFake) UpdateEventLinks(_ context.Context, _ store.Scope, _ string, p store.EventPatch) (store.Event, []store.Note, error) {
 	f.patched = &p
-	return store.Event{}, nil
+	return store.Event{}, nil, nil
 }
 
 func TestTaskDoneRoutes(t *testing.T) {

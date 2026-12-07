@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Checklist } from "../components/Checklist";
 import { ColorPicker, QuickAdd } from "../components/forms";
+import { LinkedFrom } from "../components/LinkedFrom";
 import { MarkdownField } from "../components/MarkdownField";
 import { IconButton } from "../components/ui";
 import { today as todayOf } from "../lib/dates";
@@ -241,6 +242,7 @@ function StoryBody({ story, detail, onOpen }: { story: Story; detail: BoardDetai
       </div>
       <StoryLabels story={story} detail={detail} />
       <StoryWaits story={story} detail={detail} onOpen={onOpen} />
+      {story.number > 0 && <LinkedFrom names={[cardKey(detail.board.key, story.number)]} />}
       <p className="text-[13px] text-muted">Created {new Date(story.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}</p>
     </fieldset>
   );
@@ -401,6 +403,7 @@ function EpicBody({ epic, detail, onOpen }: { epic: Epic; detail: BoardDetail; o
           <ColorPicker colors={AREA_COLORS} value={epic.color} onChange={(color) => void updateEpic(boardId, epic.id, { color })} />
         </div>
       )}
+      {epic.number > 0 && <LinkedFrom names={[cardKey(detail.board.key, epic.number)]} />}
     </div>
   );
   return (

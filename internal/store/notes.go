@@ -121,31 +121,7 @@ func (s *Store) UpdateNote(ctx context.Context, sc Scope, id string, patch NoteP
 
 // rewriteLinks points [[oldTitle]] links at newTitle in every note of the vault and returns the other notes it changed.
 func rewriteLinks(ctx context.Context, tx pgx.Tx, sc Scope, renamedID, oldTitle, newTitle string) ([]Note, error) {
-	rows, err := tx.Query(ctx,
-		`SELECT `+noteColumns+` FROM notes WHERE vault_id = $2 AND strpos(lower(content), lower($1)) > 0 FOR UPDATE`, oldTitle, sc.VaultID)
-	if err != nil {
-		return nil, err
-	}
-	candidates, err := pgx.CollectRows(rows, collectNote)
-	if err != nil {
-		return nil, err
-	}
-	changed := []Note{}
-	for _, n := range candidates {
-		content := markdown.RenameLinks(n.Content, oldTitle, newTitle)
-		if content == n.Content {
-			continue
-		}
-		updated, err := scanNote(tx.QueryRow(ctx,
-			`UPDATE notes SET content = $2, updated_at = now() WHERE id = $1 RETURNING `+noteColumns, n.ID, content))
-		if err != nil {
-			return nil, err
-		}
-		if n.ID != renamedID {
-			changed = append(changed, updated)
-		}
-	}
-	return changed, nil
+	return rewriteNotes(ctx, tx, sc, oldTitle, renamedID, func(content string) string { return markdown.RenameLinks(content, oldTitle, newTitle) })
 }
 
 func (s *Store) DeleteNote(ctx context.Context, sc Scope, id string) error {

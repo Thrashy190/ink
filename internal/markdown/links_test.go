@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -95,5 +96,30 @@ func TestMentions(t *testing.T) {
 	want := []string{"ana", "grace", "bob", "x"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("Mentions = %v, want %v", got, want)
+	}
+}
+
+func TestCardKey(t *testing.T) {
+	for target, want := range map[string]string{"WEB-12": "WEB 12", "web-3": "WEB 3", " APP2-1 ": "APP2 1", "W-1": "", "WEB-": "", "WEB-1a": "", "2WEB-1": "", "TOOLONG-1": ""} {
+		key, n, ok := CardKey(target)
+		got := ""
+		if ok {
+			got = fmt.Sprintf("%s %d", key, n)
+		}
+		if got != want {
+			t.Errorf("CardKey(%q) = %q, want %q", target, got, want)
+		}
+	}
+}
+
+func TestRenameKeyLinks(t *testing.T) {
+	in := "See [[WEB-12]], [[web-3#Why|the why]] and ![[WEB-7]], not [[WEBSITE-1]], `[[WEB-1]]` or [[WEB-9]], a note's."
+	got := RenameKeyLinks(in, "WEB", "APP", func(target string) bool { return target == "WEB-9" })
+	want := "See [[APP-12]], [[APP-3#Why|the why]] and ![[APP-7]], not [[WEBSITE-1]], `[[WEB-1]]` or [[WEB-9]], a note's."
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if same := "Nothing of [[OTHER-1]]"; RenameKeyLinks(same, "WEB", "APP", nil) != same {
+		t.Error("changed a note with no links to the board's cards")
 	}
 }

@@ -6,7 +6,29 @@ import { ancestorsOf, folderWithDescendants, newId } from "../lib/folders";
 import { buildTitleIndex } from "../lib/links";
 import { sanitizeFolderName, sanitizeTitle, titleKey } from "../lib/markdown";
 import { isImage, placeFor } from "../lib/attachments";
-import type { Attachment, Board, Calendar, Diagram, Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, StartScreen, VaultRole, VaultSettings } from "../lib/types";
+import type {
+  Attachment,
+  Board,
+  Calendar,
+  CardRef,
+  Day,
+  Diagram,
+  EventRef,
+  Folder,
+  GraphSettings,
+  GuestAccess,
+  MainView,
+  Note,
+  PanelTab,
+  SaveState,
+  SidebarTab,
+  StartScreen,
+  VaultRole,
+  VaultSettings,
+} from "../lib/types";
+import { addDays, today as todayOf } from "../lib/dates";
+import { occurs } from "../lib/recurrence";
+import { plannerIndex, plannerTarget } from "./linkables";
 import { PALETTE } from "../lib/palette";
 import { queryClient } from "../lib/query";
 import { useMe } from "./me";
@@ -85,6 +107,10 @@ interface VaultState {
   switcherOpen: boolean;
   /** A story the board view should open once it shows. */
   focusStoryId: string | null;
+  /** An epic the board view should open once it shows. */
+  focusEpicId: string | null;
+  /** An event the calendar should open once it shows, on one of its days. */
+  focusEvent: { id: string; day: Day } | null;
   /** The section of Settings to show once it opens: the person's own, from their account's menu. */
   settingsSection: string | null;
   /** The task whose details dialog is open. It stays open even if a change moves the task off the list. */
@@ -161,6 +187,10 @@ interface VaultState {
   go(place: Place): void;
   openBoard(id: string): void;
   openStory(boardId: string, storyId: string): void;
+  /** Opens a card a link names: a story on its board, or an epic's page. */
+  openCard(card: CardRef): void;
+  /** Opens an event in the calendar, on a day of it (a routine's next, when none is given). */
+  openEvent(event: EventRef, day: Day | null): void;
   editTask(id: string | null): void;
   /** Drops a deleted board from the history, and leaves it if it is open. */
   forgetBoard(id: string): void;
@@ -213,6 +243,8 @@ const initialData = {
   pendingFocus: null,
   switcherOpen: false,
   focusStoryId: null,
+  focusEpicId: null,
+  focusEvent: null,
   settingsSection: null,
   editingTaskId: null,
   viewingImageId: null,
@@ -426,6 +458,8 @@ export const useVault = create<VaultState>()(
         pendingFocus: null,
         switcherOpen: false,
         focusStoryId: null,
+        focusEpicId: null,
+        focusEvent: null,
         settingsSection: null,
         editingTaskId: null,
         viewingImageId: null,
@@ -470,6 +504,8 @@ export const useVault = create<VaultState>()(
                 expandTo(notes[active].folderId);
                 set({ treeSelection: { kind: "note", id: active } });
               }
+              // The cards and events links can name, ready for the first [[ typed
+              plannerIndex();
             } catch (err) {
               if (still()) set({ status: "error", loadError: errorMessage(err) });
             } finally {
@@ -969,6 +1005,22 @@ export const useVault = create<VaultState>()(
           set({ focusStoryId: storyId });
         },
 
+        openCard(card) {
+          get().go(boardPlace(card.boardId));
+          set(card.kind === "epic" ? { focusEpicId: card.id } : { focusStoryId: card.id });
+        },
+
+        openEvent(event, day) {
+          let on = day;
+          if (!on) {
+            // A routine named by its title alone: the next day it happens, or its first
+            const now = todayOf();
+            for (let i = 0; i < 400 && !on; i++) if (occurs(event, addDays(now, i))) on = addDays(now, i);
+          }
+          get().go("calendar");
+          set({ focusEvent: { id: event.id, day: on ?? event.day } });
+        },
+
         forgetBoard(id) {
           set((s) => {
             const history = s.history.filter((h) => h !== boardPlace(id));
@@ -994,6 +1046,10 @@ export const useVault = create<VaultState>()(
           if (calendar) return get().openCalendar(calendar.id);
           const diagram = Object.values(get().diagrams).find((d) => d.name.toLowerCase() === title.toLowerCase());
           if (diagram) return get().openDiagram(diagram.id);
+          // A card by its key, an event by its title and day
+          const planner = plannerTarget(title);
+          if (planner?.kind === "card") return get().openCard(planner.card);
+          if (planner?.kind === "event") return get().openEvent(planner.event, planner.day);
           if (!mayCreateIn(fromNoteId ? (get().notes[fromNoteId]?.folderId ?? null) : null)) {
             return get().toast(`There is no note named “${title}” ${get().guest ? "shared with you" : "in this vault"} yet`);
           }

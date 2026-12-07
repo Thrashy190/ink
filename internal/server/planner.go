@@ -49,6 +49,9 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	api.PUT("/events/:id/done/:day", validID, h.page("event", write), events, h.setEventDone(true))
 	api.DELETE("/events/:id/done/:day", validID, h.page("event", write), events, h.setEventDone(false))
 
+	// What [[links]] in notes name besides notes and pages: cards by their keys, events by their titles and days
+	api.GET("/linkables", h.linkables)
+
 	api.GET("/boards", h.boards)
 	api.POST("/boards", boards, h.createBoard)
 	api.GET("/boards/:id", validID, h.page("board", read), h.board)
@@ -285,8 +288,18 @@ func (h *handlers) updateEvent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	event, err := h.store.UpdateEvent(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
+	// A new title or day takes the links that name the event with it, through the hub as a rename does
+	var event store.Event
+	err := h.renamingPage(c, patch.Title != nil || patch.Day != nil, func(ctx context.Context) (changed []store.Note, err error) {
+		event, changed, err = h.store.UpdateEventLinks(ctx, scopeOf(c), c.Param("id"), patch)
+		return changed, err
+	})
 	respond(c, http.StatusOK, event, err)
+}
+
+func (h *handlers) linkables(c *gin.Context) {
+	l, err := h.store.Linkables(c.Request.Context(), scopeOf(c), pageFolders(c))
+	respond(c, http.StatusOK, l, err)
 }
 
 // eventPatch reads a change to an event, and checks the calendar it may go on.
@@ -452,7 +465,8 @@ func (h *handlers) updateBoard(c *gin.Context) {
 	}
 	old := pageOf(c)
 	var board store.Board
-	err := h.renamingPage(c, req.Name != nil && old.Tree, func(ctx context.Context) (changed []store.Note, err error) {
+	// Renaming a page, or a new key, rewrites the links that name them
+	err := h.renamingPage(c, (req.Name != nil && old.Tree) || req.Key != nil, func(ctx context.Context) (changed []store.Note, err error) {
 		board, changed, err = h.store.UpdateBoard(ctx, scopeOf(c), c.Param("id"), patch)
 		return changed, err
 	})

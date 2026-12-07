@@ -1,6 +1,8 @@
 import { useDeferredValue } from "react";
 import { buildLinkIndex, buildTitleIndex, type LinkIndex } from "../lib/links";
 import type { Attachment, Note } from "../lib/types";
+import { cardLabel, eventName } from "../lib/plannerLinks";
+import { plannerTarget } from "./linkables";
 import { type PageKind, useVault } from "./vault";
 
 let linkCache: { notes: Record<string, Note>; index: LinkIndex } | null = null;
@@ -50,6 +52,17 @@ export function currentPages(): Map<string, PageRef> {
     pageCache = { version: structureVersion, pages };
   }
   return pageCache.pages;
+}
+
+/** Where a link that is not to a note or an attachment leads, as a node of the graph: a page of the tree, a card or an
+ * event (one of a routine's days, or the routine). */
+export function graphDestination(target: string): { id: string; label: string } | null {
+  const page = currentPages().get(target.toLowerCase());
+  if (page) return { id: `${page.kind}:${page.id}`, label: page.name };
+  const p = plannerTarget(target);
+  if (p?.kind === "card") return { id: `card:${p.card.id}`, label: cardLabel(p.card) };
+  if (p?.kind === "event") return p.day ? { id: `event:${p.event.id}:${p.day}`, label: eventName(p.event.title, p.day) } : { id: `event:${p.event.id}`, label: p.event.title };
+  return null;
 }
 
 export function currentTitles(): Map<string, Note> {

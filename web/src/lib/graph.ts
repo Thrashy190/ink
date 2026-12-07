@@ -2,7 +2,7 @@ import type { Attachment, Folder, Note } from "./types";
 import { folderPath, rootFolderOf } from "./folders";
 import type { LinkIndex } from "./links";
 
-export type NodeKind = "note" | "unresolved" | "tag" | "folder" | "root" | "attachment";
+export type NodeKind = "note" | "unresolved" | "tag" | "folder" | "root" | "attachment" | "planner";
 
 export interface GraphNode {
   id: string;
@@ -13,6 +13,8 @@ export interface GraphNode {
   degree: number;
   /** In the hierarchy: a folder whose contents are hidden, and how many items it holds. */
   collapsed?: number;
+  /** A page, a card or an event: the target of the links to it, which opens it. */
+  target?: string;
 }
 
 /** "mention": a note links to another, or to a tag; "folder": a folder holds a note or another folder. */
@@ -38,6 +40,8 @@ export interface GraphOptions {
   showAttachments?: boolean;
   /** The names of the boards and calendars in the tree, in lower case: links to them are not to missing notes. */
   pages?: { has(name: string): boolean };
+  /** Where a link that is not to a note or an attachment leads: a page of the tree, a card, an event. Each is a node. */
+  destination?: (target: string) => { id: string; label: string } | null;
   /** Keep only nodes whose label contains this text. */
   search?: string;
   /** Keep only the neighbourhood of this note (the local graph). */
@@ -72,6 +76,12 @@ export function buildGraphData(notes: Note[], folders: Record<string, Folder>, i
         const id = attachmentId(file.id);
         if (!nodes.has(id)) nodes.set(id, { id, label: file.name, kind: "attachment", group: rootFolderOf(file.folderId, folders), degree: 0 });
         addLink(n.id, id);
+        continue;
+      }
+      const dest = opts.destination?.(title);
+      if (dest) {
+        if (!nodes.has(dest.id)) nodes.set(dest.id, { id: dest.id, label: dest.label, kind: "planner", group: null, degree: 0, target: title });
+        addLink(n.id, dest.id);
         continue;
       }
       if (opts.showUnresolved && !opts.pages?.has(title.toLowerCase())) {
@@ -221,11 +231,11 @@ export function buildCombined(notes: Note[], folders: Record<string, Folder>, in
     links.push({ source: a, target: b, kind: "mention" });
   };
   const q = opts.search?.trim().toLowerCase() ?? "";
-  const addExtra = (from: string | null, id: string, label: string, kind: "unresolved" | "tag") => {
+  const addExtra = (from: string | null, id: string, label: string, kind: "unresolved" | "tag" | "planner", target?: string) => {
     if (!from || (q && !label.toLowerCase().includes(q))) return;
     if (!shown.has(id)) {
       shown.add(id);
-      nodes.push({ id, label, kind, group: null, degree: 0 });
+      nodes.push({ id, label, kind, group: null, degree: 0, ...(target ? { target } : {}) });
     }
     addLink(from, id);
   };
@@ -236,8 +246,10 @@ export function buildCombined(notes: Note[], folders: Record<string, Folder>, in
       const other = byId.get(target);
       if (other) addLink(from, drawnAs(other));
     }
-    if (opts.showUnresolved) {
-      for (const [key, title] of index.unresolved.get(n.id) ?? []) if (!opts.pages?.has(title.toLowerCase())) addExtra(from, unresolvedId(key), title, "unresolved");
+    for (const [key, title] of index.unresolved.get(n.id) ?? []) {
+      const dest = opts.destination?.(title);
+      if (dest) addExtra(from, dest.id, dest.label, "planner", title);
+      else if (opts.showUnresolved && !opts.pages?.has(title.toLowerCase())) addExtra(from, unresolvedId(key), title, "unresolved");
     }
     if (opts.showTags) for (const [key, tag] of index.tags.get(n.id) ?? []) addExtra(from, tagId(key), `#${tag}`, "tag");
   }

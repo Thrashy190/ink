@@ -3,7 +3,9 @@
 package markdown
 
 import (
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -99,16 +101,48 @@ func TitleKey(s string) string {
 // It returns content unchanged when nothing links to oldTitle.
 func RenameLinks(content, oldTitle, newTitle string) string {
 	key := TitleKey(oldTitle)
+	return RewriteLinks(content, func(target string) (string, bool) { return newTitle, TitleKey(target) == key })
+}
+
+// keyLinkRe is a link to a card of a board: its key and number, WEB-12.
+var keyLinkRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,5})-([0-9]+)$`)
+
+// CardKey splits a link's target into a board's key, in capitals, and a card's number, when it names a card: WEB-12.
+func CardKey(target string) (key string, number int, ok bool) {
+	m := keyLinkRe.FindStringSubmatch(strings.TrimSpace(target))
+	if m == nil {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(m[2])
+	return strings.ToUpper(m[1]), n, err == nil
+}
+
+// RenameKeyLinks points the links to a board's cards (OLD-12) at its new key (NEW-12), but those whose target keep
+// says to leave: one a note answers to, say.
+func RenameKeyLinks(content, oldKey, newKey string, keep func(target string) bool) string {
+	return RewriteLinks(content, func(target string) (string, bool) {
+		key, n, ok := CardKey(target)
+		if !ok || key != strings.ToUpper(oldKey) || (keep != nil && keep(target)) {
+			return "", false
+		}
+		return fmt.Sprintf("%s-%d", newKey, n), true
+	})
+}
+
+// RewriteLinks gives each link outside code the target rename returns for it, when it returns true, keeping headings
+// and aliases. It returns content unchanged when rename changes nothing.
+func RewriteLinks(content string, rename func(target string) (string, bool)) string {
 	var b strings.Builder
 	last, changed := 0, false
 	for _, l := range WikiLinks(content) {
-		if TitleKey(l.Target) != key {
+		to, ok := rename(l.Target)
+		if !ok {
 			continue
 		}
 		changed = true
 		b.WriteString(content[last:l.Start])
 		b.WriteString("[[")
-		b.WriteString(newTitle)
+		b.WriteString(to)
 		if l.Heading != "" {
 			b.WriteString("#" + l.Heading)
 		}

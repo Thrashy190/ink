@@ -308,3 +308,12 @@
 .ink-field .cm-placeholder {
   color: var(--ink-faint);
 }
+
+/* After a link to a card, [[WEB-12]], its title */
+.cm-md-card-title {
+  color: var(--ink-soft);
+}
+.cm-md-card-done {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-muted);
+}

@@ -20,15 +20,16 @@ export function Modal({ title, onClose, children, footer, width = 440 }: { title
         role="dialog"
         aria-label={title}
         style={{ width }}
-        className={cx(ui.popover, "max-w-[92vw] animate-enter")}
+        className={cx(ui.popover, "flex max-h-[84vh] max-w-[92vw] animate-enter flex-col")}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex h-11 items-center border-b border-line pr-2 pl-4">
+        <div className="flex h-11 shrink-0 items-center border-b border-line pr-2 pl-4">
           <h2 className="flex-1 text-[14px] font-medium text-fg">{title}</h2>
           <IconButton icon={X} label="Close (Esc)" onClick={onClose} />
         </div>
-        <div className="grid gap-3.5 p-4">{children}</div>
-        {footer && <div className="flex items-center gap-2 border-t border-line px-4 py-3">{footer}</div>}
+        {/* Taller than the window, what is inside scrolls between the title and the buttons */}
+        <div className="grid min-h-0 gap-3.5 overflow-y-auto p-4">{children}</div>
+        {footer && <div className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">{footer}</div>}
       </div>
     </div>,
     document.body,

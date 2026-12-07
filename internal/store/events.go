@@ -203,17 +203,24 @@ func insertEvent(ctx context.Context, q rowQuerier, sc Scope, v eventValues) (Ev
 }
 
 func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch EventPatch) (Event, error) {
+	e, _, err := s.UpdateEventLinks(ctx, sc, id, patch)
+	return e, err
+}
+
+// UpdateEventLinks is UpdateEvent that also points the links to the event at it, in the same transaction, when its
+// title or day changes (rewriteEventLinks); it returns the notes it changed.
+func (s *Store) UpdateEventLinks(ctx context.Context, sc Scope, id string, patch EventPatch) (Event, []Note, error) {
 	var u update
 	if patch.Title != nil {
 		title, err := requireText(*patch.Title, 300, "the title")
 		if err != nil {
-			return Event{}, err
+			return Event{}, nil, err
 		}
 		u.set("title", title)
 	}
 	if patch.Day != nil {
 		if err := validDay(*patch.Day); err != nil {
-			return Event{}, err
+			return Event{}, nil, err
 		}
 		u.set("day", *patch.Day)
 	}
@@ -223,7 +230,7 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if lastDay {
 		if v := patch.LastDay.Value; v != nil {
 			if err := validDay(*v); err != nil {
-				return Event{}, err
+				return Event{}, nil, err
 			}
 			if patch.Day != nil && *v == *patch.Day {
 				patch.LastDay.Value = nil
@@ -236,7 +243,7 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Times.Set {
 		if t := patch.Times.Value; t != nil {
 			if err := validTimes(t[0], t[1]); err != nil {
-				return Event{}, err
+				return Event{}, nil, err
 			}
 			u.set("starts", t[0])
 			u.set("ends", t[1])
@@ -255,7 +262,7 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Repeat != nil {
 		repeat, err := CleanRepeat(*patch.Repeat)
 		if err != nil {
-			return Event{}, err
+			return Event{}, nil, err
 		}
 		u.set("repeat", repeat)
 		// What stops repeating has no days to skip; what starts to is a day of a routine no more
@@ -268,7 +275,7 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Until.Set && !once {
 		if v := patch.Until.Value; v != nil {
 			if err := validDay(*v); err != nil {
-				return Event{}, err
+				return Event{}, nil, err
 			}
 		}
 		u.set("until", patch.Until.Value)
@@ -279,20 +286,32 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Color.Set {
 		color, err := optionalColor(patch.Color.Value)
 		if err != nil {
-			return Event{}, err
+			return Event{}, nil, err
 		}
 		u.set("color", color)
 	}
 	if patch.CalendarID.Set {
 		u.set("calendar_id", patch.CalendarID.Value)
 	}
-	if u.empty() {
-		e, err := scanEvent(s.pool.QueryRow(ctx, selectRow("events", eventRow, eventColumns), id, sc.VaultID, sc.UserID))
-		return e, orNotFound(err, "event")
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	old, err := scanEvent(tx.QueryRow(ctx, selectRow("events", eventRow, eventColumns)+" FOR UPDATE", id, sc.VaultID, sc.UserID))
+	if err != nil || u.empty() {
+		return old, nil, orNotFound(err, "event")
 	}
 	u.raw("updated_at = now()")
-	e, err := scanEvent(s.pool.QueryRow(ctx, u.sql("events", eventRow, eventColumns), u.params(id, sc)...))
-	return e, mapErr(orNotFound(err, "event"), "", "the area or the calendar doesn't exist")
+	e, err := scanEvent(tx.QueryRow(ctx, u.sql("events", eventRow, eventColumns), u.params(id, sc)...))
+	if err != nil {
+		return Event{}, nil, mapErr(orNotFound(err, "event"), "", "the area or the calendar doesn't exist")
+	}
+	changed, err := rewriteEventLinks(ctx, tx, sc, old, e)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	return e, changed, tx.Commit(ctx)
 }
 
 func (s *Store) DeleteEvent(ctx context.Context, sc Scope, id string) error {

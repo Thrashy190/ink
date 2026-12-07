@@ -66,6 +66,8 @@
   --ink-graph-folder: #b4c0bf;
   --ink-graph-unresolved: #46504f;
   --ink-graph-tag: #a7a283;
+  /* Pages, cards and events a note links to */
+  --ink-graph-planner: #a993bd;
   --ink-graph-link: rgb(230 245 245 / 0.17);
   --ink-graph-link-faded: rgb(230 245 245 / 0.045);
   --ink-graph-folder-link: rgb(230 245 245 / 0.2);
@@ -122,6 +124,7 @@
   --ink-graph-folder: #5a6867;
   --ink-graph-unresolved: #c4cccb;
   --ink-graph-tag: #8f8a5a;
+  --ink-graph-planner: #84699b;
   --ink-graph-link: rgb(20 40 40 / 0.2);
   --ink-graph-link-faded: rgb(20 40 40 / 0.06);
   --ink-graph-folder-link: rgb(20 40 40 / 0.24);

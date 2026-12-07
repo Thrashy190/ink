@@ -43,6 +43,30 @@ export class CheckboxWidget extends WidgetType {
   }
 }
 
+/** After a link to a card ([[WEB-12]]), its title: the key alone says little. Part of the link, which it follows. */
+export class CardTitleWidget extends WidgetType {
+  constructor(
+    readonly target: string,
+    readonly title: string,
+    readonly done: boolean,
+  ) {
+    super();
+  }
+  eq(other: CardTitleWidget) {
+    return other.target === this.target && other.title === this.title && other.done === this.done;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = `cm-md-wikilink cm-md-wikilink-rendered cm-md-card-title${this.done ? " cm-md-card-done" : ""}`;
+    el.dataset.target = this.target;
+    el.textContent = ` · ${this.title}`;
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 export class HrWidget extends WidgetType {
   eq() {
     return true;
