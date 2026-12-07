@@ -1,8 +1,9 @@
-import { CaretLeft, CaretRight, DotsThree, Plus } from "@phosphor-icons/react";
+import { CaretLeft, CaretRight, DotsThree, NoteBlank, Plus } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { DailyNoteCard, DoneLog, DueSoon, Schedule } from "../components/Agenda";
 import { AreaDialog } from "../components/AreaDialog";
 import { QuickAdd } from "../components/forms";
+import { NoteCheckItem, useChecksOn } from "../components/NoteChecks";
 import { TaskItem } from "../components/TaskItem";
 import { TodayStories } from "../components/TodayStories";
 import { IconButton } from "../components/ui";
@@ -59,6 +60,7 @@ export function TodayView() {
                 <AreaSection key={area?.id ?? "none"} area={area} tasks={list} day={day} areas={areas} onEdit={() => area && setAreaDialog(area)} />
               ) : null,
             )}
+            <FromNotes day={day} />
             <TodayStories day={day} now={now} />
             <button type="button" className={cx(ui.quiet, "justify-self-start text-muted")} onClick={() => setAreaDialog("new")}>
               <Plus className="size-4" /> New area
@@ -79,6 +81,29 @@ export function TodayView() {
       </div>
       {areaDialog && <AreaDialog area={areaDialog === "new" ? undefined : areaDialog} used={areas.map((a) => a.color)} onClose={() => setAreaDialog(null)} />}
     </div>
+  );
+}
+
+/** The dated checkboxes of notes for the day: "- [ ] Send the report 📅 2026-12-08". */
+function FromNotes({ day }: { day: Day }) {
+  const checks = useChecksOn(day);
+  if (!checks.length) return null;
+  const done = checks.filter((c) => c.done).length;
+  return (
+    <section aria-label="From notes">
+      <div className="mb-1 flex h-7 items-center gap-2 px-2">
+        <NoteBlank className="size-3.5 text-muted" />
+        <h2 className="text-[14px] font-medium text-fg">From notes</h2>
+        <span className="font-mono text-[12.5px] text-muted tabular-nums">
+          {done}/{checks.length}
+        </span>
+      </div>
+      <div className="flex flex-col">
+        {checks.map((c) => (
+          <NoteCheckItem key={`${c.noteId}:${c.from}`} check={c} />
+        ))}
+      </div>
+    </section>
   );
 }
 

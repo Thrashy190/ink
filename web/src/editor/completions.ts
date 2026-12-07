@@ -270,6 +270,15 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   },
   { label: "Image", keywords: "image picture photo img url", glyph: "▣", detail: "Image from a URL", section: INSERT, run: insertInline(() => "![](https://)", () => [4, 12]) },
   { label: "Date", keywords: "date today now", glyph: "◷", detail: "Today's date", section: INSERT, run: insertInline(today, (t) => t.length) },
+  {
+    label: "Due date",
+    keywords: "due date deadline when calendar checkbox task",
+    glyph: "📅",
+    detail: "A day for a checkbox: it shows in Today and the calendar",
+    section: INSERT,
+    // "📅" is two units of text: the date after it is chosen, to type another
+    run: insertInline(() => `📅 ${today()}`, (t) => [3, t.length]),
+  },
 ];
 
 /** What a card's description offers: what a note does, but what needs a note (its folder) to go in. */

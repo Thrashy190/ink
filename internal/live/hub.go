@@ -479,6 +479,25 @@ func (h *Hub) Replace(vault, id, content, editor string) bool {
 	return true
 }
 
+// Edit changes a note's text with change, for editor, when the note is open in memory: whoever is editing it sees the
+// change at once, and the hub saves it. It reports whether the note was open (when it was not, the caller changes the
+// database's copy) and whether change changed anything.
+func (h *Hub) Edit(vault, id, editor string, change func(text string) (string, bool)) (open, changed bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := h.docs[id]
+	if d == nil || d.vault != vault {
+		return false, false
+	}
+	next, ok := change(fromUnits(d.text))
+	if !ok {
+		return true, false
+	}
+	h.replaceLocked(d, next)
+	d.editor = editor
+	return true, true
+}
+
 // Forget drops a deleted note and tells whoever had it open.
 func (h *Hub) Forget(id string) {
 	h.mu.Lock()

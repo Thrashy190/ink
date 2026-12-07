@@ -214,6 +214,8 @@ export const api = {
   createNote: (body: { id: string; title: string; folderId: string | null; content: string }) =>
     request<Note>(v("/notes"), json("POST", body)),
   /** `updated` lists other notes whose links were rewritten because this one was renamed. */
+  /** Checks or unchecks a dated checkbox of a note, named by its text and the day it is due. */
+  checkNote: (id: string, check: { text: string; due: Day; done: boolean; today: Day }) => request<void>(v(`/notes/${id}/check`), json("PUT", check)),
   updateNote: (id: string, patch: NotePatch, init?: RequestInit) =>
     request<{ note: Note; updated: Note[] }>(v(`/notes/${id}`), json("PATCH", patch, init)),
   deleteNote: (id: string) => request<void>(v(`/notes/${id}`), { method: "DELETE" }),

@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DailyNoteCard, DoneLog, DueSoon, eventsOn, RailTitle, Schedule } from "../components/Agenda";
 import { EventDialog, type EventDraft, type EventValues, RoutineScopeDialog } from "../components/EventDialog";
 import { ColorPicker, QuickAdd, Segmented } from "../components/forms";
+import { NoteCheckItem } from "../components/NoteChecks";
 import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
 import { addDays, addMonths, clock, daysBetween, formatDay, formatDays, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
+import { checkOnDay, type NoteCheck } from "../lib/noteChecks";
 import { doneOn, onDay } from "../lib/tasks";
 import { eventFill, MY_EVENTS } from "../lib/calendars";
 import { layoutDay, placeStyle, rowLanes } from "../lib/dayLayout";
@@ -14,6 +16,7 @@ import { PALETTE } from "../lib/palette";
 import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, RoutineScope, Task } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
+import { useMyChecks } from "../stores/noteChecks";
 import { useClock, useMe } from "../stores/me";
 import { cardKey, changeRoutine, createTask, updateEvent, useAreas, useDueStories, useEvents, useShownEvents, useTasks } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
@@ -24,6 +27,8 @@ interface DayItems {
   tasks: Task[];
   events: CalendarEvent[];
   stories: DueStory[];
+  /** Dated checkboxes of notes: "- [ ] Send the report 📅 2026-12-08". */
+  checks: NoteCheck[];
   note: Note | undefined;
 }
 
@@ -38,6 +43,7 @@ function useDays(days: Day[], page: boolean) {
   const stories = useDueStories(from, to).data;
   const notes = useVault((s) => s.notes);
   const routines = useVault((s) => s.showRoutines);
+  const checks = useMyChecks();
   return useMemo(() => {
     const map = new Map<Day, DayItems>();
     for (const d of days) {
@@ -46,11 +52,12 @@ function useDays(days: Day[], page: boolean) {
         // Routines, and their days changed alone
         events: eventsOn(events ?? [], d).filter((e) => routines || (!e.repeat && !e.seriesId)),
         stories: page ? [] : (stories ?? []).filter((s) => s.dueOn === d),
+        checks: page ? [] : checks.filter((c) => checkOnDay(c, d, now)),
         note: page ? undefined : findDailyNote(notes, d),
       });
     }
     return map;
-  }, [days, tasks, events, stories, notes, now, routines, page]);
+  }, [days, tasks, events, stories, checks, notes, now, routines, page]);
 }
 
 /**
@@ -329,8 +336,10 @@ function MonthGrid(props: {
           const inMonth = day.startsWith(month);
           // Repeating tasks and routines would fill every cell: the month counts one-off tasks and shows one-off events,
           // the day panel and the week show all
+          // Dated checkboxes of notes count as one-off tasks
           const oneOff = it.tasks.filter((t) => !t.repeat);
-          const doneTasks = oneOff.filter((t) => doneOn(t, day)).length;
+          const doneTasks = oneOff.filter((t) => doneOn(t, day)).length + it.checks.filter((c) => c.done).length;
+          const taskCount = oneOff.length + it.checks.length;
           const lanes = spans.get(day)!;
           const entries = [
             ...lanes.map((e, lane) =>
@@ -369,10 +378,10 @@ function MonthGrid(props: {
                 <span className="flex-1" />
                 {it.note && <NotePencil className="size-3.5 text-muted" aria-label="Has a note" />}
               </div>
-              {oneOff.length > 0 && (
-                <span className={cx("flex items-center gap-1.5 px-1 text-[12.5px]", doneTasks === oneOff.length ? "text-muted" : "text-soft")}>
+              {taskCount > 0 && (
+                <span className={cx("flex items-center gap-1.5 px-1 text-[12.5px]", doneTasks === taskCount ? "text-muted" : "text-soft")}>
                   <Check weight="bold" className="size-3 text-muted" />
-                  {doneTasks}/{oneOff.length} {oneOff.length === 1 ? "task" : "tasks"}
+                  {doneTasks}/{taskCount} {taskCount === 1 ? "task" : "tasks"}
                 </span>
               )}
               {entries.slice(0, 3)}
@@ -669,6 +678,12 @@ function WeekGrid(props: {
                   <span className="truncate">{t.title}</span>
                 </span>
               ))}
+              {it.checks.map((c) => (
+                <span key={`${c.noteId}:${c.from}`} className={cx("flex min-w-0 items-center gap-1.5 px-1 text-[12.5px] leading-5", c.done ? "text-muted line-through" : "text-soft")}>
+                  <span className={cx("size-2.5 shrink-0 rounded-[3px] border", c.done ? "border-brand bg-brand" : "border-muted")} />
+                  <span className="truncate">{c.text}</span>
+                </span>
+              ))}
             </div>
           );
         })}
@@ -820,6 +835,9 @@ function DayPanel({ day, items, areas, calendarId }: { day: Day; items: DayItems
             <div className="-mx-2 flex flex-col">
               {items.tasks.map((t) => (
                 <TaskItem key={t.id} task={t} day={day} areas={areas} showArea compact />
+              ))}
+              {items.checks.map((c) => (
+                <NoteCheckItem key={`${c.noteId}:${c.from}`} check={c} compact />
               ))}
               <div className="flex items-center gap-2.5 px-2">
                 <Plus className="size-4 shrink-0 text-muted" />

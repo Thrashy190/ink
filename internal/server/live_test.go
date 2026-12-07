@@ -129,3 +129,52 @@ func TestLiveEditing(t *testing.T) {
 		}
 	}
 }
+
+// A dated checkbox checked from Today: in the database for a note nobody has open, through the hub for one being
+// edited, which the editor hears of; never by a reader.
+func TestCheckingDatedCheckboxes(t *testing.T) {
+	k := startInk(t, config.Config{Auth: config.Auth{Mode: "local"}})
+	k.addUser("ada", "correct horse battery", true)
+	reader := k.addUser("ralph", "another horse battery", false)
+	ada, rb := k.web, newBrowser(t)
+	k.login(ada, "ada", "correct horse battery")
+	k.login(rb, "ralph", "another horse battery")
+	var team store.Vault
+	k.call(ada, "POST", "/api/vaults", map[string]string{"name": "Team"}, &team)
+	v := "/api/vaults/" + team.ID
+	k.call(ada, "PUT", v+"/members/"+reader.ID, map[string]string{"role": "reader"}, nil)
+	var closed, open store.Note
+	k.call(ada, "POST", v+"/notes", map[string]string{"title": "Closed", "content": "- [ ] Send the report 📅 2026-12-08"}, &closed)
+	k.call(ada, "POST", v+"/notes", map[string]string{"title": "Open", "content": "- [ ] Call Ana 📅 2026-12-07"}, &open)
+	check := func(who *http.Client, note, text, due string, done bool) int {
+		return k.call(who, "PUT", v+"/notes/"+note+"/check", map[string]any{"text": text, "due": due, "done": done, "today": "2026-12-07"}, nil)
+	}
+
+	if code := check(ada, closed.ID, "Send the report", "2026-12-08", true); code != http.StatusNoContent {
+		t.Fatalf("checking a note nobody has open: %d", code)
+	}
+	if n, _ := k.st.Note(context.Background(), store.Scope{VaultID: team.ID}, closed.ID); n.Content != "- [x] Send the report 📅 2026-12-08 ✅ 2026-12-07" {
+		t.Errorf("the note reads %q", n.Content)
+	}
+	if code := check(ada, closed.ID, "Send the report", "2026-12-08", true); code != http.StatusConflict {
+		t.Errorf("checking it again: %d, want 409", code)
+	}
+	if code := check(rb, closed.ID, "Send the report", "2026-12-08", false); code != http.StatusForbidden {
+		t.Errorf("a reader unchecking it: %d, want 403", code)
+	}
+
+	ws, _, err := k.dialLive(ada, team.ID, k.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	receive(t, ws, "hello")
+	sendLive(t, ws, map[string]any{"t": "open", "note": open.ID})
+	receive(t, ws, "doc")
+	if code := check(ada, open.ID, "Call Ana", "2026-12-07", true); code != http.StatusNoContent {
+		t.Fatalf("checking a note being edited: %d", code)
+	}
+	if u := receive(t, ws, "updates"); u == nil {
+		t.Error("the editor did not hear of the box checked")
+	}
+}

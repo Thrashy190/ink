@@ -266,6 +266,8 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) htt
 	w := v.Group("", requireRole(store.RoleEditor))
 	w.POST("/notes", h.createNote)
 	w.PATCH("/notes/:id", validID, h.updateNote)
+	// A dated checkbox in a note, checked from Today or the calendar
+	w.PUT("/notes/:id/check", validID, h.checkNote)
 	w.DELETE("/notes/:id", validID, h.deleteNote)
 	w.POST("/folders", h.createFolder)
 	w.PATCH("/folders/:id", validID, h.updateFolder)

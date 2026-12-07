@@ -6,14 +6,17 @@ import { useMemo } from "react";
 import { addDays, daysBetween, formatDay, relativeDay, today as todayOf } from "../lib/dates";
 import { folderPath } from "../lib/folders";
 import { doneOn, onDay } from "../lib/tasks";
+import { checkOnDay, type NoteCheck } from "../lib/noteChecks";
 import { inFolder, parseTaskQuery } from "../lib/taskQuery";
 import type { Board, Day, DueStory, Task } from "../lib/types";
 import { cx } from "../lib/ui";
 import { useMe } from "../stores/me";
+import { useMyChecks } from "../stores/noteChecks";
 import { cardKey, useAreas, useBoards, useDueStories, useTasks } from "../stores/planner";
 import { useVault } from "../stores/vault";
 import { KINDS } from "../views/boardParts";
 import { Frame } from "./PageEmbed";
+import { NoteCheckItem } from "./NoteChecks";
 import { TaskItem } from "./TaskItem";
 
 export function TasksEmbed({ source }: { source: string }) {
@@ -25,6 +28,8 @@ export function TasksEmbed({ source }: { source: string }) {
   const stories = useDueStories(q.from, q.to).data;
   const boards = useBoards().data ?? [];
   const folders = useVault((s) => s.folders);
+  const notes = useVault((s) => s.notes);
+  const myChecks = useMyChecks();
 
   const named = (name: string) => areas.find((a) => a.name.toLowerCase() === name.toLowerCase());
   const wantedAreas = areas.filter((a) => q.areas.some((name) => named(name) === a));
@@ -32,7 +37,7 @@ export function TasksEmbed({ source }: { source: string }) {
   // Each day of the list with its tasks: a one-off on its day (or today, carried over), a repeating one once, today
   // when it happens today, or the first day it happens
   const days = useMemo(() => {
-    const list: { day: Day; tasks: Task[] }[] = [];
+    const list: { day: Day; tasks: Task[]; checks: NoteCheck[] }[] = [];
     const length = daysBetween(q.from, q.to) + 1;
     const placed = new Set<string>();
     const keep = (t: Task) => !q.folder && (!q.areas.length || wantedAreas.some((a) => a.id === t.areaId));
@@ -45,10 +50,24 @@ export function TasksEmbed({ source }: { source: string }) {
       for (const t of mine) placed.add(t.id);
       byDay.set(day, mine);
     }
-    for (const day of order) if (byDay.get(day)!.length) list.push({ day, tasks: byDay.get(day)! });
+    // The dated checkboxes of notes: they have no area, and are in their notes' folders
+    const checkPlaced = new Set<NoteCheck>();
+    const keepCheck = (c: NoteCheck) => {
+      if (q.areas.length) return false;
+      if (!q.folder) return true;
+      const note = notes[c.noteId];
+      return !!note && inFolder(folderPath(note.folderId, folders), q.folder);
+    };
+    const checksOn = new Map<Day, NoteCheck[]>();
+    for (const day of visit) {
+      const mine = myChecks.filter((c) => keepCheck(c) && !checkPlaced.has(c) && checkOnDay(c, day, today));
+      for (const c of mine) checkPlaced.add(c);
+      checksOn.set(day, mine);
+    }
+    for (const day of order) if (byDay.get(day)!.length || checksOn.get(day)!.length) list.push({ day, tasks: byDay.get(day)!, checks: checksOn.get(day)! });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, q, today, areas]);
+  }, [tasks, q, today, areas, myChecks, notes, folders]);
 
   // Stories due those days, on the boards the filters keep: by area (one's own boards) and folder (pages of the tree)
   const boardById = new Map(boards.map((b) => [b.id, b]));
@@ -59,8 +78,9 @@ export function TasksEmbed({ source }: { source: string }) {
   const due = (stories ?? []).filter((s) => keepBoard(boardById.get(s.boardId)));
 
   const all = days.flatMap((d) => d.tasks.map((t) => ({ t, day: d.day })));
-  const done = all.filter(({ t, day }) => doneOn(t, day)).length + due.filter((s) => s.done).length;
-  const total = all.length + due.length;
+  const checks = days.flatMap((d) => d.checks);
+  const done = all.filter(({ t, day }) => doneOn(t, day)).length + checks.filter((c) => c.done).length + due.filter((s) => s.done).length;
+  const total = all.length + checks.length + due.length;
   const range = q.from === q.to ? (q.from === today ? "Today" : relativeDay(q.from, today)) : `${formatDay(q.from, "dayMonth")} – ${formatDay(q.to, "dayMonth")}`;
   const meta = [range, ...wantedAreas.map((a) => a.name), q.folder && `in ${q.folder}`].filter(Boolean).join(" · ");
   const single = q.from === q.to;
@@ -85,11 +105,14 @@ export function TasksEmbed({ source }: { source: string }) {
           </p>
         )}
         {tasks && total === 0 && <p className="px-2 py-1 text-[13.5px] text-muted">Nothing {single ? "for this day" : "these days"}.</p>}
-        {days.map(({ day, tasks }) => (
+        {days.map(({ day, tasks, checks }) => (
           <div key={day}>
             {!single && <p className="px-2 pt-1 text-[12px] font-medium tracking-[0.06em] text-muted uppercase">{relativeDay(day, today)}</p>}
             {tasks.map((t) => (
               <TaskItem key={t.id} task={t} day={day} areas={areas} showArea={wantedAreas.length !== 1} compact />
+            ))}
+            {checks.map((c) => (
+              <NoteCheckItem key={`${c.noteId}:${c.from}`} check={c} compact />
             ))}
           </div>
         ))}

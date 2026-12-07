@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/Thrashy190/ink/internal/files"
 	"github.com/Thrashy190/ink/internal/live"
+	"github.com/Thrashy190/ink/internal/markdown"
 	"github.com/Thrashy190/ink/internal/store"
 )
 
@@ -239,6 +242,63 @@ func (h *handlers) updateNote(c *gin.Context) {
 	}
 	// A guest's rename rewrites links in notes they cannot see: they hear only of their own
 	c.JSON(http.StatusOK, updateNoteResponse{Note: note, Updated: visible(c, emptyIfNil(updated))})
+}
+
+type checkRequest struct {
+	// Text and Due name the checkbox: its text (without its dates) and the day it is due
+	Text string `json:"text"`
+	Due  string `json:"due"`
+	Done bool   `json:"done"`
+	// Today is the person's own day: the day it was done
+	Today string `json:"today"`
+}
+
+// checkNote checks or unchecks a dated checkbox of a note ("- [ ] Send the report 📅 2026-12-08"), as Today and the
+// calendar show it: through the hub when the note is open, so whoever is editing it sees the box change.
+func (h *handlers) checkNote(c *gin.Context) {
+	var req checkRequest
+	if !bind(c, &req) {
+		return
+	}
+	if _, err := time.Parse(time.DateOnly, req.Today); err != nil || strings.TrimSpace(req.Text) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "send the checkbox's text, the day it is due and today"})
+		return
+	}
+	ctx, sc, id := c.Request.Context(), scopeOf(c), c.Param("id")
+	if _, ok := h.noteFor(c, id, true); !ok {
+		return
+	}
+	change := func(text string) (string, bool) {
+		return markdown.SetDatedCheck(text, req.Text, req.Due, req.Done, req.Today)
+	}
+	open, changed := h.hub.Edit(sc.VaultID, id, userOf(c).ID, change)
+	gone := gin.H{"error": "that checkbox is no longer in the note, or is already so"}
+	if open {
+		if !changed {
+			c.JSON(http.StatusConflict, gone)
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
+	old, err := h.store.Note(ctx, sc, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	next, ok := change(old.Content)
+	if !ok {
+		c.JSON(http.StatusConflict, gone)
+		return
+	}
+	note, _, err := h.store.UpdateNote(ctx, sc, id, store.NotePatch{Content: &next})
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	h.toVault(c, map[string]any{"t": "note", "note": note})
+	go h.noteSaved(sc.VaultID, note, old.Content, userOf(c).ID)
+	c.Status(http.StatusNoContent)
 }
 
 func (h *handlers) deleteNote(c *gin.Context) {
