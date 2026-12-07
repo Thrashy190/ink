@@ -43,7 +43,8 @@ function useDays(days: Day[], page: boolean) {
     for (const d of days) {
       map.set(d, {
         tasks: page ? [] : (tasks ?? []).filter((t) => onDay(t, d, now)),
-        events: eventsOn(events ?? [], d).filter((e) => routines || !e.repeat),
+        // Routines, and their days changed alone
+        events: eventsOn(events ?? [], d).filter((e) => routines || (!e.repeat && !e.seriesId)),
         stories: page ? [] : (stories ?? []).filter((s) => s.dueOn === d),
         note: page ? undefined : findDailyNote(notes, d),
       });
@@ -61,7 +62,7 @@ export function CalendarView() {
   const [mode, setMode] = useState<Mode>("month");
   const [cursor, setCursor] = useState<Day>(now);
   const [selected, setSelected] = useState<Day>(now);
-  const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
+  const [dialog, setDialog] = useState<{ event?: CalendarEvent; day?: Day; draft?: EventDraft } | null>(null);
   const areas = useAreas().data ?? [];
   const page = useVault((s) => (s.activeCalendarId ? (s.calendars[s.activeCalendarId] ?? null) : null));
   // New events on a calendar page go on it, when the person may add to it
@@ -114,7 +115,7 @@ export function CalendarView() {
           )}
         </div>
         {mode === "month" ? (
-          <MonthGrid days={days} month={cursor.slice(0, 7)} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event) => setDialog({ event })} />
+          <MonthGrid days={days} month={cursor.slice(0, 7)} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event, day) => setDialog({ event, day })} />
         ) : (
           <WeekGrid
             days={days}
@@ -123,7 +124,7 @@ export function CalendarView() {
             selected={selected}
             draft={dialog?.draft ?? null}
             onSelect={setSelected}
-            onOpenEvent={(event) => setDialog({ event })}
+            onOpenEvent={(event, day) => setDialog({ event, day })}
             onCreate={canAdd ? (draft) => setDialog({ draft: { ...draft, calendarId } }) : undefined}
           />
         )}
@@ -156,7 +157,8 @@ function MonthGrid(props: {
   areas: Area[];
   selected: Day;
   onSelect: (d: Day) => void;
-  onOpenEvent: (e: CalendarEvent) => void;
+  /** Opens an event, on the day it was chosen (one of a routine's). */
+  onOpenEvent: (e: CalendarEvent, day: Day) => void;
 }) {
   const { days, month, items, areas, selected, onSelect, onOpenEvent } = props;
   const now = todayOf();
@@ -179,7 +181,7 @@ function MonthGrid(props: {
           const oneOff = it.tasks.filter((t) => !t.repeat);
           const doneTasks = oneOff.filter((t) => doneOn(t, day)).length;
           const entries = [
-            ...it.events.filter((e) => !e.repeat).map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e)} /> })),
+            ...it.events.filter((e) => !e.repeat && !e.seriesId).map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e, day)} /> })),
             ...it.stories.map((s) => ({ key: s.id, node: <StoryChip key={s.id} story={s} /> })),
           ];
           return (
@@ -347,7 +349,8 @@ function WeekGrid(props: {
   /** The new event being made, shown where it goes. */
   draft: EventDraft | null;
   onSelect: (d: Day) => void;
-  onOpenEvent: (e: CalendarEvent) => void;
+  /** Opens an event, on the day it was chosen (one of a routine's). */
+  onOpenEvent: (e: CalendarEvent, day: Day) => void;
   /** Opens a new event; none when the person may not add one here. */
   onCreate?: (d: EventDraft) => void;
 }) {
@@ -392,7 +395,7 @@ function WeekGrid(props: {
           return (
             <div key={d} className="grid max-h-36 min-w-0 content-start gap-0.5 overflow-y-auto border-l border-line p-1" onClick={() => onSelect(d)}>
               {it.events.filter((e) => !e.starts).map((e) => (
-                <EventChip key={e.id} event={e} day={d} areas={areas} onOpen={() => onOpenEvent(e)} />
+                <EventChip key={e.id} event={e} day={d} areas={areas} onOpen={() => onOpenEvent(e, d)} />
               ))}
               {it.stories.map((s) => (
                 <StoryChip key={s.id} story={s} />
@@ -473,7 +476,7 @@ function WeekGrid(props: {
                         onPointerDown={(ev) => ev.stopPropagation()}
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          onOpenEvent(e);
+                          onOpenEvent(e, d);
                         }}
                         style={{ top, height, zIndex: place.z, ...placeStyle(place), ...eventFill(e, areas, calendars) }}
                         className={cx(ui.eventCard, "absolute flex flex-col overflow-hidden rounded-md border border-bg px-1.5 py-0.5 leading-tight [&>*]:shrink-0")}

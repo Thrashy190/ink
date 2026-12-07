@@ -125,7 +125,28 @@ func TestPages(t *testing.T) {
 	if code := k.call(rb, "POST", v+"/events", map[string]any{"title": "x", "day": "2026-12-11", "calendarId": cal.ID}, nil); code != http.StatusForbidden {
 		t.Errorf("a reader adding to the calendar: %d, want 403", code)
 	}
-	var tree treeResponse
+	// Its routines: a reader changes no day of them; an editor changes one day alone, or deletes it
+	var standup store.Event
+	k.call(ada, "POST", v+"/events", map[string]any{"title": "Standup", "day": "2026-12-07", "repeat": "weekly:1,2,3,4,5", "calendarId": cal.ID}, &standup)
+	if code := k.call(rb, "PATCH", v+"/events/"+standup.ID+"/days/2026-12-08?scope=day", map[string]any{"title": "x"}, nil); code != http.StatusForbidden {
+		t.Errorf("a reader changing a day of the calendar's routine: %d, want 403", code)
+	}
+	if code := k.call(rb, "DELETE", v+"/events/"+standup.ID+"/days/2026-12-08?scope=day", nil, nil); code != http.StatusForbidden {
+		t.Errorf("a reader deleting a day of the calendar's routine: %d, want 403", code)
+	}
+	var moved store.Event
+	if code := k.call(ada, "PATCH", v+"/events/"+standup.ID+"/days/2026-12-08?scope=day", map[string]any{"starts": "10:00", "ends": "10:15"}, &moved); code != http.StatusOK ||
+		moved.SeriesID == nil || moved.CalendarID == nil || *moved.CalendarID != cal.ID {
+		t.Errorf("changing one day of the calendar's routine: %d, %+v", code, moved)
+	}
+	if code := k.call(ada, "DELETE", v+"/events/"+standup.ID+"/days/2026-12-09?scope=day", nil, nil); code != http.StatusNoContent {
+		t.Errorf("deleting one day of the calendar's routine: %d", code)
+	}
+	if code := k.call(ada, "DELETE", v+"/events/"+standup.ID+"/days/2026-12-10?scope=some", nil, nil); code != http.StatusBadRequest {
+		t.Errorf("no scope: %d, want 400", code)
+	}
+
+		var tree treeResponse
 	k.call(gb, "GET", v+"/tree", nil, &tree)
 	if len(tree.Boards) != 1 || len(tree.Calendars) != 1 {
 		t.Errorf("the guest's tree: %d boards, %d calendars", len(tree.Boards), len(tree.Calendars))

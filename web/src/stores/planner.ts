@@ -7,8 +7,8 @@ import { PALETTE } from "../lib/palette";
 import { api, errorMessage, type StoryPatch, type TaskPatch } from "../lib/api";
 import { newId } from "../lib/folders";
 import { queryClient } from "../lib/query";
-import { today as todayOf } from "../lib/dates";
-import type { Area, Board, BoardDetail, CalendarEvent, ChecklistItem, ColumnCategory, Day, DueStory, Epic, Story, Task } from "../lib/types";
+import { addDays, today as todayOf } from "../lib/dates";
+import type { Area, Board, BoardDetail, CalendarEvent, ChecklistItem, ColumnCategory, Day, DueStory, Epic, RoutineScope, Story, Task } from "../lib/types";
 import { useVault } from "./vault";
 
 export const keys = {
@@ -125,8 +125,8 @@ export async function deleteTask(task: Task) {
 
 // ---- Events ----
 
-export async function createEvent(input: Omit<CalendarEvent, "id" | "checks">) {
-  const draft: CalendarEvent = { id: newId(), checks: [], ...input };
+export async function createEvent(input: Omit<CalendarEvent, "id" | "checks" | "skips" | "seriesId" | "seriesDay">) {
+  const draft: CalendarEvent = { id: newId(), checks: [], skips: [], seriesId: null, seriesDay: null, ...input };
   editLists<CalendarEvent>("events", (list) => [...list, draft]);
   await attempt(() => api.createEvent(draft), [["events"]]);
 }
@@ -144,9 +144,46 @@ export async function setEventDone(event: CalendarEvent, day: Day, done: boolean
 }
 
 export async function deleteEvent(event: CalendarEvent) {
-  editLists<CalendarEvent>("events", without(event.id));
+  // Days of a routine changed alone go with it
+  editLists<CalendarEvent>("events", (list) => list.filter((e) => e.id !== event.id && e.seriesId !== event.id));
   await attempt(() => api.deleteEvent(event.id), [["events"]]);
 }
+
+/**
+ * Changes the days of a routine that scope says, from day (one of its days): only that day, which becomes an event of
+ * its own; that day and the following, a routine of their own while the first ends the day before; or all of them.
+ * Until the server answers, the lists show the same.
+ */
+export async function changeRoutine(event: CalendarEvent, day: Day, scope: RoutineScope, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) {
+  if (scope === "all" || (scope === "following" && day === event.day)) return updateEvent(event, patch);
+  const fresh = { ...event, ...patch, id: newId(), day: patch.day ?? day };
+  editLists<CalendarEvent>("events", (list) => [
+    ...list.map((e) => (e.id !== event.id ? e : scope === "day" ? { ...e, skips: [...e.skips, day] } : endBefore(e, day))),
+    scope === "day"
+      ? { ...fresh, repeat: "", until: null, skips: [], checks: [], seriesId: event.id, seriesDay: day }
+      : { ...fresh, skips: event.skips.filter((d) => d >= day), checks: event.checks.filter((d) => d >= day), seriesId: null, seriesDay: null },
+  ]);
+  await attempt(() => api.changeRoutine(event.id, day, scope, patch), [["events"]]);
+}
+
+/** Deletes the days of a routine that scope says, from day: only that day, that day and the following, or all. */
+export async function deleteRoutineDays(event: CalendarEvent, day: Day, scope: RoutineScope) {
+  if (scope === "all" || (scope === "following" && day === event.day)) return deleteEvent(event);
+  editLists<CalendarEvent>("events", (list) =>
+    scope === "day"
+      ? list.map((e) => (e.id === event.id ? { ...e, skips: [...e.skips, day], checks: e.checks.filter((d) => d !== day) } : e))
+      : list.filter((e) => !(e.seriesId === event.id && e.seriesDay! >= day)).map((e) => (e.id === event.id ? endBefore(e, day) : e)),
+  );
+  await attempt(() => api.deleteRoutineDays(event.id, day, scope), [["events"], ["log"]]);
+}
+
+/** A routine that ends the day before day, keeping what it skipped and checked before then. */
+const endBefore = (e: CalendarEvent, day: Day): CalendarEvent => ({
+  ...e,
+  until: addDays(day, -1),
+  skips: e.skips.filter((d) => d < day),
+  checks: e.checks.filter((d) => d < day),
+});
 
 // ---- Boards ----
 

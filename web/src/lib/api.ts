@@ -21,6 +21,7 @@ import type {
   Note,
   Notification,
   Person,
+  RoutineScope,
   SearchHit,
   SessionInfo,
   Share,
@@ -223,6 +224,9 @@ export const api = {
   updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
   setEventDone: (id: string, day: Day, done: boolean) => request<CalendarEvent>(v(`/events/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
   deleteEvent: (id: string) => request<void>(v(`/events/${id}`), { method: "DELETE" }),
+  changeRoutine: (id: string, day: Day, scope: RoutineScope, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) =>
+    request<CalendarEvent>(v(`/events/${id}/days/${day}?scope=${scope}`), json("PATCH", patch)),
+  deleteRoutineDays: (id: string, day: Day, scope: RoutineScope) => request<void>(v(`/events/${id}/days/${day}?scope=${scope}`), { method: "DELETE" }),
 
   boards: () => request<Board[]>(v("/boards")),
   board: (id: string) => request<BoardDetail>(v(`/boards/${id}`)),

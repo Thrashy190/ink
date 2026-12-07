@@ -268,6 +268,11 @@ export interface CalendarEvent {
   /** Whether it can be checked off on each of its days, which checks lists. */
   checkable: boolean;
   checks: Day[];
+  /** The days a routine no longer happens: deleted alone, or changed alone into an event of their own. */
+  skips: Day[];
+  /** For a day of a routine changed alone: the routine, and the day it replaces. */
+  seriesId: string | null;
+  seriesDay: Day | null;
   /** Its own colour, like #d4707f; null: its area's, or its calendar's (lib/calendars.ts). */
   color: string | null;
   /** The calendar page it is on; null: its owner's own. */
@@ -275,6 +280,9 @@ export interface CalendarEvent {
   /** Who made it; only they can take it off a calendar page. */
   ownerId?: string;
 }
+
+/** Which days of a routine a change or a deletion is for: only the one chosen, it and the following, or all. */
+export type RoutineScope = "day" | "following" | "all";
 
 /** A calendar page of the vault's tree, for whoever reaches its folder. Each person's own events are outside any. */
 export interface Calendar {

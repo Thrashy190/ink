@@ -59,7 +59,7 @@ export function Schedule({ day, areas, calendarId = null }: { day: Day; areas: A
   const events = eventsOn(useShownEvents(day, day) ?? [], day);
   const calendars = useVault((s) => s.calendars);
   const clock = useClock();
-  const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
+  const [dialog, setDialog] = useState<{ event?: CalendarEvent; day?: Day; draft?: EventDraft } | null>(null);
   return (
     <section>
       <RailTitle
@@ -97,7 +97,7 @@ export function Schedule({ day, areas, calendarId = null }: { day: Day; areas: A
               )}
               <button
                 type="button"
-                onClick={() => setDialog({ event: e })}
+                onClick={() => setDialog({ event: e, day })}
                 className={cx("min-w-0 flex-1 truncate text-left text-[14px] leading-5", done ? "text-muted line-through decoration-faint" : "text-fg")}
               >
                 {e.title}

@@ -8,6 +8,8 @@ export interface Repeating {
   day: Day;
   repeat: string;
   until?: Day | null;
+  /** Days it does not happen after all (a routine's, deleted or changed alone). */
+  skips?: Day[];
 }
 
 const DAY_MS = 86_400_000;
@@ -15,7 +17,7 @@ const daysBetween = (a: Day, b: Day) => Math.round((fromDay(b).getTime() - fromD
 
 /** Whether it happens on day. Something that does not repeat happens on its own day. */
 export function occurs(r: Repeating, day: Day): boolean {
-  if (day < r.day || (r.until && day > r.until)) return false;
+  if (day < r.day || (r.until && day > r.until) || r.skips?.includes(day)) return false;
   const rule = r.repeat;
   if (rule === "") return day === r.day;
   if (rule === "daily") return true;

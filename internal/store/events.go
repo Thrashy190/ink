@@ -9,8 +9,9 @@ import (
 // Event is something that happens on a day: at a time (Starts and Ends, local wall-clock "09:30") or all day (both
 // nil). Events do not span days.
 //
-// An event with a repeat rule is a routine: it happens on each day the rule gives, from Day on, until Until when set.
-// A checkable one can be checked off on each of them (Checks).
+// An event with a repeat rule is a routine: it happens on each day the rule gives, from Day on, until Until when set,
+// but for the days in Skips. A checkable one can be checked off on each of them (Checks). A day of a routine changed
+// alone is an event of its own (routines.go), with SeriesID and SeriesDay saying which routine and day it replaces.
 type Event struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title"`
@@ -23,6 +24,9 @@ type Event struct {
 	Until     *string  `json:"until"`
 	Checkable bool     `json:"checkable"`
 	Checks    []string `json:"checks"`
+	Skips     []string `json:"skips"`
+	SeriesID  *string  `json:"seriesId"`
+	SeriesDay *string  `json:"seriesDay"`
 	// Color is its own colour; nil: its area's, or its calendar's
 	Color *string `json:"color"`
 	// CalendarID is the calendar page it is on; nil: its owner's own
@@ -60,11 +64,11 @@ type EventPatch struct {
 }
 
 const eventColumns = `id::text, title, day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes,
-	repeat, until::text, checkable, checks::text[], color, calendar_id::text, owner_id::text`
+	repeat, until::text, checkable, checks::text[], skips::text[], series_id::text, series_day::text, color, calendar_id::text, owner_id::text`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.Color, &e.CalendarID, &e.OwnerID)
+	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.Skips, &e.SeriesID, &e.SeriesDay, &e.Color, &e.CalendarID, &e.OwnerID)
 	return e, err
 }
 
@@ -104,35 +108,69 @@ func (s *Store) Events(ctx context.Context, sc Scope, from, to string, folders *
 }
 
 func (s *Store) CreateEvent(ctx context.Context, sc Scope, in NewEvent) (Event, error) {
-	title, err := requireText(in.Title, 300, "the title")
+	in, err := cleanEvent(in)
 	if err != nil {
 		return Event{}, err
 	}
+	return insertEvent(ctx, s.pool, sc, eventValues{NewEvent: in, OwnerID: sc.UserID})
+}
+
+// cleanEvent checks a new event and writes its values one way.
+func cleanEvent(in NewEvent) (NewEvent, error) {
+	title, err := requireText(in.Title, 300, "the title")
+	if err != nil {
+		return in, err
+	}
+	in.Title = title
 	if err := validDay(in.Day); err != nil {
-		return Event{}, err
+		return in, err
 	}
 	if (in.Starts == nil) != (in.Ends == nil) {
-		return Event{}, invalid("give both a start and an end time, or neither for an all-day event")
+		return in, invalid("give both a start and an end time, or neither for an all-day event")
 	}
 	if in.Starts != nil {
 		if err := validTimes(*in.Starts, *in.Ends); err != nil {
-			return Event{}, err
+			return in, err
 		}
 	}
-	repeat, err := CleanRepeat(in.Repeat)
-	if err != nil {
-		return Event{}, err
+	if in.Repeat, err = CleanRepeat(in.Repeat); err != nil {
+		return in, err
 	}
-	if err := checkUntil(repeat, in.Day, in.Until); err != nil {
-		return Event{}, err
+	if err := checkUntil(in.Repeat, in.Day, in.Until); err != nil {
+		return in, err
 	}
-	color, err := optionalColor(in.Color)
-	if err != nil {
-		return Event{}, err
+	in.Color, err = optionalColor(in.Color)
+	return in, err
+}
+
+// eventValues is an event as it is written, with what only the store sets.
+type eventValues struct {
+	NewEvent
+	OwnerID   string
+	Checks    []string
+	Skips     []string
+	SeriesID  *string
+	SeriesDay *string
+}
+
+// rowQuerier is the pool, or a transaction.
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func insertEvent(ctx context.Context, q rowQuerier, sc Scope, v eventValues) (Event, error) {
+	orEmpty := func(days []string) []string {
+		if days == nil {
+			return []string{}
+		}
+		return days
 	}
-	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable, color, calendar_id)
-		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13, $14) RETURNING `+eventColumns,
-		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes, repeat, in.Until, in.Checkable, color, in.CalendarID))
+	e, err := scanEvent(q.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable,
+			checks, skips, series_id, series_day, color, calendar_id)
+		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13::date[], $14::date[], $15, $16::date, $17, $18)
+		RETURNING `+eventColumns,
+		newID(v.ID), sc.VaultID, v.OwnerID, v.Title, v.Day, v.Starts, v.Ends, v.AreaID, v.Notes, v.Repeat, v.Until, v.Checkable,
+		orEmpty(v.Checks), orEmpty(v.Skips), v.SeriesID, v.SeriesDay, v.Color, v.CalendarID))
 	return e, mapErr(err, "", "the area or the calendar doesn't exist")
 }
 
@@ -176,8 +214,11 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 			return Event{}, err
 		}
 		u.set("repeat", repeat)
+		// What stops repeating has no days to skip; what starts to is a day of a routine no more
 		if once = repeat == ""; once {
-			u.raw("until = NULL")
+			u.raw("until = NULL, skips = '{}'")
+		} else {
+			u.raw("series_id = NULL, series_day = NULL")
 		}
 	}
 	if patch.Until.Set && !once {

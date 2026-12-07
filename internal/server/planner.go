@@ -43,6 +43,9 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	api.POST("/events", events, h.createEvent)
 	api.PATCH("/events/:id", validID, h.page("event", write), events, h.updateEvent)
 	api.DELETE("/events/:id", validID, h.page("event", write), events, h.deleteEvent)
+	// Some days of a routine: ?scope=day|following|all, from :day
+	api.PATCH("/events/:id/days/:day", validID, h.page("event", write), events, h.changeRoutine)
+	api.DELETE("/events/:id/days/:day", validID, h.page("event", write), events, h.deleteRoutineDays)
 	api.PUT("/events/:id/done/:day", validID, h.page("event", write), events, h.setEventDone(true))
 	api.DELETE("/events/:id/done/:day", validID, h.page("event", write), events, h.setEventDone(false))
 
@@ -276,12 +279,22 @@ func (h *handlers) createEvent(c *gin.Context) {
 }
 
 func (h *handlers) updateEvent(c *gin.Context) {
-	var req updateEventRequest
-	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value, req.CalendarID.Value) || (req.CalendarID.Set && !h.mayCalendar(c, req.CalendarID.Value)) {
+	patch, ok := h.eventPatch(c)
+	if !ok {
 		return
 	}
+	event, err := h.store.UpdateEvent(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
+	respond(c, http.StatusOK, event, err)
+}
+
+// eventPatch reads a change to an event, and checks the calendar it may go on.
+func (h *handlers) eventPatch(c *gin.Context) (store.EventPatch, bool) {
+	var req updateEventRequest
+	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value, req.CalendarID.Value) || (req.CalendarID.Set && !h.mayCalendar(c, req.CalendarID.Value)) {
+		return store.EventPatch{}, false
+	}
 	if req.CalendarID.Set && req.CalendarID.Value == nil && !mineToTakeOut(c, "an event") {
-		return
+		return store.EventPatch{}, false
 	}
 	patch := store.EventPatch{Title: req.Title, Day: req.Day, AreaID: toOptional(req.AreaID), Notes: req.Notes,
 		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable, Color: toOptional(req.Color), CalendarID: toOptional(req.CalendarID)}
@@ -294,11 +307,25 @@ func (h *handlers) updateEvent(c *gin.Context) {
 			patch.Times = store.Optional[[2]string]{Set: true}
 		default:
 			c.JSON(http.StatusBadRequest, gin.H{"error": "give both a start and an end time, or neither for an all-day event"})
-			return
+			return patch, false
 		}
 	}
-	event, err := h.store.UpdateEvent(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
+	return patch, true
+}
+
+// changeRoutine changes one day of a routine, that day and the following, or all of them; it answers with the event
+// that has the change.
+func (h *handlers) changeRoutine(c *gin.Context) {
+	patch, ok := h.eventPatch(c)
+	if !ok {
+		return
+	}
+	event, err := h.store.ChangeRoutine(c.Request.Context(), scopeOf(c), c.Param("id"), c.Param("day"), store.RoutineScope(c.Query("scope")), patch)
 	respond(c, http.StatusOK, event, err)
+}
+
+func (h *handlers) deleteRoutineDays(c *gin.Context) {
+	deleted(c, h.store.DeleteRoutineDays(c.Request.Context(), scopeOf(c), c.Param("id"), c.Param("day"), store.RoutineScope(c.Query("scope"))))
 }
 
 func (h *handlers) setEventDone(done bool) gin.HandlerFunc {

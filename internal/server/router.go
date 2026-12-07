@@ -87,6 +87,8 @@ type Store interface {
 	UpdateEvent(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, error)
 	DeleteEvent(ctx context.Context, sc store.Scope, id string) error
 	SetEventDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Event, error)
+	ChangeRoutine(ctx context.Context, sc store.Scope, id, day string, scope store.RoutineScope, patch store.EventPatch) (store.Event, error)
+	DeleteRoutineDays(ctx context.Context, sc store.Scope, id, day string, scope store.RoutineScope) error
 
 	Boards(ctx context.Context, sc store.Scope, folders *[]string) ([]store.Board, error)
 	Board(ctx context.Context, sc store.Scope, id string) (store.BoardDetail, error)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, addMonths, monthGrid, relativeDay, showHour, showSpan, showTime, startOfWeek, weekday, weekDays, weekOrder } from "./dates";
+import { occurs } from "./recurrence";
 import { doneOn, groupByArea, isOverdue, occursOn, onDay } from "./tasks";
 import type { Area, Task } from "./types";
 
@@ -82,6 +83,9 @@ describe("tasks", () => {
     expect(occursOn(monthly, "2026-02-28")).toBe(true);
     expect(occursOn(monthly, "2026-03-28")).toBe(false);
     expect(occursOn(monthly, "2026-03-31")).toBe(true);
+    // A routine's day deleted alone
+    expect(occurs({ day: "2026-12-01", repeat: "weekly:1,2,3,4,5", skips: ["2026-12-07"] }, "2026-12-07")).toBe(false);
+    expect(occurs({ day: "2026-12-01", repeat: "weekly:1,2,3,4,5", skips: ["2026-12-07"] }, "2026-12-08")).toBe(true);
   });
 
   // Five tasks on Monday, two done: on Tuesday the other three are still there, the two done ones are not,

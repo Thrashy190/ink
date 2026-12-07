@@ -1,12 +1,12 @@
 import { Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { defaultColor } from "../lib/calendars";
-import { clock, minutes } from "../lib/dates";
+import { clock, formatDay, minutes } from "../lib/dates";
 import { PALETTE } from "../lib/palette";
-import type { Area, CalendarEvent, Day } from "../lib/types";
+import type { Area, CalendarEvent, Day, RoutineScope } from "../lib/types";
 import { ui } from "../lib/ui";
 import { useSession } from "../stores/session";
-import { createEvent, deleteEvent, updateEvent } from "../stores/planner";
+import { changeRoutine, createEvent, deleteEvent, deleteRoutineDays, updateEvent } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 import { ColorPicker, Field, Modal } from "./forms";
 import { RepeatField } from "./RepeatField";
@@ -19,9 +19,34 @@ export interface EventDraft {
   calendarId?: string | null;
 }
 
-/** Creates an event from a draft, or edits an existing one: on the person's own calendar or a calendar page. */
-export function EventDialog({ event, draft, areas, onClose }: { event?: CalendarEvent; draft?: EventDraft; areas: Area[]; onClose: () => void }) {
+type EventValues = Parameters<typeof createEvent>[0];
+
+/** What of an event the values change, times together. */
+function changes(event: CalendarEvent, day: Day, values: EventValues): Partial<EventValues> {
+  const out: Partial<EventValues> = {};
+  for (const key of ["title", "areaId", "notes", "repeat", "until", "checkable", "color", "calendarId"] as const) {
+    if (values[key] !== event[key]) Object.assign(out, { [key]: values[key] });
+  }
+  if (values.day !== day) out.day = values.day;
+  if (values.starts !== event.starts || values.ends !== event.ends) Object.assign(out, { starts: values.starts, ends: values.ends });
+  return out;
+}
+
+const SCOPES: { value: RoutineScope; label: string }[] = [
+  { value: "day", label: "This day" },
+  { value: "following", label: "This day and the following" },
+  { value: "all", label: "All days" },
+];
+
+/**
+ * Creates an event from a draft, or edits an existing one: on the person's own calendar or a calendar page. A routine
+ * opens on one of its days (day), and changing or deleting it asks which days, as Google Calendar does.
+ */
+export function EventDialog(props: { event?: CalendarEvent; day?: Day; draft?: EventDraft; areas: Area[]; onClose: () => void }) {
+  const { event, draft, areas, onClose } = props;
   const start = event ?? draft!;
+  // The day of the routine it was opened on
+  const routineDay = event?.repeat ? (props.day ?? event.day) : undefined;
   const me = useSession((s) => s.info?.user?.id);
   const calendars = useVault((s) => s.calendars);
   // Someone else's event on a calendar page they may only read opens to read
@@ -34,7 +59,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
   // Only who made an event can make it theirs alone
   const mayBeMine = !event?.calendarId || event.ownerId === me;
   const [title, setTitle] = useState(event?.title ?? "");
-  const [day, setDay] = useState(start.day);
+  const [day, setDay] = useState(routineDay ?? start.day);
   const [allDay, setAllDay] = useState(start.starts === null);
   const [starts, setStarts] = useState(start.starts ?? "09:00");
   const [ends, setEnds] = useState(start.ends ?? "10:00");
@@ -45,6 +70,13 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
   const [checkable, setCheckable] = useState(event?.checkable ?? false);
   const [color, setColor] = useState<string | null>(event?.color ?? null);
   const [error, setError] = useState<string | null>(null);
+  // Which days of the routine: asked before saving or deleting, from the choices that make sense for the change
+  const [asking, setAsking] = useState<{ what: "save" | "delete"; scopes: RoutineScope[]; patch?: Partial<EventValues> } | null>(null);
+  const [scope, setScope] = useState<RoutineScope>("day");
+  const ask = (what: "save" | "delete", scopes: RoutineScope[], patch?: Partial<EventValues>) => {
+    setScope(scopes[0]);
+    setAsking({ what, scopes, patch });
+  };
 
   const save = () => {
     if (readOnly) return onClose();
@@ -65,9 +97,57 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
       color,
       calendarId: calendarId || null,
     };
+    if (event && routineDay) {
+      const patch = changes(event, routineDay, values);
+      if (Object.keys(patch).length === 0) return onClose();
+      // One day alone doesn't repeat, and moving a day moves no others
+      const rule = "repeat" in patch || "until" in patch;
+      const moved = "day" in patch;
+      return ask("save", rule ? (moved ? ["following"] : ["following", "all"]) : moved ? ["day", "following"] : ["day", "following", "all"], patch);
+    }
     void (event ? updateEvent(event, values) : createEvent(values));
     onClose();
   };
+
+  const confirm = () => {
+    if (!event || !routineDay || !asking) return;
+    void (asking.what === "save" ? changeRoutine(event, routineDay, scope, asking.patch!) : deleteRoutineDays(event, routineDay, scope));
+    onClose();
+  };
+
+  if (asking) {
+    const what = asking.what === "save" ? "Change" : "Delete";
+    return (
+      <Modal
+        title={`${what} the routine`}
+        onClose={onClose}
+        width={360}
+        footer={
+          <>
+            <span className="flex-1" />
+            <button type="button" className={ui.quiet} onClick={() => setAsking(null)}>
+              Back
+            </button>
+            <button type="button" className={asking.what === "save" ? ui.primary : ui.danger} onClick={confirm} autoFocus>
+              {what}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[14px] text-soft">
+          {event!.title}, {formatDay(routineDay!)}. Which days?
+        </p>
+        <div className="grid gap-1" role="radiogroup" aria-label="Which days">
+          {SCOPES.filter((s) => asking.scopes.includes(s.value)).map((s) => (
+            <label key={s.value} className="flex h-8 items-center gap-2.5 text-[14px] text-fg">
+              <input type="radio" name="scope" checked={scope === s.value} onChange={() => setScope(s.value)} className="accent-[var(--ink-brand)]" />
+              {s.label}
+            </label>
+          ))}
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -80,6 +160,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
               type="button"
               className={ui.danger}
               onClick={() => {
+                if (routineDay) return ask("delete", ["day", "following", "all"]);
                 onClose();
                 void deleteEvent(event);
               }}
@@ -110,7 +191,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
           <input autoFocus className={ui.textField} value={title} placeholder="Meeting with Ana" onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
         </Field>
         <div className="grid grid-cols-[1fr_auto] items-end gap-3">
-          <Field label={repeat ? "First day" : "Day"}>
+          <Field label={repeat && !routineDay ? "First day" : "Day"}>
             <input type="date" className={ui.textField} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
           </Field>
           <label className="flex h-8 items-center gap-2 text-[14px] text-soft">
@@ -153,7 +234,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
           <input type="checkbox" checked={checkable} onChange={(e) => setCheckable(e.target.checked)} className="accent-[var(--ink-brand)]" />
           Can be checked off{repeat ? ", on each day" : ""}
         </label>
-        {event?.repeat && !readOnly && <p className="text-[13px] text-muted">Changes apply to every day of the routine.</p>}
+        {event?.seriesId && <p className="text-[13px] text-muted">A day of a routine, changed on its own.</p>}
         {(choices.length > 0 || calendarId) && (
           <Field label="Calendar">
             <select className={ui.textField} value={calendarId} onChange={(e) => setCalendarId(e.target.value)}>
