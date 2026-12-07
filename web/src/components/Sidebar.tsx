@@ -16,7 +16,7 @@ import {
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { today as todayOf } from "../lib/dates";
 import { folderPath } from "../lib/folders";
-import { keys } from "../lib/shortcuts";
+import { useKeys } from "../lib/shortcuts";
 import { doneOn, onDay } from "../lib/tasks";
 import { cx, ui } from "../lib/ui";
 import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
@@ -40,6 +40,13 @@ export function Sidebar() {
   const view = useVault((s) => s.view);
   // Guests may make notes in folders shared with them to edit: createNote says so when the chosen one is not
   const canWrite = useVault((s) => s.canWrite || !!s.guest);
+  const newNoteKeys = useKeys("newNote");
+  const sidebarKeys = useKeys("sidebar");
+  const searchKeys = useKeys("search");
+  const switcherKeys = useKeys("switcher");
+  const todayKeys = useKeys("today");
+  const calendarKeys = useKeys("calendar");
+  const graphKeys = useKeys("graph");
   if (!open) return null;
   const s = useVault.getState();
 
@@ -48,17 +55,17 @@ export function Sidebar() {
       <div className={ui.bar}>
         <VaultMenu />
         <NotificationsButton />
-        {canWrite && <IconButton icon={NotePencil} label={`New note (${keys("Alt N")})`} onClick={() => void s.createNote({ folderId: currentFolderId() })} />}
-        <IconButton icon={SidebarSimple} label={`Hide sidebar (${keys("Ctrl \\")})`} onClick={() => s.setSidebarOpen(false)} />
+        {canWrite && <IconButton icon={NotePencil} label={`New note (${newNoteKeys})`} onClick={() => void s.createNote({ folderId: currentFolderId() })} />}
+        <IconButton icon={SidebarSimple} label={`Hide sidebar (${sidebarKeys})`} onClick={() => s.setSidebarOpen(false)} />
       </div>
 
       <nav className="flex flex-col gap-px px-2 pt-1 pb-3" aria-label="Places">
-        <Place icon={MagnifyingGlass} label="Search" hint={keys("Ctrl Shift F")} on={tab === "search"} onClick={() => s.showSidebarTab("search")} />
-        <Place icon={Command} label="Quick open" hint={keys("Ctrl O")} onClick={() => s.setSwitcherOpen(true)} />
+        <Place icon={MagnifyingGlass} label="Search" hint={searchKeys} on={tab === "search"} onClick={() => s.showSidebarTab("search")} />
+        <Place icon={Command} label="Quick open" hint={switcherKeys} onClick={() => s.setSwitcherOpen(true)} />
         <div className="my-1.5" />
-        <Place icon={CheckSquare} label="Today" hint={keys("Alt 1")} on={view === "today"} onClick={() => s.go("today")} count={<TodayCount />} />
-        <Place icon={CalendarBlank} label="Calendar" hint={keys("Alt 2")} on={view === "calendar"} onClick={() => s.go("calendar")} />
-        <Place icon={Graph} label="Graph" hint={keys("Ctrl G")} on={view === "graph"} onClick={() => s.setView(view === "graph" ? "editor" : "graph")} />
+        <Place icon={CheckSquare} label="Today" hint={todayKeys} on={view === "today"} onClick={() => s.go("today")} count={<TodayCount />} />
+        <Place icon={CalendarBlank} label="Calendar" hint={calendarKeys} on={view === "calendar"} onClick={() => s.go("calendar")} />
+        <Place icon={Graph} label="Graph" hint={graphKeys} on={view === "graph"} onClick={() => s.setView(view === "graph" ? "editor" : "graph")} />
       </nav>
 
       <Sections />

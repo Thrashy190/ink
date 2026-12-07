@@ -206,7 +206,7 @@ func TestUserSettings(t *testing.T) {
 		t.Errorf("settings saved by an older Ink: %+v", got)
 	}
 
-	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet", TextSize: "large", NoteWidth: "full", NoteFont: "serif", EditorMode: "plain", Sidebar: "diagrams,pinned,boards", SidebarHidden: "boards"}
+	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet", TextSize: "large", NoteWidth: "full", NoteFont: "serif", EditorMode: "plain", Sidebar: "diagrams,pinned,boards", SidebarHidden: "boards", Shortcuts: "today=Alt+Digit9,graph=Ctrl+Shift+KeyG"}
 	if got, err := st.SetUserSettings(ctx, ada.ID, want); err != nil || got != want {
 		t.Errorf("set %+v: got %+v, %v", want, got, err)
 	}
@@ -225,6 +225,9 @@ func TestUserSettings(t *testing.T) {
 		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "wysiwyg", Sidebar: "pinned,boards,diagrams"},
 		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "boards,boards,diagrams"},
 		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams", SidebarHidden: "notes"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams", Shortcuts: "launch=Alt+KeyL"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams", Shortcuts: "today=KeyT"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans", EditorMode: "preview", Sidebar: "pinned,boards,diagrams", Shortcuts: "today=Alt+KeyT,calendar=Alt+KeyT"},
 	} {
 		if _, err := st.SetUserSettings(ctx, ada.ID, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("set %+v: err %v, want invalid", bad, err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -436,6 +437,38 @@ type UserSettings struct {
 	// separated by commas; SidebarHidden, those of them hidden
 	Sidebar       string `json:"sidebar"`
 	SidebarHidden string `json:"sidebarHidden"`
+	// Shortcuts are the person's own keys for Ink's commands, as "action=combo" pairs separated by commas
+	// ("today=Alt+Digit1"): a combo is Ctrl, Alt and Shift and a key's code; the commands left out keep Ink's keys
+	Shortcuts string `json:"shortcuts"`
+}
+
+// Commands whose keys can be changed, as web/src/lib/shortcuts.ts names them.
+var shortcutCommands = []string{"switcher", "search", "graph", "sidebar", "newNote", "today", "calendar", "back", "forward"}
+
+// A combo: Ctrl and Alt (one at least, but for F1 to F12), maybe Shift, and the code of a key.
+var shortcutCombo = regexp.MustCompile(`^(Ctrl\+)?(Alt\+)?(Shift\+)?(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Backslash|Slash|Comma|Period|Semicolon|Quote|BracketLeft|BracketRight|Minus|Equal|F[1-9]|F1[0-2])$`)
+
+func validShortcuts(list string) error {
+	if list == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	combos := map[string]bool{}
+	for _, pair := range strings.Split(list, ",") {
+		command, combo, ok := strings.Cut(pair, "=")
+		if !ok || !slices.Contains(shortcutCommands, command) || seen[command] {
+			return invalid(fmt.Sprintf("%q is not a command whose keys can be changed, once", command))
+		}
+		m := shortcutCombo.FindStringSubmatch(combo)
+		if m == nil || (m[1] == "" && m[2] == "" && !strings.HasPrefix(m[4], "F")) {
+			return invalid(fmt.Sprintf("%q is not keys a command can take: Ctrl or Alt, and a key", combo))
+		}
+		if combos[combo] {
+			return invalid(fmt.Sprintf("%q is the keys of two commands", combo))
+		}
+		seen[command], combos[combo] = true, true
+	}
+	return nil
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
@@ -515,6 +548,9 @@ func (u UserSettings) validate() error {
 	slices.Sort(sections)
 	if strings.Join(sections, ",") != "boards,diagrams,pinned" {
 		return invalid(`the sidebar's sections are "pinned", "boards" and "diagrams", each once`)
+	}
+	if err := validShortcuts(u.Shortcuts); err != nil {
+		return err
 	}
 	if u.SidebarHidden != "" {
 		for _, s := range strings.Split(u.SidebarHidden, ",") {

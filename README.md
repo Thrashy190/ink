@@ -119,6 +119,8 @@ Every setting is in [docs/configuration.md](docs/configuration.md), and goes in 
 
 ## Usage
 
+The keys of the first seven rows are Ink's; each person may choose their own in Settings.
+
 | Keys | What they do |
 |---|---|
 | `Alt N` | New note |

@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ClockCounterClockwise, SidebarSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import { folderPath } from "../lib/folders";
-import { keys } from "../lib/shortcuts";
+import { useKeys } from "../lib/shortcuts";
 import { cx, ui } from "../lib/ui";
 import { useBoards } from "../stores/planner";
 import { useActiveNote } from "../stores/selectors";
@@ -28,6 +28,9 @@ export function TopBar() {
   const diagram = useVault((s) => (s.view === "diagram" && s.activeDiagramId ? s.diagrams[s.activeDiagramId] : undefined));
   const board = useBoards().data?.find((b) => b.id === activeBoardId) ?? boardPage;
   const s = useVault.getState();
+  const sidebarKeys = useKeys("sidebar");
+  const backKeys = useKeys("back");
+  const forwardKeys = useKeys("forward");
   // A page of the tree shows where it is, as a note does
   const page = view === "editor" ? note && { folderId: note.folderId, name: note.title } : view === "board" && board?.place === "tree" ? board : view === "calendar" ? calendar : view === "diagram" ? diagram : undefined;
   const path = page ? folderPath(page.folderId, folders) : [];
@@ -35,9 +38,9 @@ export function TopBar() {
 
   return (
     <header className={cx(ui.bar, "border-b border-line")}>
-      {!sidebarOpen && <IconButton icon={SidebarSimple} label={`Show sidebar (${keys("Ctrl \\")})`} onClick={() => s.setSidebarOpen(true)} />}
-      <IconButton icon={ArrowLeft} label={`Back (${keys("Alt ←")})`} disabled={!canBack} onClick={() => s.goBack()} />
-      <IconButton icon={ArrowRight} label={`Forward (${keys("Alt →")})`} disabled={!canForward} onClick={() => s.goForward()} />
+      {!sidebarOpen && <IconButton icon={SidebarSimple} label={`Show sidebar (${sidebarKeys})`} onClick={() => s.setSidebarOpen(true)} />}
+      <IconButton icon={ArrowLeft} label={`Back (${backKeys})`} disabled={!canBack} onClick={() => s.goBack()} />
+      <IconButton icon={ArrowRight} label={`Forward (${forwardKeys})`} disabled={!canForward} onClick={() => s.goForward()} />
       <nav className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 text-[14px] text-muted" aria-label="Location">
         {place ? (
           <span className="text-fg">{place}</span>

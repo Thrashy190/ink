@@ -419,6 +419,8 @@ export interface UserSettings {
   /** The order of the sidebar's sections above the notes ("pinned,boards,diagrams"), and those hidden. */
   sidebar: string;
   sidebarHidden: string;
+  /** Their own keys for Ink's commands, as "command=combo" pairs (lib/shortcuts.ts). */
+  shortcuts: string;
 }
 
 /** Something pinned to the top of the sidebar in a vault, by the person. */

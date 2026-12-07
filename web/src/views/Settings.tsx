@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Plus, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
+import { type CommandId, COMMANDS, comboFor, comboOf, parseShortcuts, showCombo, writeShortcuts } from "../lib/shortcuts";
 import type { ClockStyle, WeekStart } from "../lib/dates";
 import type { Accent, Theme } from "../lib/theme";
 import type { AttachmentPlace, StartScreen, UserSettings, VaultSettings } from "../lib/types";
@@ -103,6 +104,10 @@ export function SettingsView() {
           />
         </Section>
 
+        <Section title="Keyboard shortcuts" note="Yours, in every vault. Click a command's keys, then press the ones you want: Ctrl or Alt with a key, or F1 to F12.">
+          <Shortcuts list={me.shortcuts} onChange={(shortcuts) => setMine({ shortcuts })} />
+        </Section>
+
         <Section title="On this computer" note="Kept in this browser, for this vault.">
           <Check label="Show attachments in the file tree" checked={showFiles} onChange={(v) => useVault.getState().setShowAttachments(v)} />
           <Check label="Show attachments in the graph" checked={graph.showAttachments} onChange={(v) => useVault.getState().setGraph({ showAttachments: v })} />
@@ -202,6 +207,60 @@ function SidebarSections({ order, hidden, onChange }: { order: string; hidden: s
         ))}
         <li className="pt-0.5 text-[13px] text-muted">Then the notes.</li>
       </ol>
+    </div>
+  );
+}
+
+function Shortcuts({ list, onChange }: { list: string; onChange: (list: string) => void }) {
+  const [recording, setRecording] = useState<CommandId | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const own = parseShortcuts(list);
+  const choose = (id: CommandId, e: React.KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") return setRecording(null);
+    const combo = comboOf(e.nativeEvent);
+    if (!combo) return;
+    if (!/^(Ctrl|Alt)\+|^(Shift\+)?F\d+$/.test(combo)) return setProblem("Use Ctrl or Alt with the key (or one of F1 to F12).");
+    const taken = COMMANDS.find((c) => c.id !== id && comboFor(c.id, list) === combo);
+    if (taken) return setProblem(`${showCombo(combo)} is already ${taken.label}.`);
+    const next = { ...own, [id]: combo };
+    if (combo === COMMANDS.find((c) => c.id === id)!.combo) delete next[id];
+    setProblem(null);
+    setRecording(null);
+    onChange(writeShortcuts(next));
+  };
+  return (
+    <div className="grid gap-1.5">
+      {COMMANDS.map((c) => (
+        <div key={c.id} className="flex items-center gap-2.5 text-[14px] text-soft">
+          <span className="w-56 shrink-0">{c.label}</span>
+          <button
+            type="button"
+            data-recording-keys={recording === c.id || undefined}
+            onClick={() => (setProblem(null), setRecording(recording === c.id ? null : c.id))}
+            onKeyDown={(e) => recording === c.id && choose(c.id, e)}
+            onBlur={() => recording === c.id && setRecording(null)}
+            className={cx(ui.kbd, "inline-flex min-w-28 justify-center px-2 py-1 text-[13px]", recording === c.id && "ring-1 ring-accent")}
+          >
+            {recording === c.id ? "Press the keys…" : showCombo(comboFor(c.id, list))}
+          </button>
+          {own[c.id] && (
+            <button
+              type="button"
+              className="text-[13px] text-muted hover:text-fg"
+              onClick={() => {
+                const next = { ...own };
+                delete next[c.id];
+                onChange(writeShortcuts(next));
+              }}
+            >
+              Back to {showCombo(c.combo)}
+            </button>
+          )}
+        </div>
+      ))}
+      {problem && <p className="text-[13px] text-danger">{problem}</p>}
     </div>
   );
 }

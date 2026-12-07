@@ -46,6 +46,7 @@ export const useMe = create<MeState>()((set, get) => ({
     editorMode: "preview",
     sidebar: "pinned,boards,diagrams",
     sidebarHidden: "",
+    shortcuts: "",
   },
   load() {
     loading = (async () => {
