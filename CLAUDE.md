@@ -17,7 +17,7 @@ make check          # gofmt, go vet, go test (with Postgres), tsc, vitest, vite 
 make run            # Postgres in Docker + build everything + serve on http://127.0.0.1:8080
 make web-dev        # web app with hot reload on :5173, using the ink from `make run`
 make db             # only Postgres, on localhost:5433
-make up / down      # the whole stack in Docker on http://localhost:8080
+make up / down      # the image built from this checkout, with the bundled Postgres, on http://localhost:8080
 ```
 
 ## Rules that are easy to break
@@ -33,6 +33,7 @@ make up / down      # the whole stack in Docker on http://localhost:8080
 - **Autocomplete has a single source** (`inkCompletions`). With two sources in `override`, CodeMirror kept the menu disabled while the inactive one was pending, and `/h2` + Enter inserted a newline instead of a heading.
 - **Design:** colours only through the tokens in `web/src/styles.css` (dark aqua `#05696b` for what is active or can be acted on, cool near-black surfaces, hairlines instead of shadows, no gradients). Text is at least 4.5:1 on every surface; `--ink-faint` is only for decoration. Shared classes live in `web/src/lib/ui.ts`. Icons are Phosphor; fonts are Geist, Newsreader (titles and headings up to h3) and Geist Mono. The graph canvas cannot read CSS variables cheaply, so `COLORS` in `GraphCanvas.tsx` copies the tokens by hand.
 - **Secrets only in `.env`**, never in code or compose files. Postgres listens on `127.0.0.1` only.
+- **Postgres can be the bundled one (`db` profile in `docker-compose.yml`) or the user's own (`DATABASE_URL`).** Postgres 15 is the minimum (`minServerVersion` in `internal/store/migrate.go`): a migration that needs something newer raises it there and in `docs/deployment.md`.
 - **There are no accounts.** Anyone who can reach Ink can change every note; say so wherever deployment comes up.
 
 ## Layout

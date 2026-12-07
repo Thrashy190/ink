@@ -8,15 +8,20 @@ These are read by `docker-compose.yml`. All of them are optional.
 
 | Variable | Default | What it is |
 |---|---|---|
+| `COMPOSE_PROFILES` | empty; `db` in `.env.example` | `db` starts the Postgres in `docker-compose.yml`. Leave it out when `DATABASE_URL` points at a Postgres you already run |
+| `DATABASE_URL` | the bundled Postgres | Ink's connection string, for a Postgres you already run. See [Using your own Postgres](deployment.md#using-your-own-postgres) |
+| `POSTGRES_USER` | `ink` | The bundled database's user |
+| `POSTGRES_PASSWORD` | `ink` | The bundled database's password. Change it before the first start: the database keeps the password it was created with |
+| `POSTGRES_DB` | `ink` | The bundled database's name |
+| `INK_BIND` | `127.0.0.1` | The address on your computer where Ink answers. `127.0.0.1` keeps it to this computer, or to a reverse proxy running on it; `0.0.0.0` opens it to the network |
 | `INK_PORT` | `8080` | The port on your computer where Ink answers: <http://localhost:8080> |
-| `INK_DB_PORT` | `5433` | The port on your computer where Postgres answers, for development and tests. Only `127.0.0.1` can reach it. 5433 leaves 5432 free for a Postgres you may already run |
-| `POSTGRES_USER` | `ink` | The database user |
-| `POSTGRES_PASSWORD` | `ink` | The database password. Change it before the first start if other people use your computer: the database keeps the password it was created with |
-| `POSTGRES_DB` | `ink` | The database name |
+| `INK_IMAGE` | `ghcr.io/thrashy190/ink:latest` | The image to run. Pin a version (`ghcr.io/thrashy190/ink:0.2.0`) to update only when you choose, or use `ink:local` for one built from the source with `make docker` |
+| `INK_SEED` | `true` | Passed to Ink: see below |
+| `INK_DB_PORT` | `5433` | The port on your computer where the bundled Postgres answers, for development and tests. Only `127.0.0.1` can reach it. 5433 leaves 5432 free for a Postgres you may already run |
 
 ## The ink server
 
-These are read by `ink serve`. Docker Compose sets the first two for you.
+These are read by `ink serve`. The Docker image sets `INK_ADDR`, and Docker Compose sets `DATABASE_URL` and `INK_SEED`.
 
 | Variable | Default | What it is |
 |---|---|---|

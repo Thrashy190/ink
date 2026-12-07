@@ -52,14 +52,15 @@ check: vet test webcheck ## Everything CI runs
 docker: ## Build the Docker image as ink:local
 	docker build -t ink:local --build-arg VERSION=$(VERSION) .
 
-up: ## Build the image and start Ink with its database (http://localhost:8080)
-	docker compose up -d --build
+# The whole stack in Docker from this checkout: the image built here and the bundled Postgres, whatever .env says
+up: docker ## Build the image and start Ink with its own Postgres (http://localhost:8080)
+	INK_IMAGE=ink:local docker compose --profile db up -d
 
 down: ## Stop the containers; notes stay in the db-data volume
-	docker compose down
+	docker compose --profile db down
 
 logs: ## Follow the containers' logs
-	docker compose logs -f
+	docker compose --profile db logs -f
 
 clean: ## Remove build output
 	rm -rf bin

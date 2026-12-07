@@ -16,6 +16,18 @@ var migrations embed.FS
 // migrationLock keeps two API processes starting together from running the same migration twice.
 const migrationLock = 0x1a2b_0001
 
+// minServerVersion is the oldest Postgres the migrations run on, as server_version_num: 0002_planner uses
+// ON DELETE SET NULL (column), which Postgres 15 added. On 14 it failed with a bare syntax error.
+const minServerVersion = 150000
+
+// checkServerVersion says in plain words when the database is too old for Ink. num is server_version_num.
+func checkServerVersion(num int, version string) error {
+	if num < minServerVersion {
+		return fmt.Errorf("Ink needs Postgres %d or later, and this database is Postgres %s", minServerVersion/10000, version)
+	}
+	return nil
+}
+
 // Migrate applies the SQL files in migrations/ that haven't run yet, in name order, each in its own transaction.
 func (s *Store) Migrate(ctx context.Context) error {
 	conn, err := s.pool.Acquire(ctx)
@@ -23,6 +35,15 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 	defer conn.Release()
+
+	var num int
+	var version string
+	if err := conn.QueryRow(ctx, `SELECT current_setting('server_version_num')::int, current_setting('server_version')`).Scan(&num, &version); err != nil {
+		return err
+	}
+	if err := checkServerVersion(num, version); err != nil {
+		return err
+	}
 
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationLock); err != nil {
 		return err

@@ -1,16 +1,41 @@
-# Ink and its Postgres database.
-#   docker compose up -d --build     → http://localhost:8080
-#   docker compose up -d db          → only the database, for local development (see CONTRIBUTING.md)
+# Ink and, if you want it, its own Postgres. Settings go in .env (copy .env.example); docs/configuration.md explains them.
+#
+#   docker compose up -d       Ink, plus the Postgres below while .env keeps COMPOSE_PROFILES=db
+#
+# To use a Postgres you already run, remove COMPOSE_PROFILES=db from .env and set DATABASE_URL to it
+# (docs/deployment.md, "Using your own Postgres").
+#
+# Ink's image is published with each release (ghcr.io/thrashy190/ink), so this file and a .env are all a server needs:
+# update with `docker compose pull && docker compose up -d`. To run an image you built (`make docker`), set
+# INK_IMAGE=ink:local in .env.
 name: ink
 
 services:
+  ink:
+    image: ${INK_IMAGE:-ghcr.io/thrashy190/ink:latest}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-ink}:${POSTGRES_PASSWORD:-ink}@db:5432/${POSTGRES_DB:-ink}?sslmode=disable}
+      INK_SEED: ${INK_SEED:-true}
+    ports:
+      # 127.0.0.1 keeps Ink to this machine, or to a reverse proxy on it. INK_BIND=0.0.0.0 opens it to the network.
+      - "${INK_BIND:-127.0.0.1}:${INK_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false # with your own Postgres, the db service does not run
+
+  # ---- profile: db (a Postgres for Ink alone) ----
   db:
+    profiles: [db]
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ink}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ink}
       POSTGRES_DB: ${POSTGRES_DB:-ink}
     ports:
+      # Only for development and the tests (make db); Ink reaches it inside the Compose network
       - "127.0.0.1:${INK_DB_PORT:-5433}:5432"
     volumes:
       - db-data:/var/lib/postgresql
@@ -19,19 +44,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    restart: unless-stopped
-
-  ink:
-    build: .
-    image: ink:local
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-ink}:${POSTGRES_PASSWORD:-ink}@db:5432/${POSTGRES_DB:-ink}?sslmode=disable
-    ports:
-      - "${INK_PORT:-8080}:8080"
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
 
 volumes:
   db-data:

@@ -70,23 +70,26 @@ browser ──▶ ink (Go) ──▶ Postgres
              └─ /      the web app, built into the binary
 ```
 
-One container runs Ink, another runs Postgres, which holds the notes, tasks, events and boards. More in [docs/architecture.md](docs/architecture.md).
+One container runs Ink. Postgres holds the notes, tasks, events and boards: Ink can start its own, or use one you already run. More in [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose v2, and git.
+You need [Docker](https://docs.docker.com/get-docker/) with Compose v2. Ink's image is published with each release, so two files are enough:
 
 ```bash
-git clone https://github.com/Thrashy190/ink.git
-cd ink
-docker compose up -d --build
+mkdir ink && cd ink
+curl -fsSLO https://raw.githubusercontent.com/Thrashy190/ink/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/Thrashy190/ink/main/.env.example -o .env
+docker compose up -d
 ```
 
-Open <http://localhost:8080>. The first start builds the image, creates the database and adds a few welcome notes that explain the basics. `docker compose down` stops Ink; the notes stay in the `db-data` volume.
+Open <http://localhost:8080>. The first start creates the database and adds a few welcome notes that explain the basics. `docker compose down` stops Ink; the notes stay in the `db-data` volume.
+
+To use a Postgres you already run instead of the bundled one, set `DATABASE_URL` in `.env`: see [Using your own Postgres](docs/deployment.md#using-your-own-postgres).
 
 ## Configuration
 
-Every setting is in [docs/configuration.md](docs/configuration.md). The one you may want first is `INK_PORT`, if something else already uses port 8080: copy `.env.example` to `.env` and change it there.
+Every setting is in [docs/configuration.md](docs/configuration.md), and goes in `.env`. Change `POSTGRES_PASSWORD` before the first start, and `INK_PORT` if something else already uses port 8080.
 
 ## Usage
 
@@ -109,8 +112,8 @@ On a Mac, `⌘` takes the place of `Ctrl` and `⌥` of `Alt`.
 ## Updating
 
 ```bash
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Ink updates its database by itself when it starts. Make a [backup](docs/deployment.md#backups) first. Each feature and fix is a [release](https://github.com/Thrashy190/ink/releases) with its notes, numbered with [semantic versioning](https://semver.org).
@@ -120,7 +123,7 @@ Ink updates its database by itself when it starts. Make a [backup](docs/deployme
 | Symptom | Try |
 |---|---|
 | `docker compose up` says port 8080 (or 5433) is already allocated | Set `INK_PORT` (or `INK_DB_PORT`) to a free port in `.env` |
-| The page says "Ink can't load your notes" | Ink cannot reach Postgres. `docker compose ps` shows whether `db` is healthy, and `docker compose logs ink` says why |
+| The page says "Ink can't load your notes", or `ink` keeps restarting | Ink cannot reach Postgres. `docker compose logs ink` says why. With the bundled database, check that `.env` keeps `COMPOSE_PROFILES=db` and that `docker compose ps` shows `db` healthy; with your own, check `DATABASE_URL` |
 | Running from the source, the page says "The web app is not built" | Build it with `make web`, or use `make run`, which builds everything |
 
 ## Development
@@ -129,6 +132,7 @@ Ink updates its database by itself when it starts. Make a [backup](docs/deployme
 make run        # Postgres in Docker, then Ink on http://127.0.0.1:8080
 make web-dev    # the web app with hot reload on http://localhost:5173
 make check      # everything CI runs
+make up         # the image built from this checkout, with its own Postgres, in Docker
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
