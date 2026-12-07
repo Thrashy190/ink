@@ -14,7 +14,7 @@ import { NotificationsButton } from "./Notifications";
 import { VaultMenu } from "./VaultMenu";
 import { SearchPanel } from "./SearchPanel";
 import { QuickAdd } from "./forms";
-import { IconButton, Kbd } from "./ui";
+import { IconButton, Kbd, SectionHead, useFolded } from "./ui";
 
 /** The left side: the places of the app on top, then the notes (or search), and whether everything is saved. */
 export function Sidebar() {
@@ -84,14 +84,21 @@ function Boards() {
   const view = useVault((s) => s.view);
   const activeBoardId = useVault((s) => s.activeBoardId);
   const [adding, setAdding] = useState(false);
+  const folded = useFolded("boards");
   const s = useVault.getState();
   return (
     <section className="pb-3" aria-label="Boards">
-      <div className="group/head flex h-7 items-center pr-2 pl-4">
-        <span className={cx(ui.sectionTitle, "flex-1")}>Boards</span>
-        <IconButton icon={Plus} label="New board" className="opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100" onClick={() => setAdding(true)} />
-      </div>
-      <div className="flex max-h-44 flex-col gap-px overflow-y-auto px-2">
+      <SectionHead section="boards" title="Boards">
+        <IconButton
+          icon={Plus}
+          label="New board"
+          onClick={() => {
+            if (folded) s.toggleSection("boards");
+            setAdding(true);
+          }}
+        />
+      </SectionHead>
+      <div className={cx("flex max-h-44 flex-col gap-px overflow-y-auto px-2", folded && "hidden")}>
         {boards.map((b) => {
           const area = areas.find((a) => a.id === b.areaId);
           const on = view === "board" && activeBoardId === b.id;

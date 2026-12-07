@@ -26,7 +26,7 @@ import { currentFolderId, mayChange, mayChangePage, mayCreateIn, mayEditNote, us
 import { ShareDialog } from "./ShareDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { cx, ui } from "../lib/ui";
-import { IconButton } from "./ui";
+import { IconButton, SectionHead, useFolded } from "./ui";
 
 type Row =
   | { kind: "folder"; id: string; name: string; depth: number; open: boolean; parentId: string | null }
@@ -95,6 +95,9 @@ export function FileTree() {
   // The open note, board or calendar is marked only while it is on screen
   const activeId = useVault((s) => (s.view === "editor" ? s.activeNoteId : s.view === "board" ? s.activeBoardId : s.view === "calendar" ? s.activeCalendarId : null));
   const selected = useVault((s) => s.treeSelection);
+  const folded = useFolded("notes");
+  // What is made from the section's title shows in it
+  const unfold = () => folded && useVault.getState().toggleSection("notes");
   // Changes to what someone may do (a role, a share) mount the tree again: reading them once per render is enough
   const access = useVault((s) => s.guest ?? s.canWrite);
   const owner = useVault((s) => s.role === "owner");
@@ -228,13 +231,12 @@ export function FileTree() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="group/head flex h-7 shrink-0 items-center gap-0.5 pr-2 pl-4">
-        <span className={cx(ui.sectionTitle, "flex-1")}>Notes</span>
-        <div className="flex opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100">
+      <SectionHead section="notes" title="Notes">
+        <>
           {access !== false && (
             <>
-              <IconButton icon={FilePlus} label="New note" onClick={() => newNote(currentFolderId())} />
-              <IconButton icon={FolderPlus} label="New folder" onClick={() => void newFolder(currentFolderId())} />
+              <IconButton icon={FilePlus} label="New note" onClick={() => (unfold(), newNote(currentFolderId()))} />
+              <IconButton icon={FolderPlus} label="New folder" onClick={() => (unfold(), void newFolder(currentFolderId()))} />
             </>
           )}
           <IconButton
@@ -243,11 +245,11 @@ export function FileTree() {
             onClick={() => s.setShowAttachments(!showFiles)}
           />
           <IconButton icon={ArrowsInLineVertical} label="Collapse all" onClick={() => s.collapseAll()} />
-        </div>
-      </div>
+        </>
+      </SectionHead>
 
       <div
-        className={cx("min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-3", dropTarget === "root" && "bg-accent-soft/40")}
+        className={cx("min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-3", dropTarget === "root" && "bg-accent-soft/40", folded && "hidden")}
         role="tree"
         aria-label="Notes and folders"
         onContextMenu={(e) => openMenu(e, null)}

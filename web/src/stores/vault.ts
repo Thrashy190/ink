@@ -70,6 +70,8 @@ interface VaultState {
   showAttachments: boolean;
   /** Whether the calendar shows routines (events that repeat). */
   showRoutines: boolean;
+  /** The sidebar's sections folded away ("boards", "notes"…). */
+  foldedSections: Record<string, true>;
 
   // Session only
   treeSelection: TreeSelection;
@@ -112,6 +114,7 @@ interface VaultState {
   deleteCalendar(id: string): Promise<void>;
   openCalendar(id: string | null): void;
   toggleCalendar(key: string): void;
+  toggleSection(key: string): void;
 
   /** Uploads images and PDFs where the vault's settings put them for the note (or the folder chosen in the tree);
    * resolves to the ones uploaded. */
@@ -205,6 +208,7 @@ const defaultLayout = {
   activeBoardId: null,
   activeCalendarId: null,
   hiddenCalendars: {},
+  foldedSections: {},
   view: "today" as MainView,
   expanded: {},
   sidebarOpen: true,
@@ -374,6 +378,7 @@ export const useVault = create<VaultState>()(
         activeBoardId: null,
         activeCalendarId: null,
         hiddenCalendars: {},
+        foldedSections: {},
         view: "today",
         expanded: {},
         sidebarOpen: true,
@@ -573,6 +578,13 @@ export const useVault = create<VaultState>()(
           });
         },
         openCalendar: (id) => get().go(id ? calendarPlace(id) : "calendar"),
+        toggleSection: (key) =>
+          set((s) => {
+            const foldedSections = { ...s.foldedSections };
+            if (foldedSections[key]) delete foldedSections[key];
+            else foldedSections[key] = true;
+            return { foldedSections };
+          }),
         toggleCalendar: (key) =>
           set((s) => {
             const hiddenCalendars = { ...s.hiddenCalendars };
@@ -968,6 +980,7 @@ export const useVault = create<VaultState>()(
         graph: s.graph,
         showAttachments: s.showAttachments,
         showRoutines: s.showRoutines,
+        foldedSections: s.foldedSections,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<VaultState>;
