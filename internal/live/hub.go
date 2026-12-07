@@ -126,11 +126,17 @@ type doc struct {
 	dirty    bool
 	timer    *time.Timer
 	lastSeen time.Time
+	// saved is the text as the database last had it; editor the last person who changed it since
+	saved  string
+	editor string
 }
 
 // Hub is shared by every connection.
 type Hub struct {
 	store Store
+	// OnSave, when set, hears of every save of a note's text: its vault, the note as saved, its text before, and who
+	// changed it last. It runs on its own goroutine. (The server finds new @mentions in it.)
+	OnSave func(vault string, note store.Note, before, editor string)
 	// saveAfter is how long a note waits after its last change before it is saved (tests shorten it)
 	saveAfter time.Duration
 	// writeMu orders the writes of notes' text to the database. Taken before mu, never after.
@@ -313,7 +319,7 @@ func (h *Hub) load(ctx context.Context, vault, id string) (*doc, error) {
 	if d := h.docs[id]; d != nil { // someone else read it meanwhile
 		return d, nil
 	}
-	d := &doc{id: id, vault: vault, text: toUnits(note.Content), epoch: randomID(), subs: map[*Conn]struct{}{}, lastSeen: time.Now()}
+	d := &doc{id: id, vault: vault, text: toUnits(note.Content), saved: note.Content, epoch: randomID(), subs: map[*Conn]struct{}{}, lastSeen: time.Now()}
 	h.docs[id] = d
 	return d, nil
 }
@@ -353,6 +359,7 @@ func (h *Hub) push(c *Conn, in In) error {
 		text = next
 	}
 	h.acceptLocked(d, text, in.Updates)
+	d.editor = c.User.ID
 	h.send(c, message(map[string]any{"t": "pushed", "note": in.Note, "ok": true}))
 	return nil
 }
@@ -407,6 +414,11 @@ func (h *Hub) save(d *doc) {
 		if d.version == version {
 			d.dirty = false
 		}
+		before := d.saved
+		d.saved = text
+		if h.OnSave != nil {
+			go h.OnSave(d.vault, note, before, d.editor)
+		}
 		h.toVaultLocked(d.vault, "", message(map[string]any{"t": "note", "note": note}))
 	}
 }
@@ -428,6 +440,7 @@ func (h *Hub) Rename(ctx context.Context, vault string, fn func() ([]store.Note,
 			return err
 		}
 		d.dirty = false
+		d.saved = text
 	}
 	changed, err := fn()
 	if err != nil {
@@ -437,6 +450,7 @@ func (h *Hub) Rename(ctx context.Context, vault string, fn func() ([]store.Note,
 		if d := h.docs[n.ID]; d != nil {
 			h.replaceLocked(d, n.Content)
 			d.dirty = false // the database has it already
+			d.saved = n.Content
 		}
 	}
 	return nil
@@ -449,9 +463,9 @@ func (h *Hub) replaceLocked(d *doc, content string) {
 	}
 }
 
-// Replace sets a note's whole text, for a change that did not come from an editor (the API's PATCH). It reports
-// whether the note was open in memory; when it was not, the caller saves it.
-func (h *Hub) Replace(vault, id, content string) bool {
+// Replace sets a note's whole text for editor, a change that did not come from an editor (the API's PATCH). It
+// reports whether the note was open in memory; when it was not, the caller saves it.
+func (h *Hub) Replace(vault, id, content, editor string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	d := h.docs[id]
@@ -459,6 +473,7 @@ func (h *Hub) Replace(vault, id, content string) bool {
 		return false
 	}
 	h.replaceLocked(d, content)
+	d.editor = editor
 	return true
 }
 

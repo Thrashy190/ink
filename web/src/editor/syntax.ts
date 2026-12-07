@@ -59,3 +59,30 @@ export const TagSyntax: MarkdownConfig = {
     },
   ],
 };
+
+const AT = 64; // @
+const USER_CHAR = /[a-zA-Z0-9._-]/;
+const USER_END = /[a-zA-Z0-9]/;
+
+/** @mentions of usernames, with the rules of the server (internal/markdown Mentions): after a space or "(", not in an
+ * email address, and never ending in "." or "-". */
+export const MentionSyntax: MarkdownConfig = {
+  defineNodes: [{ name: "Mention" }],
+  parseInline: [
+    {
+      name: "Mention",
+      parse(cx, next, pos) {
+        if (next !== AT) return -1;
+        if (pos > cx.offset) {
+          const prev = cx.char(pos - 1);
+          if (prev !== PAREN && !/\s/.test(String.fromCharCode(prev))) return -1;
+        }
+        let end = pos + 1;
+        while (end < cx.end && end - pos <= 40 && USER_CHAR.test(String.fromCharCode(cx.char(end)))) end++;
+        while (end > pos + 1 && !USER_END.test(String.fromCharCode(cx.char(end - 1)))) end--;
+        if (end === pos + 1) return -1;
+        return cx.addElement(cx.elt("Mention", pos, end));
+      },
+    },
+  ],
+};

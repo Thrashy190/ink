@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +87,13 @@ func TestCleanTitle(t *testing.T) {
 func TestCleanFolderName(t *testing.T) {
 	if got := CleanFolderName(" a/b\\c "); got != "abc" {
 		t.Errorf("CleanFolderName = %q", got)
+	}
+}
+
+func TestMentions(t *testing.T) {
+	got := Mentions("Hi @ana and @Grace.\n(@bob) mail ana@example.com `@code` @ana again\n```\n@fenced\n```\n@x")
+	want := []string{"ana", "grace", "bob", "x"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("Mentions = %v, want %v", got, want)
 	}
 }

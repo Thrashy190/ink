@@ -109,6 +109,7 @@ func (h *handlers) setShare(c *gin.Context) {
 		return
 	}
 	slog.Info("shared", "vault", sc.VaultID, "with", sh.Username, "role", sh.Role, "by", userOf(c).Username)
+	h.notify(c.Request.Context(), store.NewNotification{UserID: sh.UserID, Kind: "share", VaultID: sc.VaultID, NoteID: sh.NoteID, ActorID: sc.UserID, Title: h.itemTitle(c, sh), Detail: string(sh.Role)})
 	// Their list of vaults shows this one; if they have it open, what they reach changed
 	h.hub.ToUser("", sh.UserID, "", map[string]any{"t": "vaults"})
 	h.hub.Kick(sc.VaultID, sh.UserID)
@@ -126,4 +127,18 @@ func (h *handlers) deleteShare(c *gin.Context) {
 	// Their open tabs connect again, with what they still reach
 	h.hub.Kick(sc.VaultID, sh.UserID)
 	c.Status(http.StatusNoContent)
+}
+
+// itemTitle is what a share's notification calls what was shared: the note's title, or the folder's name.
+func (h *handlers) itemTitle(c *gin.Context, sh store.Share) string {
+	if sh.NoteID != nil {
+		if n, err := h.store.Note(c.Request.Context(), scopeOf(c), *sh.NoteID); err == nil {
+			return n.Title
+		}
+		return ""
+	}
+	if f, err := h.store.Folder(c.Request.Context(), scopeOf(c), *sh.FolderID); err == nil {
+		return f.Name
+	}
+	return ""
 }

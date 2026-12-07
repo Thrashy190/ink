@@ -34,9 +34,13 @@ type Store interface {
 	RenameVault(ctx context.Context, sc store.Scope, name string) (store.Vault, error)
 	DeleteVault(ctx context.Context, sc store.Scope) error
 	Members(ctx context.Context, vaultID string) ([]store.Member, error)
-	SetMember(ctx context.Context, vaultID, userID string, role store.Role) (store.Member, error)
+	SetMember(ctx context.Context, vaultID, userID string, role store.Role) (store.Member, store.Role, error)
 	RemoveMember(ctx context.Context, vaultID, userID string) error
 	People(ctx context.Context) ([]store.Person, error)
+	UserByUsername(ctx context.Context, username string) (store.User, error)
+	Notify(ctx context.Context, in store.NewNotification) (store.Notification, error)
+	Notifications(ctx context.Context, userID string, limit int) ([]store.Notification, int, error)
+	ReadNotifications(ctx context.Context, userID string, ids []string) error
 	Shares(ctx context.Context, vaultID string, folderID, noteID *string) ([]store.Share, error)
 	SetShare(ctx context.Context, sc store.Scope, in store.NewShare) (store.Share, error)
 	DeleteShare(ctx context.Context, vaultID, id string) (store.Share, error)
@@ -45,6 +49,7 @@ type Store interface {
 
 	Tree(ctx context.Context, sc store.Scope) (store.Tree, error)
 	Note(ctx context.Context, sc store.Scope, id string) (store.Note, error)
+	Folder(ctx context.Context, sc store.Scope, id string) (store.Folder, error)
 	CreateNote(ctx context.Context, sc store.Scope, in store.NewNote) (store.Note, error)
 	UpdateNote(ctx context.Context, sc store.Scope, id string, patch store.NotePatch) (store.Note, []store.Note, error)
 	DeleteNote(ctx context.Context, sc store.Scope, id string) error
@@ -126,6 +131,8 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	r.Use(gin.Recovery(), secure())
 
 	h := &handlers{store: st, hub: hub, publicURL: a.Settings().PublicURL}
+	h.mentions = &mentions{h: h, pending: map[string]*pendingMentions{}}
+	hub.OnSave = h.mentions.saved
 	a.hub = hub
 	open := r.Group("/api", logRequests(), limitBody(), noStore())
 	open.GET("/health", h.health)
@@ -157,6 +164,8 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	admin.DELETE("/users/:id", validID, a.deleteUser)
 
 	api.GET("/people", h.people)
+	api.GET("/notifications", h.notifications)
+	api.POST("/notifications/read", h.readNotifications)
 	api.GET("/vaults", h.vaults)
 	api.POST("/vaults", h.createVault)
 

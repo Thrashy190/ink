@@ -168,6 +168,10 @@ function buildDecorations(view: EditorView): DecorationSet {
           return false;
         }
 
+        case "Mention":
+          decos.push(Decoration.mark({ class: "cm-md-mention" }).range(from, to));
+          return false;
+
         case "URL": {
           const parent = node.parent?.name;
           if (parent === "Link" || parent === "Image") return;

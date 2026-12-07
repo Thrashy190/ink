@@ -9,6 +9,7 @@ import { usePresence } from "../stores/presence";
 import { currentFolderId, useVault } from "../stores/vault";
 import { AccountButton } from "./Account";
 import { FileTree } from "./FileTree";
+import { NotificationsButton } from "./Notifications";
 import { VaultMenu } from "./VaultMenu";
 import { SearchPanel } from "./SearchPanel";
 import { QuickAdd } from "./forms";
@@ -29,6 +30,7 @@ export function Sidebar() {
     <aside style={{ width }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar" aria-label="Sidebar">
       <div className={ui.bar}>
         <VaultMenu />
+        <NotificationsButton />
         {canWrite && <IconButton icon={NotePencil} label={`New note (${keys("Alt N")})`} onClick={() => void s.createNote({ folderId: currentFolderId() })} />}
         <IconButton icon={SidebarSimple} label={`Hide sidebar (${keys("Ctrl \\")})`} onClick={() => s.setSidebarOpen(false)} />
       </div>

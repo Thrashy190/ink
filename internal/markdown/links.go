@@ -151,3 +151,21 @@ func truncate(s string, max int) string {
 	}
 	return strings.TrimSpace(string([]rune(s)[:max]))
 }
+
+// mentionRe finds @username after the start of a line, a space or "(": not in an email address. A username has the
+// shape the users table allows; one ending in a dot ("@ana.") leaves the dot out.
+var mentionRe = regexp.MustCompile(`(?i)(?:^|[\s(])@([a-z0-9](?:[a-z0-9._-]{0,38}[a-z0-9])?)`)
+
+// Mentions lists the usernames @mentioned in content outside code, in lower case, once each.
+func Mentions(content string) []string {
+	seen := map[string]bool{}
+	var names []string
+	for _, m := range mentionRe.FindAllStringSubmatch(MaskCode(content), -1) {
+		name := strings.ToLower(m[1])
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
+}

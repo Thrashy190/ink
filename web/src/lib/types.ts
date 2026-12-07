@@ -12,6 +12,21 @@ export interface GuestAccess {
   roots: string[];
 }
 
+/** Something that concerns someone: an @mention in a note, being added to a vault or given another role in it (detail:
+ * the role), or a folder or note shared with them (detail: the role). title is the note's or folder's, as it was then. */
+export interface Notification {
+  id: string;
+  kind: "mention" | "member" | "role" | "share";
+  vaultId: string | null;
+  vaultName: string;
+  noteId: string | null;
+  title: string;
+  detail: string;
+  actor: Person | null;
+  createdAt: string;
+  readAt: string | null;
+}
+
 /** A folder (with everything in it) or a note shared with someone who is not a member of the vault. */
 export interface Share {
   id: string;

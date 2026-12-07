@@ -66,6 +66,8 @@ Each tab with a vault open keeps a WebSocket to it (`lib/live.ts`), which reconn
 
 The same connection carries **presence** (who has which note open, and their cursor and selection, drawn in each person's colour) and **what changed**: notes and folders created, renamed, moved or deleted by someone else; a person's own areas, tasks, events and boards changed in another of their tabs (the server names the react-query keys to load again); vaults renamed or shared; a role changed. A request that changes something carries its tab's connection (`X-Ink-Conn`), so that tab is not told about its own change. Taking someone out of a vault, disabling their account or ending their session closes their connection; the server also checks the session every minute.
 
+**Notifications** are stored per person (`notifications`, the latest 200 each) and sent to their open tabs over the same connection, whatever vault those have open. Being added to a vault, given another role or having something shared with you notifies you at once. An **@mention** is found when a note's text is saved (`live.Hub.OnSave`, and the REST API): the names it mentions that its text before did not are checked again 20 seconds later, so that "@di" typed on the way to "@diego" tells nobody, and then each person still mentioned who can read the note (a member, or a guest it is shared with) is told. Mentions in code are ignored, as `[[links]]` are (`markdown.MaskCode`).
+
 Creating, renaming, moving and deleting go through the REST API and wait for its answer, because they can fail for reasons the browser cannot see, such as a title that is already taken.
 
 ## How renaming works

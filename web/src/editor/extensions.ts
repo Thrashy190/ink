@@ -11,7 +11,7 @@ import { exitEmptyBlock, formattingKeymap } from "./commands";
 import { inkCompletions, renderGlyph } from "./completions";
 import { livePreview } from "./livePreview";
 import { focusTracking } from "./state";
-import { TagSyntax, WikiLinkSyntax } from "./syntax";
+import { MentionSyntax, TagSyntax, WikiLinkSyntax } from "./syntax";
 import { inkHighlightStyle, inkTheme } from "./theme";
 
 /** Only web and mail links open from a note; anything else (javascript:, data:) is ignored. */
@@ -84,7 +84,7 @@ export function createExtensions(onUpdate: (u: ViewUpdate) => void): Extension[]
     EditorState.allowMultipleSelections.of(true),
     // Before markdown(): same precedence, and the earlier extension wins
     Prec.high(keymap.of([{ key: "Enter", run: exitEmptyBlock }])),
-    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [WikiLinkSyntax, TagSyntax] }),
+    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [WikiLinkSyntax, TagSyntax, MentionSyntax] }),
     syntaxHighlighting(inkHighlightStyle),
     livePreview,
     autocompletion({

@@ -54,4 +54,4 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 ## Pending
 
-Nothing is half-built. Decided and next, in order: @mentions and notifications, activity and version history, attachments, tasks with checklists and routines, boards and calendars as pages. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.
+Nothing is half-built. Decided and next, in order: activity and version history, attachments, tasks with checklists and routines, boards and calendars as pages. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.

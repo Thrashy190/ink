@@ -319,7 +319,7 @@ func vaultCommand(cfg config.Config, args []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := st.SetMember(ctx, args[1], u.ID, store.RoleOwner); err != nil {
+		if _, _, err := st.SetMember(ctx, args[1], u.ID, store.RoleOwner); err != nil {
 			if errors.Is(err, store.ErrInvalid) {
 				return fmt.Errorf("no vault has the id %s (ink vault list)", args[1])
 			}

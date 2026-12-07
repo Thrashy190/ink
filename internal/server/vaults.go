@@ -156,11 +156,14 @@ func (h *handlers) setMember(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, &userID) {
 		return
 	}
-	m, err := h.store.SetMember(c.Request.Context(), scopeOf(c).VaultID, userID, req.Role)
+	m, before, err := h.store.SetMember(c.Request.Context(), scopeOf(c).VaultID, userID, req.Role)
 	if err == nil {
 		slog.Info("vault member set", "vault", scopeOf(c).VaultID, "member", m.Username, "role", m.Role, "by", userOf(c).Username)
 		// Their open tabs learn their new role; everyone's list of vaults shows the new count
 		h.hub.SetRole(scopeOf(c).VaultID, userID, m.Role)
+		if kind := map[bool]string{true: "member", false: "role"}[before == ""]; userID != userOf(c).ID && before != m.Role {
+			h.notify(c.Request.Context(), store.NewNotification{UserID: userID, Kind: kind, VaultID: scopeOf(c).VaultID, ActorID: userOf(c).ID, Title: vaultOf(c).Name, Detail: string(m.Role)})
+		}
 		h.hub.ToUser("", userID, "", map[string]any{"t": "vaults"})
 		h.hub.ToVault(scopeOf(c).VaultID, "", map[string]any{"t": "vaults"})
 	}

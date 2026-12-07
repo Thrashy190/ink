@@ -1,6 +1,7 @@
 import { type Completion, type CompletionContext, type CompletionResult, type CompletionSection, startCompletion } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import { folderPath } from "../lib/folders";
+import { mentionable } from "../stores/people";
 import { useVault } from "../stores/vault";
 import { isInCode } from "./livePreview";
 
@@ -217,6 +218,24 @@ export function slashCompletions(ctx: CompletionContext): CompletionResult | nul
  * The editor's only completion source. With two separate sources, every key press would set the idle one
  * to pending, and CodeMirror disables the menu while any source is pending, so Enter would miss it.
  */
+// ---- @ people ----
+
+/** People to @mention: the vault's members, who are told when the note is saved with their name in it. */
+export function mentionCompletions(ctx: CompletionContext): CompletionResult | null {
+  const match = ctx.matchBefore(/(?:^|[\s(])@[a-zA-Z0-9._-]*$/);
+  if (!match || isInCode(ctx.state, ctx.pos)) return null;
+  const at = match.from + match.text.indexOf("@");
+  const options: InkCompletion[] = mentionable().map((p) => ({
+    label: p.username,
+    detail: p.displayName,
+    glyph: "@",
+    type: "person",
+    apply: (view: EditorView, _c: Completion, from: number, to: number) =>
+      view.dispatch({ changes: { from, to, insert: `${p.username} ` }, selection: { anchor: from + p.username.length + 1 }, userEvent: "input.complete" }),
+  }));
+  return options.length ? { from: at + 1, options, validFor: /^[a-zA-Z0-9._-]*$/ } : null;
+}
+
 export function inkCompletions(ctx: CompletionContext): CompletionResult | null {
-  return slashCompletions(ctx) ?? wikilinkCompletions(ctx);
+  return slashCompletions(ctx) ?? wikilinkCompletions(ctx) ?? mentionCompletions(ctx);
 }

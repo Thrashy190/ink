@@ -12,6 +12,7 @@ import type {
   GuestAccess,
   Member,
   Note,
+  Notification,
   Person,
   SearchHit,
   SessionInfo,
@@ -124,6 +125,13 @@ export const setOpenVault = (id: string) => {
   openVault = id;
 };
 const v = (path: string) => `/vaults/${openVault}${path}`;
+
+/** What concerns the person signed in, in every vault. */
+export const notifications = {
+  list: () => request<{ notifications: Notification[]; unread: number }>("/notifications"),
+  /** Marks some read, or all of them without ids. */
+  read: (ids: string[] = []) => request<void>("/notifications/read", json("POST", { ids })),
+};
 
 /** Vaults and who is in them. */
 export const vaults = {

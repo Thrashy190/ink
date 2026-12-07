@@ -25,6 +25,12 @@ type FolderPatch struct {
 	ParentID *string
 }
 
+// Folder is one folder of the vault.
+func (s *Store) Folder(ctx context.Context, sc Scope, id string) (Folder, error) {
+	f, err := scanFolder(s.pool.QueryRow(ctx, `SELECT `+folderColumns+` FROM folders WHERE id = $1 AND vault_id = $2`, id, sc.VaultID))
+	return f, orNotFound(err, "folder")
+}
+
 func folderTaken(name string) string {
 	return fmt.Sprintf("a folder named %q already exists there", name)
 }

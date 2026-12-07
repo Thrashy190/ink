@@ -58,6 +58,11 @@
 .cm-md-tag {
   color: var(--ink-accent);
 }
+/* @someone: the person is told (internal/server/notifications.go) */
+.cm-md-mention {
+  color: var(--ink-accent);
+  font-weight: 500;
+}
 .cm-md-tag-rendered {
   background: var(--ink-accent-soft);
   border-radius: 999px;

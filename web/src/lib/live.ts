@@ -1,7 +1,7 @@
 // The connection the open vault keeps to Ink (internal/live on the server): changes to the open note, who is where, and
 // what changes in the vault meanwhile. It reconnects by itself, waiting longer after each failure.
 import { setLiveConnection } from "./api";
-import type { Folder, Note, VaultRole } from "./types";
+import type { Folder, Note, Notification, VaultRole } from "./types";
 
 export interface Person {
   id: string;
@@ -38,6 +38,7 @@ export type LiveMessage =
   | { t: "folder-deleted"; id: string }
   | { t: "planner"; keys: string[][] }
   | { t: "tree" }
+  | { t: "notification"; notification: Notification }
   | { t: "vaults" }
   | { t: "role"; role: VaultRole }
   // Not from the server: the connection opened, or closed

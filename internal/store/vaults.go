@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -202,30 +203,35 @@ func checkOwners(ctx context.Context, tx pgx.Tx, vaultID string) error {
 	return nil
 }
 
-// SetMember adds someone to a vault with a role, or changes their role. A vault always keeps an owner.
-func (s *Store) SetMember(ctx context.Context, vaultID, userID string, role Role) (Member, error) {
+// SetMember adds someone to a vault with a role, or changes their role, and returns the role they had before ("" when
+// they were not a member). A vault always keeps an owner.
+func (s *Store) SetMember(ctx context.Context, vaultID, userID string, role Role) (Member, Role, error) {
 	if !role.Valid() {
-		return Member{}, invalid("a role is owner, editor or reader")
+		return Member{}, "", invalid("a role is owner, editor or reader")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Member{}, err
+		return Member{}, "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	var before Role
+	if err := tx.QueryRow(ctx, `SELECT role FROM vault_members WHERE vault_id = $1 AND user_id = $2 FOR UPDATE`, vaultID, userID).Scan(&before); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Member{}, "", err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO vault_members (vault_id, user_id, role) VALUES ($1, $2, $3)
 		ON CONFLICT (vault_id, user_id) DO UPDATE SET role = EXCLUDED.role`, vaultID, userID, role); err != nil {
-		return Member{}, mapErr(err, "", "that account doesn't exist")
+		return Member{}, "", mapErr(err, "", "that account doesn't exist")
 	}
 	if err := checkOwners(ctx, tx, vaultID); err != nil {
-		return Member{}, err
+		return Member{}, "", err
 	}
 	var m Member
 	if err := tx.QueryRow(ctx, `SELECT u.id::text, u.username, u.display_name, u.disabled, m.role, m.created_at
 		FROM vault_members m JOIN users u ON u.id = m.user_id WHERE m.vault_id = $1 AND m.user_id = $2`, vaultID, userID).
 		Scan(&m.UserID, &m.Username, &m.DisplayName, &m.Disabled, &m.Role, &m.Since); err != nil {
-		return Member{}, err
+		return Member{}, "", err
 	}
-	return m, tx.Commit(ctx)
+	return m, before, tx.Commit(ctx)
 }
 
 // RemoveMember takes someone out of a vault, with everything shared with them in it: an owner removing them, or they

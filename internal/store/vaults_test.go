@@ -68,7 +68,7 @@ func TestVaultsKeepToThemselves(t *testing.T) {
 	}
 
 	// In one shared vault, areas, tasks, events and boards stay each member's own
-	must[Member](t)(st.SetMember(ctx, ada.VaultID, grace.UserID, RoleEditor))
+	must2m(t)(st.SetMember(ctx, ada.VaultID, grace.UserID, RoleEditor))
 	inAdas := Scope{VaultID: ada.VaultID, UserID: grace.UserID}
 	area := must[Area](t)(st.CreateArea(ctx, ada, NewArea{Name: "Work", Color: "#05696b"}))
 	task := must[Task](t)(st.CreateTask(ctx, ada, NewTask{Title: "Ada's", Day: "2026-12-07", AreaID: &area.ID}))
@@ -107,17 +107,20 @@ func TestVaultOwners(t *testing.T) {
 	if team.Name != "Team" || team.Role != RoleOwner {
 		t.Errorf("new vault: %+v", team)
 	}
-	if _, err := st.SetMember(ctx, team.ID, ada.UserID, RoleEditor); !errors.Is(err, errNoOwner) {
+	if _, _, err := st.SetMember(ctx, team.ID, ada.UserID, RoleEditor); !errors.Is(err, errNoOwner) {
 		t.Errorf("demoting the only owner: %v", err)
 	}
 	if err := st.RemoveMember(ctx, team.ID, ada.UserID); !errors.Is(err, errNoOwner) {
 		t.Errorf("the only owner leaving: %v", err)
 	}
-	if _, err := st.SetMember(ctx, team.ID, grace.UserID, "admin"); !errors.Is(err, ErrInvalid) {
+	if _, _, err := st.SetMember(ctx, team.ID, grace.UserID, "admin"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an unknown role: %v", err)
 	}
-	must[Member](t)(st.SetMember(ctx, team.ID, grace.UserID, RoleReader))
-	must[Member](t)(st.SetMember(ctx, team.ID, alan.UserID, RoleEditor))
+	must2m(t)(st.SetMember(ctx, team.ID, grace.UserID, RoleReader))
+	if _, before, _ := st.SetMember(ctx, team.ID, grace.UserID, RoleReader); before != RoleReader {
+		t.Errorf("setting a role again: it was %q before, want reader", before)
+	}
+	must2m(t)(st.SetMember(ctx, team.ID, alan.UserID, RoleEditor))
 	members := must[[]Member](t)(st.Members(ctx, team.ID))
 	if got := []string{members[0].Username, members[1].Username, members[2].Username}; !slices.Equal(got, []string{"ada", "alan", "grace"}) {
 		t.Errorf("members in order %v, want owners, editors, then readers", got)
@@ -181,5 +184,15 @@ func must2(t *testing.T) func(Note, []Note, error) (Note, []Note) {
 			t.Fatal(err)
 		}
 		return n, changed
+	}
+}
+
+func must2m(t *testing.T) func(Member, Role, error) Member {
+	return func(m Member, _ Role, err error) Member {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
 	}
 }

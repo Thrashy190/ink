@@ -16,6 +16,7 @@ type handlers struct {
 	store     Store
 	hub       *live.Hub
 	publicURL string
+	mentions  *mentions
 }
 
 // optional tells a field that was left out of the JSON apart from one sent as null.
@@ -167,6 +168,7 @@ func (h *handlers) createNote(c *gin.Context) {
 		return
 	}
 	h.toVault(c, map[string]any{"t": "note", "note": note})
+	go h.mentions.saved(scopeOf(c).VaultID, note, "", userOf(c).ID)
 	c.JSON(http.StatusCreated, note)
 }
 
@@ -186,8 +188,13 @@ func (h *handlers) updateNote(c *gin.Context) {
 		return
 	}
 	patch := store.NotePatch{Title: req.Title, Content: req.Content, Move: req.FolderID.Set, FolderID: req.FolderID.Value}
-	if patch.Content != nil && h.hub.Replace(sc.VaultID, id, *patch.Content) {
-		patch.Content = nil // the hub saves it
+	var before *string // the text before, when it is saved here, for the @mentions it gains
+	if patch.Content != nil {
+		if h.hub.Replace(sc.VaultID, id, *patch.Content, userOf(c).ID) {
+			patch.Content = nil // the hub saves it
+		} else if old, err := h.store.Note(ctx, sc, id); err == nil {
+			before = &old.Content
+		}
 	}
 	var note store.Note
 	var updated []store.Note
@@ -212,6 +219,9 @@ func (h *handlers) updateNote(c *gin.Context) {
 	}
 	for _, n := range append([]store.Note{note}, updated...) {
 		h.toVault(c, map[string]any{"t": "note", "note": n})
+	}
+	if before != nil {
+		go h.mentions.saved(sc.VaultID, note, *before, userOf(c).ID)
 	}
 	// A guest's rename rewrites links in notes they cannot see: they hear only of their own
 	c.JSON(http.StatusOK, updateNoteResponse{Note: note, Updated: visible(c, emptyIfNil(updated))})
