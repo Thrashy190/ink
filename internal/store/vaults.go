@@ -25,8 +25,12 @@ const (
 	RoleEditor Role = "editor"
 	// RoleReader reads notes and folders.
 	RoleReader Role = "reader"
+	// RoleGuest is someone who is not a member but has part of the vault shared with them: what they may do depends on
+	// each folder or note (Access).
+	RoleGuest Role = "guest"
 )
 
+// Valid says whether r is a role a member can have.
 func (r Role) Valid() bool { return r == RoleOwner || r == RoleEditor || r == RoleReader }
 
 // CanWrite says whether the role may change the vault's notes and folders.
@@ -37,8 +41,10 @@ type Vault struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Role is the member's own.
-	Role    Role      `json:"role"`
-	Members int       `json:"members"`
+	Role    Role `json:"role"`
+	Members int  `json:"members"`
+	// Owner is the name of its first owner, to tell vaults with the same name apart
+	Owner   string    `json:"owner"`
 	Created time.Time `json:"createdAt"`
 }
 
@@ -62,30 +68,36 @@ type Person struct {
 // PersonalVault is the name of the vault each account starts with.
 const PersonalVault = "Personal"
 
-const vaultColumns = `v.id::text, v.name, m.role, (SELECT count(*) FROM vault_members c WHERE c.vault_id = v.id), v.created_at`
+const vaultColumns = `v.id::text, v.name, COALESCE(m.role, 'guest'), (SELECT count(*) FROM vault_members c WHERE c.vault_id = v.id),
+	COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM vault_members o JOIN users u ON u.id = o.user_id
+		WHERE o.vault_id = v.id AND o.role = 'owner' ORDER BY o.created_at LIMIT 1), ''), v.created_at`
+
+// inVaultOf joins a vault with the user's membership ($1 is the user), keeping the vaults they are a member of and
+// those where something is shared with them.
+const inVaultOf = `FROM vaults v LEFT JOIN vault_members m ON m.vault_id = v.id AND m.user_id = $1
+	WHERE (m.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM shares s WHERE s.vault_id = v.id AND s.user_id = $1))`
 
 func scanVault(row pgx.Row) (Vault, error) {
 	var v Vault
-	err := row.Scan(&v.ID, &v.Name, &v.Role, &v.Members, &v.Created)
+	err := row.Scan(&v.ID, &v.Name, &v.Role, &v.Members, &v.Owner, &v.Created)
 	return v, err
 }
 
-// Vaults lists the vaults the user is a member of, in the order they joined them: their own first.
+// Vaults lists the vaults the user is a member of, in the order they joined them (their own first), then those
+// where something is shared with them.
 func (s *Store) Vaults(ctx context.Context, userID string) ([]Vault, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+vaultColumns+`
-		FROM vaults v JOIN vault_members m ON m.vault_id = v.id AND m.user_id = $1
-		ORDER BY m.created_at, lower(v.name)`, userID)
+	rows, err := s.pool.Query(ctx, `SELECT `+vaultColumns+` `+inVaultOf+`
+		ORDER BY m.created_at NULLS LAST, lower(v.name)`, userID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Vault, error) { return scanVault(r) })
 }
 
-// VaultOf is one vault as the user sees it. A vault they are not a member of is not found, as if it did not exist.
+// VaultOf is one vault as the user sees it. A vault where they are neither a member nor a guest is not found, as if
+// it did not exist.
 func (s *Store) VaultOf(ctx context.Context, sc Scope) (Vault, error) {
-	v, err := scanVault(s.pool.QueryRow(ctx, `SELECT `+vaultColumns+`
-		FROM vaults v JOIN vault_members m ON m.vault_id = v.id AND m.user_id = $2
-		WHERE v.id = $1`, sc.VaultID, sc.UserID))
+	v, err := scanVault(s.pool.QueryRow(ctx, `SELECT `+vaultColumns+` `+inVaultOf+` AND v.id = $2`, sc.UserID, sc.VaultID))
 	return v, orNotFound(err, "vault")
 }
 
@@ -216,20 +228,25 @@ func (s *Store) SetMember(ctx context.Context, vaultID, userID string, role Role
 	return m, tx.Commit(ctx)
 }
 
-// RemoveMember takes someone out of a vault: an owner removing them, or they leaving. Their areas, tasks, events and
-// boards in it stay, unseen, and are there again if they come back. A vault always keeps an owner.
+// RemoveMember takes someone out of a vault, with everything shared with them in it: an owner removing them, or they
+// leaving. Their areas, tasks, events and boards in it stay, unseen, and are there again if they come back. A vault
+// always keeps an owner.
 func (s *Store) RemoveMember(ctx context.Context, vaultID, userID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	tag, err := tx.Exec(ctx, `DELETE FROM vault_members WHERE vault_id = $1 AND user_id = $2`, vaultID, userID)
+	members, err := tx.Exec(ctx, `DELETE FROM vault_members WHERE vault_id = $1 AND user_id = $2`, vaultID, userID)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return notFound("they are not a member of this vault")
+	shares, err := tx.Exec(ctx, `DELETE FROM shares WHERE vault_id = $1 AND user_id = $2`, vaultID, userID)
+	if err != nil {
+		return err
+	}
+	if members.RowsAffected()+shares.RowsAffected() == 0 {
+		return notFound("they are not in this vault")
 	}
 	if err := checkOwners(ctx, tx, vaultID); err != nil {
 		return err

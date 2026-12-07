@@ -6,7 +6,7 @@ import type { Area, CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
 import { useDueStories, useEvents } from "../stores/planner";
-import { useVault } from "../stores/vault";
+import { mayCreateIn, useVault } from "../stores/vault";
 import { EventDialog, type EventDraft } from "./EventDialog";
 import { IconButton } from "./ui";
 
@@ -23,7 +23,8 @@ export function RailTitle({ children, action }: { children: string; action?: Rea
 
 export function DailyNoteCard({ day }: { day: Day }) {
   const note = useVault((s) => findDailyNote(s.notes, day));
-  const canWrite = useVault((s) => s.canWrite);
+  // Daily notes are kept in a folder at the root of the vault
+  const canWrite = useVault((s) => mayCreateIn(null, s));
   const preview = note ? note.content.split("\n").map(plainLine).filter(Boolean).slice(0, 3).join(" ") : "";
   // A reader can open the day's note, not start one
   if (!note && !canWrite) return null;

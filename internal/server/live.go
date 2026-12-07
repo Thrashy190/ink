@@ -94,10 +94,34 @@ func (h *handlers) live(c *gin.Context) {
 			_ = ws.Close(websocket.StatusUnsupportedData, "not a message Ink knows")
 			return
 		}
+		if in.T == "open" {
+			read, write := h.mayOpen(ctx, store.Scope{VaultID: vault.ID, UserID: user.ID}, vault.Role, in.Note)
+			in.Deny, in.Write = !read, write
+		}
 		if err := h.hub.Handle(ctx, conn, in); err != nil && !errors.Is(err, live.ErrForbidden) {
 			slog.Info("live message refused", "vault", vault.ID, "user", user.Username, "type", in.T, "err", err)
 		}
 	}
+}
+
+// mayOpen says whether someone may read a note through the live connection, and change it. A member's role decides;
+// a guest's is looked up now, as shares change while the connection is open (and closing it when one is taken back).
+func (h *handlers) mayOpen(ctx context.Context, sc store.Scope, role store.Role, noteID string) (read, write bool) {
+	if role != store.RoleGuest {
+		return true, role.CanWrite()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	n, err := h.store.Note(ctx, sc, noteID)
+	if err != nil {
+		return false, false
+	}
+	a, err := h.store.GuestAccess(ctx, sc)
+	if err != nil {
+		return false, false
+	}
+	r := a.NoteRole(n)
+	return r != "", r == store.RoleEditor
 }
 
 // stillIn says whether the session still signs its user in, and they are still in the vault.

@@ -1,7 +1,8 @@
-import { ArrowsInLineVertical, CaretRight, FilePlus, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, PencilSimple, Trash } from "@phosphor-icons/react";
+import { ArrowsInLineVertical, CaretRight, FilePlus, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, PencilSimple, Share as ShareIcon, Trash, UsersThree } from "@phosphor-icons/react";
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Folder, Note } from "../lib/types";
-import { currentFolderId, useVault } from "../stores/vault";
+import { currentFolderId, mayChange, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
+import { ShareDialog } from "./ShareDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { cx, ui } from "../lib/ui";
 import { IconButton } from "./ui";
@@ -45,7 +46,11 @@ export function FileTree() {
   // The open note is marked only while it is on screen
   const activeNoteId = useVault((s) => (s.view === "editor" ? s.activeNoteId : null));
   const selected = useVault((s) => s.treeSelection);
-  const canWrite = useVault((s) => s.canWrite);
+  // Changes to what someone may do (a role, a share) mount the tree again: reading them once per render is enough
+  const access = useVault((s) => s.guest ?? s.canWrite);
+  const owner = useVault((s) => s.role === "owner");
+  const shared = useVault((s) => s.shared);
+  const [sharing, setSharing] = useState<Row | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null); // folder id, or "root"
@@ -68,8 +73,9 @@ export function FileTree() {
       setRenaming(folder.id);
     }
   };
+  const canRename = (row: Row) => (row.kind === "note" ? mayEditNote(row.id) : mayChange("folder", row.id));
   const remove = (row: Row) => {
-    if (!canWrite) return;
+    if (!mayChange(row.kind, row.id)) return;
     if (row.kind === "note") {
       if (confirm(`Delete “${row.name}”? This can't be undone.`)) void s.deleteNote(row.id);
     } else if (confirm(`Delete the folder “${row.name}” and everything in it? This can't be undone.`)) {
@@ -81,40 +87,35 @@ export function FileTree() {
     e.preventDefault();
     e.stopPropagation();
     if (row) setSelected({ kind: row.kind, id: row.id });
-    // A reader has nothing to change here
-    if (!canWrite) return;
-    let items: MenuItem[];
-    if (!row) {
-      items = [
-        { label: "New note", icon: FilePlus, onSelect: () => newNote(null) },
-        { label: "New folder", icon: FolderPlus, onSelect: () => void newFolder(null) },
-      ];
-    } else {
-      items =
-        row.kind === "folder"
-          ? [
-              { label: "New note here", icon: FilePlus, onSelect: () => newNote(row.id) },
-              { label: "New folder here", icon: FolderPlus, onSelect: () => void newFolder(row.id) },
-              "separator",
-              { label: "Rename", icon: PencilSimple, onSelect: () => setRenaming(row.id) },
-              { label: "Delete", icon: Trash, danger: true, onSelect: () => remove(row) },
-            ]
-          : [
-              { label: "Rename", icon: PencilSimple, onSelect: () => setRenaming(row.id) },
-              { label: "Delete", icon: Trash, danger: true, onSelect: () => remove(row) },
-            ];
+    // Only what the person may do: nothing at all for a reader
+    const items: MenuItem[] = [];
+    const add = (...more: MenuItem[]) => items.push(...more);
+    const where = row ? (row.kind === "folder" ? row.id : null) : null;
+    if ((!row || row.kind === "folder") && mayCreateIn(where)) {
+      add(
+        { label: row ? "New note here" : "New note", icon: FilePlus, onSelect: () => newNote(where) },
+        { label: row ? "New folder here" : "New folder", icon: FolderPlus, onSelect: () => void newFolder(where) },
+      );
     }
-    setMenu({ x: e.clientX, y: e.clientY, items });
+    if (row) {
+      const more: MenuItem[] = [];
+      if (owner) more.push({ label: "Share…", icon: ShareIcon, onSelect: () => setSharing(row) });
+      if (canRename(row)) more.push({ label: "Rename", icon: PencilSimple, onSelect: () => setRenaming(row.id) });
+      if (mayChange(row.kind, row.id)) more.push({ label: "Delete", icon: Trash, danger: true, onSelect: () => remove(row) });
+      if (items.length && more.length) add("separator");
+      add(...more);
+    }
+    if (items.length) setMenu({ x: e.clientX, y: e.clientY, items });
   };
 
   const onDragStart = (e: DragEvent, row: Row) => {
-    if (canWrite) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
+    if (mayChange(row.kind, row.id)) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
     // Dropping a note into the editor inserts a link to it.
     if (row.kind === "note") e.dataTransfer.setData("text/plain", `[[${row.name}]]`);
     e.dataTransfer.effectAllowed = "copyMove";
   };
   const onDragOver = (e: DragEvent, folderId: string | null) => {
-    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+    if (!e.dataTransfer.types.includes(DRAG_TYPE) || !mayCreateIn(folderId)) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
@@ -136,7 +137,7 @@ export function FileTree() {
       <div className="group/head flex h-7 shrink-0 items-center gap-0.5 pr-2 pl-4">
         <span className={cx(ui.sectionTitle, "flex-1")}>Notes</span>
         <div className="flex opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100">
-          {canWrite && (
+          {access !== false && (
             <>
               <IconButton icon={FilePlus} label="New note" onClick={() => newNote(currentFolderId())} />
               <IconButton icon={FolderPlus} label="New folder" onClick={() => void newFolder(currentFolderId())} />
@@ -178,9 +179,9 @@ export function FileTree() {
                 if (row.kind === "folder") s.toggleFolder(row.id);
                 else s.openNote(row.id);
               }}
-              onDoubleClick={() => canWrite && setRenaming(row.id)}
+              onDoubleClick={() => canRename(row) && setRenaming(row.id)}
               onKeyDown={(e) => {
-                if (e.key === "F2" && canWrite) setRenaming(row.id);
+                if (e.key === "F2" && canRename(row)) setRenaming(row.id);
                 if (e.key === "Delete") remove(row);
               }}
               tabIndex={0}
@@ -212,13 +213,14 @@ export function FileTree() {
               ) : (
                 <span className="truncate">{row.name}</span>
               )}
+              {shared[row.id] && <UsersThree aria-label="Shared" className="ml-auto size-3.5 shrink-0 text-muted" />}
             </div>
           );
         })}
         {rows.length === 0 && (
           <div className="px-2 py-6 text-[14px] text-muted">
             No notes yet.
-            {canWrite && (
+            {mayCreateIn(null) && (
               <button className="mt-1 block text-accent hover:underline" onClick={() => newNote(null)}>
                 Create your first note
               </button>
@@ -227,6 +229,7 @@ export function FileTree() {
         )}
       </div>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+      {sharing && <ShareDialog item={{ kind: sharing.kind, id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
     </div>
   );
 }

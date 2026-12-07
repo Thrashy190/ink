@@ -9,11 +9,13 @@ import type {
   DueStory,
   Epic,
   Folder,
+  GuestAccess,
   Member,
   Note,
   Person,
   SearchHit,
   SessionInfo,
+  Share,
   Story,
   Task,
   User,
@@ -133,11 +135,18 @@ export const vaults = {
   setMember: (id: string, userId: string, role: VaultRole) => request<Member>(`/vaults/${id}/members/${userId}`, json("PUT", { role })),
   removeMember: (id: string, userId: string) => request<void>(`/vaults/${id}/members/${userId}`, { method: "DELETE" }),
   people: () => request<Person[]>("/people"),
+  /** What is shared in a vault: on one folder or note, or all of it. */
+  shares: (id: string, on: { folder?: string; note?: string } = {}) =>
+    request<Share[]>(`/vaults/${id}/shares?${new URLSearchParams(on as Record<string, string>)}`),
+  setShare: (id: string, body: { folderId?: string; noteId?: string; userId: string; role: "editor" | "reader" }) =>
+    request<Share>(`/vaults/${id}/shares`, json("PUT", body)),
+  deleteShare: (id: string, shareId: string) => request<void>(`/vaults/${id}/shares/${shareId}`, { method: "DELETE" }),
 };
 
 /** Everything in the open vault. */
 export const api = {
-  tree: () => request<{ folders: Folder[]; notes: Note[] }>(v("/tree")),
+  /** shared: what members see is shared with guests; access: for a guest, what they may do with each part. */
+  tree: () => request<{ folders: Folder[]; notes: Note[]; shared: string[]; access?: GuestAccess }>(v("/tree")),
 
   createNote: (body: { id: string; title: string; folderId: string | null; content: string }) =>
     request<Note>(v("/notes"), json("POST", body)),

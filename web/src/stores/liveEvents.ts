@@ -6,6 +6,13 @@ import { useSession } from "./session";
 import { useVault } from "./vault";
 import { useVaults } from "./vaults";
 
+/** A guest hears only that their tree may have changed; several changes in a row load it once. */
+let treeTimer: ReturnType<typeof setTimeout> | undefined;
+const refreshTreeSoon = () => {
+  clearTimeout(treeTimer);
+  treeTimer = setTimeout(() => void useVault.getState().refreshTree(), 300);
+};
+
 live.on((m) => {
   const vault = useVault.getState();
   switch (m.t) {
@@ -21,6 +28,9 @@ live.on((m) => {
     case "folder-deleted":
       vault.removeFolder(m.id);
       break;
+    case "tree":
+      refreshTreeSoon();
+      break;
     case "planner":
       for (const queryKey of m.keys) void queryClient.invalidateQueries({ queryKey });
       break;
@@ -33,8 +43,9 @@ live.on((m) => {
       break;
     case "disconnected":
       if (m.code === SIGNED_OUT) useSession.setState({ expired: true });
-      // Taken out of the vault: the list without it opens another
-      if (m.code === NOT_IN_VAULT) void useVaults.getState().refresh();
+      // Taken out of the vault, or what was shared with them changed: open it again with what they still reach, or
+      // another one
+      if (m.code === NOT_IN_VAULT) void useVaults.getState().reopen();
       break;
   }
 });

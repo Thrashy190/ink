@@ -20,7 +20,8 @@ export function Sidebar() {
   const width = useVault((s) => s.sidebarWidth);
   const tab = useVault((s) => s.sidebarTab);
   const view = useVault((s) => s.view);
-  const canWrite = useVault((s) => s.canWrite);
+  // Guests may make notes in folders shared with them to edit: createNote says so when the chosen one is not
+  const canWrite = useVault((s) => s.canWrite || !!s.guest);
   if (!open) return null;
   const s = useVault.getState();
 

@@ -10,8 +10,9 @@ import { live, type LiveMessage } from "../lib/live";
 
 export interface SyncHost {
   view: EditorView;
-  /** What every note's editor state has, besides the collab plugin. */
-  extensions: Extension;
+  /** What a note's editor state has, besides the collab plugin: it may differ from note to note (a guest may edit some
+   * and only read others). */
+  extensions: (noteId: string) => Extension;
   /** The note's text changed, typed here or arriving from the server. */
   onContent(noteId: string, content: string): void;
   onSaveState(state: SaveState): void;
@@ -65,7 +66,7 @@ export class NoteSync {
       this.host.view.setState(k.state);
       this.epoch = k.epoch;
     } else {
-      this.host.view.setState(EditorState.create({ doc: content, extensions: [this.host.extensions, waiting] }));
+      this.host.view.setState(EditorState.create({ doc: content, extensions: [this.host.extensions(noteId), waiting] }));
       this.epoch = null;
     }
     this.request();
@@ -151,7 +152,7 @@ export class NoteSync {
       EditorState.create({
         doc,
         selection: EditorSelection.single(Math.min(sel.anchor, doc.length), Math.min(sel.head, doc.length)),
-        extensions: [this.host.extensions, collab({ startVersion: version })],
+        extensions: [this.host.extensions(this.noteId!), collab({ startVersion: version })],
       }),
     );
     this.epoch = epoch;

@@ -5,6 +5,7 @@ import { errorMessage, vaults as vaultsApi } from "../lib/api";
 import type { Member, Vault, VaultRole } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { useUser } from "../stores/session";
+import { useVault } from "../stores/vault";
 import { useOpenVault, useVaults } from "../stores/vaults";
 import { Avatar } from "../views/People";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
@@ -27,7 +28,7 @@ export function VaultMenu() {
       (v): MenuItem => ({
         label: v.name,
         checked: v.id === vault.id,
-        hint: v.members > 1 ? people(v.members) : undefined,
+        hint: v.role === "guest" ? `shared by ${v.owner}` : v.members > 1 ? people(v.members) : undefined,
         onSelect: () => void useVaults.getState().open(v.id),
       }),
     ),
@@ -115,8 +116,10 @@ function RoleSelect({ value, onChange, label }: { value: VaultRole; onChange: (r
 function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }) {
   const me = useUser()!;
   const owner = vault.role === "owner";
+  const guest = vault.role === "guest";
   const membersKey = ["vault-members", vault.id];
-  const members = useQuery({ queryKey: membersKey, queryFn: () => vaultsApi.members(vault.id) });
+  const members = useQuery({ queryKey: membersKey, queryFn: () => vaultsApi.members(vault.id), enabled: !guest });
+  const shares = useQuery({ queryKey: ["shares", vault.id], queryFn: () => vaultsApi.shares(vault.id), enabled: owner });
   const everyone = useQuery({ queryKey: ["people"], queryFn: vaultsApi.people, enabled: owner });
   const [name, setName] = useState(vault.name);
   const [adding, setAdding] = useState<{ userId: string; role: VaultRole }>({ userId: "", role: "editor" });
@@ -131,7 +134,8 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
     } catch (err) {
       setNote({ text: errorMessage(err), error: true });
     }
-    await members.refetch();
+    if (!guest) await members.refetch();
+    if (owner) await shares.refetch();
     void useVaults.getState().refresh();
   };
 
@@ -163,7 +167,7 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
         )}
       </Field>
 
-      <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Members">
+      {guest ? <SharedWithMe /> : <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Members">
         <h3 className="text-[13px] text-muted">Members</h3>
         <p className="text-[13px] text-muted">Everyone here shares the vault's notes and folders. Areas, tasks, events and boards stay each person's own.</p>
         <ul className="grid gap-1">
@@ -211,7 +215,25 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
           </div>
         )}
         {owner && <p className="text-[12.5px] text-muted">{roles.map((r) => `${r.label}: ${r.help}.`).join(" ")}</p>}
-      </section>
+      </section>}
+
+      {owner && (shares.data?.length ?? 0) > 0 && (
+        <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Shared with guests">
+          <h3 className="text-[13px] text-muted">Shared with people outside the vault</h3>
+          <ul className="grid gap-1">
+            {shares.data!.map((sh) => (
+              <li key={sh.id} className="flex h-8 items-center gap-2.5 text-[14px]">
+                <Avatar user={sh} size={22} />
+                <span className="min-w-0 flex-1 truncate text-soft">
+                  {sh.displayName || sh.username} <span className="text-muted">{sh.role === "editor" ? "can edit" : "can read"}</span> {itemName(sh)}
+                </span>
+                <IconButton icon={UserMinus} label={`Stop sharing ${itemName(sh)} with ${sh.displayName || sh.username}`} onClick={() => void attempt(() => vaultsApi.deleteShare(vault.id, sh.id))} />
+              </li>
+            ))}
+          </ul>
+          <p className="text-[12.5px] text-muted">Share a folder or a note from its menu in the tree.</p>
+        </section>
+      )}
 
       <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Leave or delete">
         <div className="flex items-center gap-2">
@@ -264,5 +286,33 @@ function MemberRow({ member, me, canChange, onRole, onRemove }: { member: Member
         <span className="text-[13px] text-muted">{roles.find((r) => r.value === member.role)?.label}</span>
       )}
     </li>
+  );
+}
+
+/** “the folder X” or “X” (a note), for a share in the list. */
+function itemName(sh: { folderId: string | null; noteId: string | null }): string {
+  const { folders, notes } = useVault.getState();
+  if (sh.folderId) return `the folder “${folders[sh.folderId]?.name ?? "…"}”`;
+  return `“${(sh.noteId && notes[sh.noteId]?.title) || "…"}”`;
+}
+
+/** For a guest: what of the vault was shared with them. */
+function SharedWithMe() {
+  const guest = useVault((s) => s.guest);
+  const folders = useVault((s) => s.folders);
+  const notes = useVault((s) => s.notes);
+  return (
+    <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Shared with you">
+      <h3 className="text-[13px] text-muted">Shared with you</h3>
+      <p className="text-[13px] text-muted">You are not a member of this vault: you see only what its owners shared with you.</p>
+      <ul className="grid gap-1 text-[14px] text-soft">
+        {(guest?.roots ?? []).map((id) => (
+          <li key={id}>
+            {folders[id] ? `The folder “${folders[id].name}”, with everything in it` : `“${notes[id]?.title ?? "…"}”`}
+            <span className="text-muted"> · {(guest?.folders[id] ?? guest?.notes[id]) === "editor" ? "you can edit" : "you can read"}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

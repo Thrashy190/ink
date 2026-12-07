@@ -5,7 +5,7 @@ import { api, errorMessage } from "../lib/api";
 import { ancestorsOf, folderWithDescendants, newId } from "../lib/folders";
 import { buildTitleIndex } from "../lib/links";
 import { sanitizeFolderName, sanitizeTitle, titleKey } from "../lib/markdown";
-import type { Folder, GraphSettings, MainView, Note, PanelTab, SaveState, SidebarTab } from "../lib/types";
+import type { Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, VaultRole } from "../lib/types";
 
 type Status = "loading" | "ready" | "error";
 
@@ -28,8 +28,14 @@ interface VaultState {
   /** Goes up whenever notes or folders are created, renamed, moved or deleted (not on typing). */
   structureVersion: number;
   saveState: SaveState;
-  /** Whether the open vault's notes and folders can be changed: not by its readers. */
+  /** The person's role in the open vault. */
+  role: VaultRole;
+  /** Whether, as a member, they may change its notes and folders: owners and editors. Guests: see mayEditNote. */
   canWrite: boolean;
+  /** For a guest, what was shared with them; null for a member. */
+  guest: GuestAccess | null;
+  /** The folders and notes shared with guests, which members see marked in the tree. */
+  shared: Record<string, true>;
 
   // Layout and navigation, kept in localStorage for each person and vault
   activeNoteId: string | null;
@@ -57,8 +63,10 @@ interface VaultState {
   toasts: Toast[];
 
   load(): Promise<void>;
+  /** Loads the tree again, keeping the screen as it is: for a guest whose shares, or what is in them, changed. */
+  refreshTree(): Promise<void>;
   /** Forgets the vault that was open, before another one opens. */
-  reset(canWrite: boolean): void;
+  reset(role: VaultRole): void;
   createNote(opts?: { title?: string; folderId?: string | null; content?: string; focus?: FocusTarget }): Promise<Note | null>;
   /** The open note's text, from its editor (typed here, or arriving from the server). */
   setContent(id: string, content: string): void;
@@ -149,7 +157,32 @@ const defaultLayout = {
   graph: defaultGraph,
 };
 
-export const readOnly = "You can read this vault, not change it";
+export const readOnly = "You can read this, not change it";
+const chooseShared = "Choose a folder shared with you to edit";
+
+// What the person may do with each part of the open vault. A member's role decides for all of it; a guest has a role
+// on each folder and note shared with them, and may not move, rename or delete those themselves. The server checks
+// the same (internal/server/shares.go).
+
+/** Whether a note's text and title can be changed. */
+export function mayEditNote(id: string, s = useVault.getState()): boolean {
+  if (!s.guest) return s.canWrite;
+  const folderId = s.notes[id]?.folderId;
+  return s.guest.notes[id] === "editor" || (!!folderId && s.guest.folders[folderId] === "editor");
+}
+
+/** Whether notes and folders can be made in a folder (null: the root). */
+export function mayCreateIn(folderId: string | null, s = useVault.getState()): boolean {
+  if (!s.guest) return s.canWrite;
+  return !!folderId && s.guest.folders[folderId] === "editor";
+}
+
+/** Whether a note or folder can be moved, renamed (a folder) or deleted. */
+export function mayChange(kind: "note" | "folder", id: string, s = useVault.getState()): boolean {
+  if (!s.guest) return s.canWrite;
+  if (s.guest.roots.includes(id)) return false;
+  return kind === "note" ? mayEditNote(id, s) : s.guest.folders[id] === "editor";
+}
 
 /** A place in the back/forward history: "note:<id>", "board:<id>", "today", "calendar" or "graph". */
 export type Place = string;
@@ -259,7 +292,10 @@ export const useVault = create<VaultState>()(
         folders: {},
         structureVersion: 0,
         saveState: "saved",
+        role: "owner",
         canWrite: true,
+        guest: null,
+        shared: {},
 
         activeNoteId: null,
         activeBoardId: null,
@@ -299,6 +335,8 @@ export const useVault = create<VaultState>()(
                 status: "ready",
                 notes,
                 folders,
+                guest: vault.access ?? null,
+                shared: Object.fromEntries(vault.shared.map((id) => [id, true as const])),
                 structureVersion: s.structureVersion + 1,
                 activeNoteId: active,
                 ...startingPlace(s.view, active, s.activeBoardId),
@@ -316,17 +354,37 @@ export const useVault = create<VaultState>()(
           return loading;
         },
 
-        reset(canWrite) {
+        async refreshTree() {
+          const still = sameVault();
+          let vault;
+          try {
+            vault = await api.tree();
+          } catch {
+            return; // the tree on screen stays until the next change
+          }
+          if (!still()) return;
+          const incoming = byId(vault.notes);
+          const gone = Object.keys(get().notes).filter((id) => !incoming[id]);
+          set({
+            folders: byId(vault.folders),
+            guest: vault.access ?? null,
+            shared: Object.fromEntries(vault.shared.map((id) => [id, true as const])),
+          });
+          mergeNotes(vault.notes);
+          if (gone.length) forget(gone);
+        },
+
+        reset(role) {
           generation++;
           loading = null;
           layoutScope = "";
           forgetKeptStates();
-          set({ ...initialData, ...defaultLayout, canWrite });
+          set({ ...initialData, ...defaultLayout, role, canWrite: role === "owner" || role === "editor", guest: null, shared: {} });
         },
 
         async createNote({ title, folderId = null, content = "", focus = "title" } = {}) {
-          if (!get().canWrite) {
-            get().toast(readOnly);
+          if (!mayCreateIn(folderId)) {
+            get().toast(get().guest ? chooseShared : readOnly);
             return null;
           }
           const finalTitle = uniqueTitle(get().notes, sanitizeTitle(title ?? "") || "Untitled");
@@ -373,7 +431,7 @@ export const useVault = create<VaultState>()(
         },
 
         async renameNote(id, raw) {
-          if (!get().canWrite) return readOnly;
+          if (!mayEditNote(id)) return readOnly;
           const title = sanitizeTitle(raw);
           const note = get().notes[id];
           if (!note) return null;
@@ -394,7 +452,7 @@ export const useVault = create<VaultState>()(
         },
 
         async moveNote(id, folderId) {
-          if (!get().canWrite) return get().toast(readOnly);
+          if (!mayChange("note", id) || !mayCreateIn(folderId)) return get().toast(readOnly);
           const note = get().notes[id];
           if (!note || note.folderId === folderId) return;
           const still = sameVault();
@@ -409,7 +467,7 @@ export const useVault = create<VaultState>()(
         },
 
         async deleteNote(id) {
-          if (!get().canWrite) return get().toast(readOnly);
+          if (!mayChange("note", id)) return get().toast(readOnly);
           const still = sameVault();
           try {
             await api.deleteNote(id);
@@ -428,8 +486,8 @@ export const useVault = create<VaultState>()(
         },
 
         async createFolder(rawName, parentId) {
-          if (!get().canWrite) {
-            get().toast(readOnly);
+          if (!mayCreateIn(parentId)) {
+            get().toast(get().guest ? chooseShared : readOnly);
             return null;
           }
           const name = uniqueFolderName(get().folders, parentId, sanitizeFolderName(rawName) || "New folder");
@@ -447,7 +505,7 @@ export const useVault = create<VaultState>()(
         },
 
         async renameFolder(id, raw) {
-          if (!get().canWrite) return readOnly;
+          if (!mayChange("folder", id)) return readOnly;
           const name = sanitizeFolderName(raw);
           const folder = get().folders[id];
           if (!folder) return null;
@@ -465,7 +523,7 @@ export const useVault = create<VaultState>()(
         },
 
         async moveFolder(id, parentId) {
-          if (!get().canWrite) return get().toast(readOnly);
+          if (!mayChange("folder", id) || !mayCreateIn(parentId)) return get().toast(readOnly);
           const { folders } = get();
           const folder = folders[id];
           if (!folder || folder.parentId === parentId) return;
@@ -485,7 +543,7 @@ export const useVault = create<VaultState>()(
         },
 
         async deleteFolder(id) {
-          if (!get().canWrite) return get().toast(readOnly);
+          if (!mayChange("folder", id)) return get().toast(readOnly);
           const removed = folderWithDescendants(id, get().folders);
           const notesInside = Object.values(get().notes).filter((n) => n.folderId && removed.has(n.folderId));
           const still = sameVault();
@@ -547,7 +605,9 @@ export const useVault = create<VaultState>()(
         async openByTitle(title, fromNoteId) {
           const existing = buildTitleIndex(Object.values(get().notes)).get(titleKey(title));
           if (existing) return get().openNote(existing.id);
-          if (!get().canWrite) return get().toast(`There is no note named “${title}” in this vault yet`);
+          if (!mayCreateIn(fromNoteId ? (get().notes[fromNoteId]?.folderId ?? null) : null)) {
+            return get().toast(`There is no note named “${title}” ${get().guest ? "shared with you" : "in this vault"} yet`);
+          }
           const folderId = fromNoteId ? (get().notes[fromNoteId]?.folderId ?? null) : null;
           await get().createNote({ title, folderId, focus: "editor" });
         },

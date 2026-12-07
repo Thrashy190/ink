@@ -68,9 +68,37 @@ func (h *handlers) health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+// treeResponse is a vault's tree, and which of its folders and notes are shared with guests (for members only). For a
+// guest, it says what they may do with each part shared with them.
+type treeResponse struct {
+	store.Tree
+	Shared []string         `json:"shared"`
+	Access *guestAccessJSON `json:"access,omitempty"`
+}
+
+type guestAccessJSON struct {
+	Folders map[string]store.Role `json:"folders"`
+	Notes   map[string]store.Role `json:"notes"`
+	Roots   []string              `json:"roots"`
+}
+
 func (h *handlers) tree(c *gin.Context) {
-	t, err := h.store.Tree(c.Request.Context(), scopeOf(c))
-	respond(c, http.StatusOK, t, err)
+	ctx := c.Request.Context()
+	t, err := h.store.Tree(ctx, scopeOf(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if a := guestAccess(c); a != nil {
+		roots := []string{}
+		for id := range a.Roots {
+			roots = append(roots, id)
+		}
+		c.JSON(http.StatusOK, treeResponse{Tree: a.Filter(t), Shared: []string{}, Access: &guestAccessJSON{Folders: a.Folders, Notes: a.Notes, Roots: roots}})
+		return
+	}
+	shared, err := h.store.SharedItems(ctx, scopeOf(c).VaultID)
+	respond(c, http.StatusOK, treeResponse{Tree: t, Shared: emptyIfNil(shared)}, err)
 }
 
 func (h *handlers) search(c *gin.Context) {
@@ -78,10 +106,24 @@ func (h *handlers) search(c *gin.Context) {
 	if err != nil || limit < 1 || limit > 200 {
 		limit = 50
 	}
-	hits, err := h.store.Search(c.Request.Context(), scopeOf(c), c.Query("q"), limit)
+	a := guestAccess(c)
+	ask := limit
+	if a != nil {
+		ask = 200 // a guest's hits are a few of the vault's: look further for them
+	}
+	hits, err := h.store.Search(c.Request.Context(), scopeOf(c), c.Query("q"), ask)
 	if err != nil {
 		fail(c, err)
 		return
+	}
+	if a != nil {
+		mine := []store.SearchHit{}
+		for _, hit := range hits {
+			if a.NoteRole(store.Note{ID: hit.ID, FolderID: hit.FolderID}) != "" && len(mine) < limit {
+				mine = append(mine, hit)
+			}
+		}
+		hits = mine
 	}
 	c.JSON(http.StatusOK, hits)
 }
@@ -114,7 +156,7 @@ func (h *handlers) createNote(c *gin.Context) {
 	if req.ID != "" {
 		id = &req.ID
 	}
-	if !validOptionalID(c, id, req.FolderID) {
+	if !validOptionalID(c, id, req.FolderID) || !folderFor(c, req.FolderID) {
 		return
 	}
 	note, err := h.store.CreateNote(c.Request.Context(), scopeOf(c), store.NewNote{
@@ -137,6 +179,12 @@ func (h *handlers) updateNote(c *gin.Context) {
 		return
 	}
 	ctx, sc, id := c.Request.Context(), scopeOf(c), c.Param("id")
+	if _, ok := h.noteFor(c, id, true); !ok {
+		return
+	}
+	if req.FolderID.Set && (!notRoot(c, id) || !folderFor(c, req.FolderID.Value)) {
+		return
+	}
 	patch := store.NotePatch{Title: req.Title, Content: req.Content, Move: req.FolderID.Set, FolderID: req.FolderID.Value}
 	if patch.Content != nil && h.hub.Replace(sc.VaultID, id, *patch.Content) {
 		patch.Content = nil // the hub saves it
@@ -162,17 +210,18 @@ func (h *handlers) updateNote(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	if updated == nil {
-		updated = []store.Note{}
-	}
 	for _, n := range append([]store.Note{note}, updated...) {
 		h.toVault(c, map[string]any{"t": "note", "note": n})
 	}
-	c.JSON(http.StatusOK, updateNoteResponse{Note: note, Updated: updated})
+	// A guest's rename rewrites links in notes they cannot see: they hear only of their own
+	c.JSON(http.StatusOK, updateNoteResponse{Note: note, Updated: visible(c, emptyIfNil(updated))})
 }
 
 func (h *handlers) deleteNote(c *gin.Context) {
 	id := c.Param("id")
+	if _, ok := h.noteFor(c, id, true); !ok || !notRoot(c, id) {
+		return
+	}
 	if err := h.store.DeleteNote(c.Request.Context(), scopeOf(c), id); err != nil {
 		fail(c, err)
 		return
@@ -191,7 +240,7 @@ func (h *handlers) createFolder(c *gin.Context) {
 	if req.ID != "" {
 		id = &req.ID
 	}
-	if !validOptionalID(c, id, req.ParentID) {
+	if !validOptionalID(c, id, req.ParentID) || !folderFor(c, req.ParentID) {
 		return
 	}
 	folder, err := h.store.CreateFolder(c.Request.Context(), scopeOf(c), store.NewFolder{ID: req.ID, Name: req.Name, ParentID: req.ParentID})
@@ -205,7 +254,11 @@ func (h *handlers) createFolder(c *gin.Context) {
 
 func (h *handlers) updateFolder(c *gin.Context) {
 	var req updateFolderRequest
-	if !bind(c, &req) || !validOptionalID(c, req.ParentID.Value) {
+	id := c.Param("id")
+	if !bind(c, &req) || !validOptionalID(c, req.ParentID.Value) || !folderFor(c, &id) || !notRoot(c, id) {
+		return
+	}
+	if req.ParentID.Set && !folderFor(c, req.ParentID.Value) {
 		return
 	}
 	folder, err := h.store.UpdateFolder(c.Request.Context(), scopeOf(c), c.Param("id"), store.FolderPatch{
@@ -223,6 +276,9 @@ func (h *handlers) updateFolder(c *gin.Context) {
 // notes in it that the hub holds are let go when it next tries to save them.
 func (h *handlers) deleteFolder(c *gin.Context) {
 	id := c.Param("id")
+	if !folderFor(c, &id) || !notRoot(c, id) {
+		return
+	}
 	if err := h.store.DeleteFolder(c.Request.Context(), scopeOf(c), id); err != nil {
 		fail(c, err)
 		return

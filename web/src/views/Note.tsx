@@ -6,7 +6,7 @@ import { countWords } from "../lib/markdown";
 import { keys } from "../lib/shortcuts";
 import { cx, ui } from "../lib/ui";
 import { useActiveNote, useLinkIndex } from "../stores/selectors";
-import { currentFolderId, useVault } from "../stores/vault";
+import { currentFolderId, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
 import type { Note } from "../lib/types";
 import { Editor } from "../components/Editor";
 import { Kbd } from "../components/ui";
@@ -59,7 +59,7 @@ function NoteView({ note }: { note: Note }) {
 }
 
 function TitleInput({ note, inputRef }: { note: Note; inputRef: RefObject<HTMLTextAreaElement | null> }) {
-  const canWrite = useVault((s) => s.canWrite);
+  const canWrite = useVault((s) => mayEditNote(note.id, s));
   const [value, setValue] = useState(note.title);
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -121,7 +121,7 @@ function TitleInput({ note, inputRef }: { note: Note; inputRef: RefObject<HTMLTe
 /** The line under the title: where the note is, how long it is, how many notes link to it, and when it last changed. */
 function Details({ note }: { note: Note }) {
   const content = useDeferredValue(note.content);
-  const canWrite = useVault((s) => s.canWrite);
+  const canWrite = useVault((s) => mayEditNote(note.id, s));
   const folders = useVault((s) => s.folders);
   const { index } = useLinkIndex();
   const backlinks = index.backlinks.get(note.id)?.size ?? 0;
@@ -162,7 +162,7 @@ function EmptyState() {
         <h2 className="font-serif text-[1.6rem] leading-tight font-medium tracking-[-0.01em] text-fg">Nothing open</h2>
         <p className="mt-1.5 mb-6">Pick a note on the left, or start a new one.</p>
         <div className="mb-6 flex gap-2">
-          {s.canWrite && (
+          {mayCreateIn(currentFolderId()) && (
             <button className={ui.primary} onClick={() => void s.createNote({ folderId: currentFolderId() })}>
               <NotePencil className="size-4" /> New note
             </button>

@@ -22,6 +22,9 @@ interface VaultsState {
   refresh(): Promise<void>;
   /** Someone changed this person's role in the open vault: it opens again, with what the new role allows. */
   roleChanged(role: VaultRole): Promise<void>;
+  /** The server closed the vault's connection (out of it, or shares changed): reloads the list and opens the vault
+   * again if it is still there, or another. */
+  reopen(): Promise<void>;
   /** Opens a vault; again reopens the one open, keeping nothing of it (after a change of role). */
   open(id: string, again?: boolean): Promise<void>;
   create(name: string): Promise<string | null>;
@@ -69,6 +72,21 @@ export const useVaults = create<VaultsState>()((set, get) => ({
     }
   },
 
+  async reopen() {
+    const id = get().openId;
+    let list: Vault[];
+    try {
+      list = await vaultsApi.list();
+    } catch {
+      return;
+    }
+    set({ list });
+    const still = list.find((v) => v.id === id);
+    if (!still) useVault.getState().toast("You are no longer in that vault");
+    set({ openId: null });
+    await get().open(still?.id ?? list[0].id, true);
+  },
+
   async roleChanged(role) {
     const open = get().list.find((v) => v.id === get().openId);
     if (!open || open.role === role) return;
@@ -90,7 +108,7 @@ export const useVaults = create<VaultsState>()((set, get) => ({
     live.disconnect();
     void queryClient.cancelQueries();
     queryClient.clear();
-    useVault.getState().reset(vault.role !== "reader");
+    useVault.getState().reset(vault.role);
     setOpenVault(id);
     live.connect(id);
     await openLayout(userId(), id);

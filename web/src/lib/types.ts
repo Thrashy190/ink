@@ -1,8 +1,28 @@
 /** Whether what was typed has reached the server: "error" when it can't be reached and changes wait here. */
 export type SaveState = "saved" | "pending" | "saving" | "error";
 
-/** What a member may do in a vault: owners also choose the members; readers only read the notes. */
-export type VaultRole = "owner" | "editor" | "reader";
+/** What a member may do in a vault: owners also choose the members; readers only read the notes. A guest is not a
+ * member: some of its folders or notes were shared with them. */
+export type VaultRole = "owner" | "editor" | "reader" | "guest";
+
+/** What was shared with a guest, and what they may do with each part. Roots are the parts shared themselves. */
+export interface GuestAccess {
+  folders: Record<string, "editor" | "reader">;
+  notes: Record<string, "editor" | "reader">;
+  roots: string[];
+}
+
+/** A folder (with everything in it) or a note shared with someone who is not a member of the vault. */
+export interface Share {
+  id: string;
+  folderId: string | null;
+  noteId: string | null;
+  userId: string;
+  username: string;
+  displayName: string;
+  role: "editor" | "reader";
+  createdAt: string;
+}
 
 /** A vault as one of its members sees it. Its notes and folders are shared by the members; areas, tasks, events and
  * boards are each member's own. */
@@ -12,6 +32,8 @@ export interface Vault {
   /** The member's own role. */
   role: VaultRole;
   members: number;
+  /** Its first owner's name. */
+  owner: string;
   createdAt: string;
 }
 

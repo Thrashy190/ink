@@ -82,7 +82,8 @@ func next(t *testing.T, c *Conn, typ string) out {
 
 func open(t *testing.T, h *Hub, c *Conn, note string) out {
 	t.Helper()
-	if err := h.Handle(context.Background(), c, In{T: "open", Note: note}); err != nil {
+	// The server says whether the person may change the note; here, as their role in the vault allows
+	if err := h.Handle(context.Background(), c, In{T: "open", Note: note, Write: c.role.CanWrite()}); err != nil {
 		t.Fatal(err)
 	}
 	return next(t, c, "doc")
@@ -174,7 +175,7 @@ func TestReconnectCatchesUp(t *testing.T) {
 
 	again := h.Join(vault, Person{ID: "ada"}, store.RoleOwner)
 	since := 1
-	_ = h.Handle(context.Background(), again, In{T: "open", Note: "n1", Since: &since, Epoch: d["epoch"].(string)})
+	_ = h.Handle(context.Background(), again, In{T: "open", Note: "n1", Since: &since, Epoch: d["epoch"].(string), Write: true})
 	if u := next(t, again, "updates"); u["version"] != 1.0 || len(u["updates"].([]any)) != 1 {
 		t.Errorf("catching up from 1: %v", u)
 	}
@@ -219,5 +220,28 @@ func TestKick(t *testing.T) {
 	case <-ana.Done():
 	case <-time.After(time.Second):
 		t.Fatal("a removed member stays connected")
+	}
+}
+
+// A guest hears that the tree changed, never what changed; and sees only the people in the note they have open.
+func TestGuestsAreToldLess(t *testing.T) {
+	h := NewHub(&memStore{notes: map[string]string{"n1": "shared", "n2": "private"}})
+	ada := h.Join(vault, Person{ID: "ada"}, store.RoleOwner)
+	guest := h.Join(vault, Person{ID: "gus"}, store.RoleGuest)
+	next(t, guest, "hello")
+	open(t, h, ada, "n2")
+	h.ToVault(vault, "", map[string]any{"t": "note", "note": map[string]string{"id": "n2", "title": "Private plans"}})
+	if m := next(t, guest, "tree"); len(m) != 1 {
+		t.Errorf("the guest got %v", m)
+	}
+	for _, m := range skipped[guest] {
+		if m["t"] == "presence" {
+			t.Errorf("the guest learned where ada is: %v", m)
+		}
+	}
+	_ = h.Handle(context.Background(), guest, In{T: "open", Note: "n1", Write: false})
+	next(t, guest, "doc")
+	if push(t, h, guest, 0, `[[6,"mine"]]`) {
+		t.Error("a guest who may only read changed the note")
 	}
 }

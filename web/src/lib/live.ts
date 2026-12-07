@@ -37,6 +37,7 @@ export type LiveMessage =
   | { t: "folder"; folder: Folder }
   | { t: "folder-deleted"; id: string }
   | { t: "planner"; keys: string[][] }
+  | { t: "tree" }
   | { t: "vaults" }
   | { t: "role"; role: VaultRole }
   // Not from the server: the connection opened, or closed

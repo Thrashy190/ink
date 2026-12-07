@@ -68,6 +68,10 @@ type In struct {
 	// cursor
 	Anchor int `json:"anchor"`
 	Head   int `json:"head"`
+	// Set by the server, never the browser, on open: whether this person may change the note, or may not even read it
+	// (then it is "missing" to them, as a note that does not exist).
+	Write bool `json:"-"`
+	Deny  bool `json:"-"`
 }
 
 // Presence is where someone is in the vault: the note they have open, if any, and their selection in it.
@@ -90,8 +94,11 @@ type Conn struct {
 	closeOnce sync.Once
 
 	// guarded by Hub.mu
-	role   store.Role
+	role store.Role
+	// guest: someone with only part of the vault shared with them, who is told less (see toVaultLocked)
+	guest  bool
 	note   string
+	write  bool // may change note
 	anchor int
 	head   int
 }
@@ -159,18 +166,18 @@ func (h *Hub) send(c *Conn, msg []byte) {
 
 // Join connects someone to a vault and tells them who else is there.
 func (h *Hub) Join(vault string, user Person, role store.Role) *Conn {
-	c := &Conn{ID: randomID(), Vault: vault, User: user, role: role, out: make(chan []byte, outBuffer), done: make(chan struct{})}
+	c := &Conn{ID: randomID(), Vault: vault, User: user, role: role, guest: role == store.RoleGuest, out: make(chan []byte, outBuffer), done: make(chan struct{})}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	others := []Presence{}
 	for o := range h.conns {
-		if o.Vault == vault {
+		if o.Vault == vault && sees(c, o) {
 			others = append(others, o.presence())
 		}
 	}
 	h.conns[c] = struct{}{}
 	h.send(c, message(map[string]any{"t": "hello", "conn": c.ID, "role": role, "people": others}))
-	h.toVaultLocked(vault, c.ID, message(map[string]any{"t": "presence", "presence": c.presence()}))
+	h.presenceLocked(c)
 	return c
 }
 
@@ -188,7 +195,28 @@ func (h *Hub) dropLocked(c *Conn) {
 	delete(h.conns, c)
 	h.unsubscribeLocked(c)
 	c.closeOnce.Do(func() { close(c.done) })
-	h.toVaultLocked(c.Vault, c.ID, message(map[string]any{"t": "left", "conn": c.ID}))
+	left := message(map[string]any{"t": "left", "conn": c.ID})
+	for o := range h.conns {
+		if o.Vault == c.Vault {
+			h.send(o, left)
+		}
+	}
+}
+
+// sees says whether viewer is told where other is. A guest sees only the people in the note they have open: the rest
+// of the vault is not theirs to know about.
+func sees(viewer, other *Conn) bool {
+	return !viewer.guest || other.note == "" || other.note == viewer.note
+}
+
+// presenceLocked tells the vault where c is now.
+func (h *Hub) presenceLocked(c *Conn) {
+	msg := message(map[string]any{"t": "presence", "presence": c.presence()})
+	for o := range h.conns {
+		if o.Vault == c.Vault && o != c && sees(o, c) {
+			h.send(o, msg)
+		}
+	}
 }
 
 func (h *Hub) unsubscribeLocked(c *Conn) {
@@ -214,14 +242,14 @@ func (h *Hub) Handle(ctx context.Context, c *Conn, in In) error {
 		defer h.mu.Unlock()
 		if c.note == in.Note {
 			c.anchor, c.head = max(0, in.Anchor), max(0, in.Head)
-			h.toVaultLocked(c.Vault, c.ID, message(map[string]any{"t": "presence", "presence": c.presence()}))
+			h.presenceLocked(c)
 		}
 		return nil
 	case "close":
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.unsubscribeLocked(c)
-		h.toVaultLocked(c.Vault, c.ID, message(map[string]any{"t": "presence", "presence": c.presence()}))
+		h.presenceLocked(c)
 		return nil
 	}
 	return errors.New("unknown message")
@@ -230,7 +258,11 @@ func (h *Hub) Handle(ctx context.Context, c *Conn, in In) error {
 // open subscribes the browser to a note and sends what it lacks: the changes since the version it has, or the whole
 // note when those are no longer known.
 func (h *Hub) open(ctx context.Context, c *Conn, in In) error {
-	d, err := h.load(ctx, c.Vault, in.Note)
+	var d *doc
+	err := ErrForbidden
+	if !in.Deny {
+		d, err = h.load(ctx, c.Vault, in.Note)
+	}
 	if err != nil {
 		h.mu.Lock()
 		h.send(c, message(map[string]any{"t": "missing", "note": in.Note}))
@@ -243,13 +275,21 @@ func (h *Hub) open(ctx context.Context, c *Conn, in In) error {
 		h.unsubscribeLocked(c)
 	}
 	d.subs[c] = struct{}{}
-	c.note, c.anchor, c.head = d.id, 0, 0
+	c.note, c.anchor, c.head, c.write = d.id, 0, 0, in.Write
 	if in.Since != nil && in.Epoch == d.epoch && *in.Since >= d.base && *in.Since <= d.version {
 		h.send(c, message(map[string]any{"t": "updates", "note": d.id, "version": *in.Since, "updates": d.updates[*in.Since-d.base:]}))
 	} else {
 		h.send(c, message(map[string]any{"t": "doc", "note": d.id, "epoch": d.epoch, "version": d.version, "doc": fromUnits(d.text)}))
 	}
-	h.toVaultLocked(c.Vault, c.ID, message(map[string]any{"t": "presence", "presence": c.presence()}))
+	h.presenceLocked(c)
+	// A guest is told where people are only in the note they have open: those already there, now
+	if c.guest {
+		for o := range d.subs {
+			if o != c {
+				h.send(c, message(map[string]any{"t": "presence", "presence": o.presence()}))
+			}
+		}
+	}
 	return nil
 }
 
@@ -288,7 +328,7 @@ func (h *Hub) push(c *Conn, in In) error {
 		h.send(c, message(map[string]any{"t": "pushed", "note": in.Note, "ok": false}))
 		return nil
 	}
-	if !c.role.CanWrite() {
+	if !c.write {
 		h.send(c, message(map[string]any{"t": "pushed", "note": in.Note, "ok": false, "error": ErrForbidden.Error()}))
 		return ErrForbidden
 	}
@@ -443,17 +483,25 @@ func (h *Hub) forgetLocked(id string) {
 	}
 }
 
-// ToVault sends msg to everyone with the vault open, except the connection except ("" for none).
+// ToVault tells everyone with the vault open, except the connection except ("" for none), about a note or folder that
+// changed. Guests are only told that something did, and load what they may see again: the message could be about a
+// note that is not shared with them.
 func (h *Hub) ToVault(vault, except string, msg any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.toVaultLocked(vault, except, message(msg))
 }
 
+var treeChanged = message(map[string]any{"t": "tree"})
+
 func (h *Hub) toVaultLocked(vault, except string, msg []byte) {
 	for c := range h.conns {
 		if c.Vault == vault && c.ID != except {
-			h.send(c, msg)
+			if c.guest {
+				h.send(c, treeChanged)
+			} else {
+				h.send(c, msg)
+			}
 		}
 	}
 }
@@ -476,7 +524,8 @@ func (h *Hub) SetRole(vault, user string, role store.Role) {
 	defer h.mu.Unlock()
 	for c := range h.conns {
 		if c.Vault == vault && c.User.ID == user {
-			c.role = role
+			c.role, c.guest = role, role == store.RoleGuest
+			c.write = c.note != "" && role.CanWrite()
 			h.send(c, message(map[string]any{"t": "role", "role": role}))
 		}
 	}

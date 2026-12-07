@@ -37,6 +37,11 @@ type Store interface {
 	SetMember(ctx context.Context, vaultID, userID string, role store.Role) (store.Member, error)
 	RemoveMember(ctx context.Context, vaultID, userID string) error
 	People(ctx context.Context) ([]store.Person, error)
+	Shares(ctx context.Context, vaultID string, folderID, noteID *string) ([]store.Share, error)
+	SetShare(ctx context.Context, sc store.Scope, in store.NewShare) (store.Share, error)
+	DeleteShare(ctx context.Context, vaultID, id string) (store.Share, error)
+	SharedItems(ctx context.Context, vaultID string) ([]string, error)
+	GuestAccess(ctx context.Context, sc store.Scope) (store.Access, error)
 
 	Tree(ctx context.Context, sc store.Scope) (store.Tree, error)
 	Note(ctx context.Context, sc store.Scope, id string) (store.Note, error)
@@ -164,11 +169,16 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	v.PUT("/members/:user", requireRole(store.RoleOwner), h.setMember)
 	v.DELETE("/members/:user", h.removeMember)
 
+	v.GET("/shares", requireRole(store.RoleOwner), h.shares)
+	v.PUT("/shares", requireRole(store.RoleOwner), h.setShare)
+	v.DELETE("/shares/:id", requireRole(store.RoleOwner), validID, h.deleteShare)
+
 	v.GET("/tree", h.tree)
 	v.GET("/search", h.search)
 	v.GET("/live", h.live)
 
-	// Readers read the notes and folders; owners and editors change them
+	// Readers read the notes and folders; owners and editors change them; guests change what was shared with them to
+	// edit (shares.go)
 	w := v.Group("", requireRole(store.RoleEditor))
 	w.POST("/notes", h.createNote)
 	w.PATCH("/notes/:id", validID, h.updateNote)

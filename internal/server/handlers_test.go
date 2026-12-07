@@ -37,6 +37,7 @@ func (f *fakeStore) VaultOf(_ context.Context, sc store.Scope) (store.Vault, err
 	return store.Vault{ID: vaultID, Name: "Personal", Role: role, Members: 1}, nil
 }
 func (f *fakeStore) Tree(context.Context, store.Scope) (store.Tree, error) { return store.Tree{}, nil }
+func (f *fakeStore) SharedItems(context.Context, string) ([]string, error) { return nil, nil }
 func (f *fakeStore) CreateNote(_ context.Context, sc store.Scope, _ store.NewNote) (store.Note, error) {
 	f.scope = sc
 	return store.Note{}, f.err

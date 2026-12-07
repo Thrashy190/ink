@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	ctxScope = "ink.scope"
-	ctxVault = "ink.vault"
+	ctxScope  = "ink.scope"
+	ctxVault  = "ink.vault"
+	ctxAccess = "ink.access"
 )
 
 // inVault lets the request through only when the signed-in user is a member of the vault in the path, and keeps the
@@ -31,9 +32,25 @@ func (h *handlers) inVault(c *gin.Context) {
 		c.Abort()
 		return
 	}
+	if v.Role == store.RoleGuest {
+		a, err := h.store.GuestAccess(c.Request.Context(), sc)
+		if err != nil {
+			fail(c, err)
+			c.Abort()
+			return
+		}
+		c.Set(ctxAccess, &a)
+	}
 	c.Set(ctxScope, sc)
 	c.Set(ctxVault, v)
 	c.Next()
+}
+
+// guestAccess is what a guest reaches in the vault, or nil for a member.
+func guestAccess(c *gin.Context) *store.Access {
+	a, _ := c.Get(ctxAccess)
+	access, _ := a.(*store.Access)
+	return access
 }
 
 func scopeOf(c *gin.Context) store.Scope {
@@ -47,10 +64,11 @@ func vaultOf(c *gin.Context) store.Vault {
 }
 
 // requireRole lets through members with at least role: an owner for RoleOwner, an owner or editor for RoleEditor.
+// Guests go on to RoleEditor's routes, whose handlers check each folder and note shared with them.
 func requireRole(role store.Role) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		mine := vaultOf(c).Role
-		ok := mine == store.RoleOwner || (role == store.RoleEditor && mine.CanWrite()) || role == store.RoleReader
+		ok := mine == store.RoleOwner || (role == store.RoleEditor && (mine.CanWrite() || mine == store.RoleGuest)) || role == store.RoleReader
 		if !ok {
 			msg := "only the vault's owners can do this"
 			if role == store.RoleEditor {
@@ -124,6 +142,10 @@ func (h *handlers) deleteVault(c *gin.Context) {
 }
 
 func (h *handlers) members(c *gin.Context) {
+	if guestAccess(c) != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only the vault's members can see who is in it"})
+		return
+	}
 	members, err := h.store.Members(c.Request.Context(), scopeOf(c).VaultID)
 	respond(c, http.StatusOK, emptyIfNil(members), err)
 }

@@ -8,7 +8,7 @@ import { refreshDecorations, setFocused } from "../editor/state";
 import { NoteSync, setCurrentSync } from "../editor/sync";
 import { colorFor, usePresence } from "../stores/presence";
 import { useSession } from "../stores/session";
-import { useVault } from "../stores/vault";
+import { mayEditNote, useVault } from "../stores/vault";
 
 /**
  * One CodeMirror view for the open vault. Switching notes swaps its state; each note's state is kept (editor/sync.ts),
@@ -21,17 +21,18 @@ export const Editor = memo(function Editor({ noteId }: { noteId: string }) {
   const syncRef = useRef<NoteSync | null>(null);
 
   useEffect(() => {
-    // The workspace mounts again for each vault, so whether it can be changed is known here once
-    const canWrite = useVault.getState().canWrite;
     let sync: NoteSync | null = null;
-    const extensions = [
-      createExtensions((u) => sync?.update(u)),
-      remoteCursors,
-      // A reader's editor takes no typing, and no change from a checkbox or a command either: only the server's
-      EditorView.editable.of(canWrite),
-      EditorState.readOnly.of(!canWrite),
-      EditorState.changeFilter.of((tr) => canWrite || tr.annotation(Transaction.remote) === true),
-    ];
+    const base = [createExtensions((u) => sync?.update(u)), remoteCursors];
+    // A note someone may only read takes no typing, and no change from a checkbox or a command either: only the server's
+    const extensions = (noteId: string) => {
+      const canWrite = mayEditNote(noteId);
+      return [
+        base,
+        EditorView.editable.of(canWrite),
+        EditorState.readOnly.of(!canWrite),
+        EditorState.changeFilter.of((tr) => canWrite || tr.annotation(Transaction.remote) === true),
+      ];
+    };
     const view = new EditorView({ parent: hostRef.current! });
     sync = new NoteSync({
       view,
