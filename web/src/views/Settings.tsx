@@ -91,6 +91,10 @@ export function SettingsView() {
           <DailySettings settings={settings} editable={owner} />
         </Section>
 
+        <Section title="New boards" note="The columns each new board starts with; each board's own can change after.">
+          <BoardColumnSettings settings={settings} editable={owner} />
+        </Section>
+
         <Section title="Note templates" note="What new notes start with in a folder and in the folders inside it; the nearest one wins. {{date}} and {{time}} work here too, and {{title}} is the title a note has when it is made (Untitled, for a new note you name after).">
           <TemplateSettings settings={settings} editable={owner} />
         </Section>
@@ -332,6 +336,60 @@ function PlaceFields({ place, onChange, disabled, label }: { place: AttachmentPl
 }
 
 /** Where new attachments go, and the folders with a place of their own. */
+const CATEGORIES = [
+  { value: "todo", label: "To do" },
+  { value: "doing", label: "In progress" },
+  { value: "done", label: "Done" },
+];
+
+function BoardColumnSettings({ settings, editable }: { settings: VaultSettings; editable: boolean }) {
+  const saved = settings.boardColumns ?? [];
+  const [draft, setDraft] = useState(saved);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  if (!editable) return <p className="text-[14px] text-soft">{saved.map((c) => c.name).join(", ")}.</p>;
+  const set = (i: number, patch: Partial<(typeof draft)[number]>) => setDraft(draft.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  return (
+    <>
+      <ol className="grid gap-1.5">
+        {draft.map((c, i) => (
+          <li key={i} className="flex items-center gap-2">
+            <input aria-label={`Column ${i + 1}`} className={cx(ui.textField, "max-w-56")} value={c.name} onChange={(e) => set(i, { name: e.target.value })} />
+            <select aria-label={`What column ${i + 1} holds`} className={ui.select} value={c.category} onChange={(e) => set(i, { category: e.target.value as typeof c.category })}>
+              {CATEGORIES.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <IconButton icon={ArrowUp} label="Move up" disabled={i === 0} onClick={() => setDraft(draft.map((x, j) => (j === i - 1 ? draft[i] : j === i ? draft[i - 1] : x)))} />
+            <IconButton icon={Trash} label={`Remove ${c.name || "this column"}`} disabled={draft.length === 1} onClick={() => setDraft(draft.filter((_, j) => j !== i))} />
+          </li>
+        ))}
+      </ol>
+      <div className="flex items-center gap-3">
+        {draft.length < 12 && (
+          <button type="button" className={ui.quiet} onClick={() => setDraft([...draft, { name: "", category: "doing" }])}>
+            <Plus className="size-4" /> Column
+          </button>
+        )}
+        <button
+          type="button"
+          className={ui.primary}
+          disabled={!changed || draft.some((c) => !c.name.trim())}
+          onClick={async () => {
+            const err = await useVault.getState().setSettings({ boardColumns: draft });
+            setNote(err ? { text: err, error: true } : { text: "Saved. Boards already made keep theirs." });
+          }}
+        >
+          Save
+        </button>
+        {note && <span className={cx("text-[13px]", note.error ? "text-danger" : "text-muted")}>{note.text}</span>}
+      </div>
+    </>
+  );
+}
+
 const DAILY_EXAMPLE = "2026-12-07";
 
 function DailySettings({ settings, editable }: { settings: VaultSettings; editable: boolean }) {

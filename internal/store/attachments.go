@@ -165,6 +165,14 @@ type VaultSettings struct {
 	Templates []NoteTemplate `json:"templates"`
 	// Daily is where each day's note goes, how it is titled and what it starts with
 	Daily DailyNotes `json:"daily"`
+	// BoardColumns are the columns new boards start with
+	BoardColumns []ColumnTemplate `json:"boardColumns"`
+}
+
+// ColumnTemplate is a column new boards start with: its name, and whether its cards are to do, in progress or done.
+type ColumnTemplate struct {
+	Name     string `json:"name"`
+	Category string `json:"category"`
 }
 
 // NoteTemplate is the text new notes in a folder start with. {{title}}, {{date}} (2026-12-07) and {{time}} (14:30)
@@ -204,9 +212,10 @@ type FolderRule struct {
 
 // DefaultSettings are a vault's settings until its owners change them: attachments in a folder called Attachments.
 var DefaultSettings = VaultSettings{
-	Attachments: AttachmentPlace{Where: "folder", Folder: "Attachments", Subfolder: "attachments"},
-	Templates:   []NoteTemplate{},
-	Daily:       DailyNotes{Folder: "Daily notes", Format: "YYYY-MM-DD"},
+	Attachments:  AttachmentPlace{Where: "folder", Folder: "Attachments", Subfolder: "attachments"},
+	Templates:    []NoteTemplate{},
+	Daily:        DailyNotes{Folder: "Daily notes", Format: "YYYY-MM-DD"},
+	BoardColumns: []ColumnTemplate{{"To do", "todo"}, {"In progress", "doing"}, {"Done", "done"}},
 }
 
 func validPlace(where, subfolder, folder string) error {
@@ -246,6 +255,9 @@ func (s *Store) VaultSettings(ctx context.Context, sc Scope) (VaultSettings, err
 	}
 	if out.Daily.Format == "" {
 		out.Daily.Format = DefaultSettings.Daily.Format
+	}
+	if len(out.BoardColumns) == 0 {
+		out.BoardColumns = DefaultSettings.BoardColumns
 	}
 	return out, nil
 }
@@ -287,6 +299,22 @@ func (s *Store) SetVaultSettings(ctx context.Context, sc Scope, v VaultSettings)
 	}
 	if len([]rune(v.Daily.Template)) > MaxTemplate {
 		return VaultSettings{}, invalid("a template is up to 20,000 characters")
+	}
+	if len(v.BoardColumns) == 0 {
+		v.BoardColumns = DefaultSettings.BoardColumns
+	}
+	if len(v.BoardColumns) > 12 {
+		return VaultSettings{}, invalid("new boards start with up to 12 columns")
+	}
+	for i, col := range v.BoardColumns {
+		name, err := requireText(col.Name, 60, "a column's name")
+		if err != nil {
+			return VaultSettings{}, err
+		}
+		if err := validCategory(col.Category); err != nil {
+			return VaultSettings{}, err
+		}
+		v.BoardColumns[i].Name = name
 	}
 	raw, _ := json.Marshal(v)
 	if _, err := s.pool.Exec(ctx, `UPDATE vaults SET settings = $2, updated_at = now() WHERE id = $1`, sc.VaultID, raw); err != nil {

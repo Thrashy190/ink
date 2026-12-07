@@ -165,6 +165,8 @@ export interface VaultSettings {
   templates?: { folderId: string; content: string }[];
   /** Where each day's note goes (a folder's path), how it is titled, and what it starts with. */
   daily?: { folder: string; format: string; template: string };
+  /** The columns new boards start with. */
+  boardColumns?: { name: string; category: ColumnCategory }[];
   /** The largest attachment Ink accepts, in megabytes (from the server, not a vault setting). */
   uploadMaxMB?: number;
 }

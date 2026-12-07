@@ -151,7 +151,6 @@ type EpicPatch struct {
 }
 
 // The columns a new board starts with, and what each means.
-var defaultColumns = []struct{ name, category string }{{"To do", "todo"}, {"In progress", "doing"}, {"Done", "done"}}
 
 func validCategory(c string) error {
 	if c != "todo" && c != "doing" && c != "done" {
@@ -272,7 +271,7 @@ func (s *Store) Board(ctx context.Context, sc Scope, id string) (BoardDetail, er
 	return d, err
 }
 
-// CreateBoard makes a board with the default columns.
+// CreateBoard makes a board with the columns the vault's new boards start with.
 func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, error) {
 	name, err := requireText(in.Name, 80, "the name")
 	if err != nil {
@@ -295,9 +294,13 @@ func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, 
 	if err != nil {
 		return Board{}, mapErr(err, boardTaken(name), "the area or the folder doesn't exist")
 	}
-	for i, col := range defaultColumns {
+	settings, err := s.VaultSettings(ctx, sc)
+	if err != nil {
+		return Board{}, err
+	}
+	for i, col := range settings.BoardColumns {
 		if _, err := tx.Exec(ctx, `INSERT INTO board_columns (id, board_id, name, position, category) VALUES ($1, $2, $3, $4, $5)`,
-			newID(""), b.ID, col.name, i+1, col.category); err != nil {
+			newID(""), b.ID, col.Name, i+1, col.Category); err != nil {
 			return Board{}, err
 		}
 	}

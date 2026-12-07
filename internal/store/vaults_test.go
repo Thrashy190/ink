@@ -274,3 +274,29 @@ func TestNoteTemplatesAndDailyNotes(t *testing.T) {
 		}
 	}
 }
+
+// New boards start with the columns the vault's owners chose.
+func TestBoardColumnsOfAVault(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	settings := must[VaultSettings](t)(st.VaultSettings(ctx, sc))
+	if len(settings.BoardColumns) != 3 {
+		t.Fatalf("columns before anyone chose: %+v", settings.BoardColumns)
+	}
+	settings.BoardColumns = []ColumnTemplate{{" Backlog ", "todo"}, {"Doing", "doing"}, {"Review", "doing"}, {"Shipped", "done"}}
+	must[VaultSettings](t)(st.SetVaultSettings(ctx, sc, settings))
+	board := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Roadmap"}))
+	detail := must[BoardDetail](t)(st.Board(ctx, sc, board.ID))
+	var names []string
+	for _, c := range detail.Columns {
+		names = append(names, c.Name+":"+c.Category)
+	}
+	if strings.Join(names, ",") != "Backlog:todo,Doing:doing,Review:doing,Shipped:done" {
+		t.Errorf("a new board's columns: %v", names)
+	}
+	settings.BoardColumns = []ColumnTemplate{{"Later", "someday"}}
+	if _, err := st.SetVaultSettings(ctx, sc, settings); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a column that is neither to do, doing nor done: %v", err)
+	}
+}
