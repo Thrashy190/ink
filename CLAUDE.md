@@ -61,6 +61,24 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 Nothing is half-built. What comes next was decided with the maintainer; build it in this order, one `feat:` commit per item straight to main, with `make check` passing and the change tried in a browser. Where an item leaves a behaviour open, ask the maintainer instead of inventing it.
 
+**The calendar, as in Google Calendar** (asked for on 2026-12-07; the maintainer uses it every day, with a work routine Monday to Friday 9 to 4)
+
+- Routines show in the week and the day's panel, not in the month (they filled every cell); the routines toggle is the week's.
+- Each event may have its own colour; without one it takes its area's or its calendar's. Cards are filled with the colour, whole, not a stripe on the edge; their text is chosen to stay at 4.5:1 on each colour of `PALETTE`, in both themes (extend `lib/theme.test.ts`).
+- In the week, dragging over the hours of a day selects them and opens a new event for that span (15-minute steps). Events move by dragging (to another time or day) and get longer or shorter by dragging their bottom edge.
+- Changing or deleting one day of a routine asks, as Google does: only this day, this day and the following, or all of them. One day is skipped by the routine and, when changed, becomes an event of its own that remembers which day of the routine it replaces; "the following" ends the routine the day before and starts a new one with the change. Checks go with the days they belong to.
+- All-day events can span several days (holidays from the 10th to the 14th), made by dragging over the all-day row or the month. Timed events stay within one day.
+
+**The sidebar**: each section (Boards, Notes, Diagrams) folds and unfolds with a caret beside its name, kept for each person and vault like the rest of the layout.
+
+**Diagrams**, drawn inside Ink (asked for on 2026-12-07). The maintainer draws cloud architectures; draw.io is only the visual reference, nothing is embedded from it or any other service.
+
+- A diagram is a page of the tree, like boards and calendars (`h.page("diagram", …)`, guests through folder shares, activity, live updates, a version kept before it is overwritten), with its own section in the sidebar listing them all.
+- Its page shows the whole diagram, fitted; `![[Diagram name]]` in a note shows only the diagram. Edit opens the editor, full page or in a large dialog.
+- The editor: shapes (box, rounded box, circle, diamond, cylinder, cloud, text), containers that carry what is inside them (region, VPC, subnet), connectors with arrows and labels (straight, angled or curved), fill, line and text colours from the palette, icons, snapping and alignment guides, copy, paste and duplicate, undo and redo, zoom and pan, keyboard shortcuts, and export to SVG and PNG. Candidate library: React Flow (`@xyflow/react`, MIT): check its licence and size first, and load the editor as its own chunk.
+- Cloud providers' official icon sets have their own terms: check them and ask the maintainer before shipping any.
+- Two people editing the same diagram: each save carries the version it started from, and the later one is asked what to do instead of overwriting.
+
 **Customization, for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; shown in Settings → Just for you; `stores/me.ts`). Done: theme, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
 
 - An accent colour. Each choice needs a fill that keeps white at 4.5:1 and a text colour at 4.5:1 on every surface, in both themes: extend `lib/theme.test.ts`.
