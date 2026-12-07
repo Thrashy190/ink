@@ -18,12 +18,15 @@ import {
   useEdgesState,
   useNodesState,
   useReactFlow,
+  useViewport,
+  ViewportPortal,
 } from "@xyflow/react";
-import { type DragEvent, useCallback, useEffect, useMemo, useRef } from "react";
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { newId } from "../lib/folders";
 import { type Drawing, type LineEdge, type ShapeKind, type ShapeNode, SIZES, fromFlow, newShape, parentsFirst, toFlow } from "./drawing";
 import { LineView } from "./edges";
 import { Inspector } from "./Inspector";
+import { guideFor } from "./guides";
 import { DiagramContext, ShapeView } from "./nodes";
 import { Palette } from "./Palette";
 
@@ -60,6 +63,8 @@ function box(n: InternalNode<ShapeNode> | undefined) {
 function Flow({ drawing, editable, still, onChange }: CanvasProps) {
   const initial = useMemo(() => toFlow(drawing), [drawing]);
   const [nodes, setNodes, onNodesChange] = useNodesState<ShapeNode>(initial.nodes);
+  // Lines up a shape being dragged with the edges and middles of the others, and shows where
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   const [edges, setEdges, onEdgesChange] = useEdgesState<LineEdge>(initial.edges);
   const flow = useReactFlow<ShapeNode, LineEdge>();
   const wrapper = useRef<HTMLDivElement>(null);
@@ -296,14 +301,35 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
           edges={edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
+          onNodesChange={(changes) => {
+            const moves = changes.getByType("position");
+            const drag = moves.length === 1 && moves[0].dragging && moves[0].position ? moves[0] : null;
+            if (drag?.position) {
+              const node = flow.getInternalNode(drag.id);
+              const parent = node?.parentId ? flow.getInternalNode(node.parentId) : undefined;
+              const origin = parent?.internals.positionAbsolute ?? { x: 0, y: 0 };
+              const others = flow.getNodes().flatMap((n) => {
+                if (n.id === drag.id || n.parentId === drag.id) return [];
+                const b = box(flow.getInternalNode(n.id));
+                return b ? [b] : [];
+              });
+              const at = { x: origin.x + drag.position.x, y: origin.y + drag.position.y, w: node?.measured.width ?? 0, h: node?.measured.height ?? 0 };
+              const g = guideFor(at, others, 6 / flow.getZoom());
+              drag.position = { x: drag.position.x + g.dx, y: drag.position.y + g.dy };
+              setGuides({ x: g.x, y: g.y });
+            } else if (guides.x !== undefined || guides.y !== undefined) setGuides({});
+            onNodesChange(changes);
+          }}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
           onReconnect={(old, c) => {
             setEdges((all) => reconnectEdge(old, c, all));
             commit();
           }}
-          onNodeDragStop={(_, __, moved) => settle(moved)}
+          onNodeDragStop={(_, __, moved) => {
+            setGuides({});
+            settle(moved);
+          }}
           onDelete={() => commit()}
           connectionMode={ConnectionMode.Loose}
           // A container chosen stays under what is in it, which can still be clicked
@@ -333,6 +359,7 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
           proOptions={{ hideAttribution: true }}
         >
           {editable && <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1} color="var(--ink-line-strong)" />}
+          {editable && <Guides {...guides} />}
           {!still && <Controls showInteractive={false} position="bottom-left" className="ink-diagram-controls" />}
           {editable && <MiniMap position="bottom-right" pannable zoomable className="ink-diagram-minimap" maskColor="color-mix(in srgb, var(--ink-bg) 70%, transparent)" nodeColor="var(--ink-line-strong)" />}
         </ReactFlow>
@@ -342,5 +369,17 @@ function Flow({ drawing, editable, still, onChange }: CanvasProps) {
         )}
       </div>
     </DiagramContext.Provider>
+  );
+}
+
+/** The lines a dragged shape is lined up on, across the whole canvas. */
+function Guides({ x, y }: { x?: number; y?: number }) {
+  const { zoom } = useViewport();
+  const line = "pointer-events-none absolute bg-accent";
+  return (
+    <ViewportPortal>
+      {x !== undefined && <div className={line} style={{ left: x, top: -1e5, height: 2e5, width: 1 / zoom }} />}
+      {y !== undefined && <div className={line} style={{ top: y, left: -1e5, width: 2e5, height: 1 / zoom }} />}
+    </ViewportPortal>
   );
 }
