@@ -54,4 +54,6 @@ export const ui = {
   pageMeta: "mt-2 text-[13.5px] text-muted",
   /** A coloured mark for an area or an epic. */
   dot: "inline-block size-2 shrink-0 rounded-full",
+  // An event filled with its colour (lib/calendars.ts eventFill gives the background and the text)
+  eventCard: "text-left text-[12.5px] font-medium transition-shadow hover:shadow-[inset_0_0_0_1px_rgb(0_0_0/0.4)]",
 };

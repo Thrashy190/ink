@@ -1,12 +1,14 @@
 import { Trash } from "@phosphor-icons/react";
 import { useState } from "react";
+import { defaultColor } from "../lib/calendars";
 import { clock, minutes } from "../lib/dates";
+import { PALETTE } from "../lib/palette";
 import type { Area, CalendarEvent, Day } from "../lib/types";
 import { ui } from "../lib/ui";
 import { useSession } from "../stores/session";
 import { createEvent, deleteEvent, updateEvent } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
-import { Field, Modal } from "./forms";
+import { ColorPicker, Field, Modal } from "./forms";
 import { RepeatField } from "./RepeatField";
 
 export interface EventDraft {
@@ -41,6 +43,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
   const [repeat, setRepeat] = useState(event?.repeat ?? "");
   const [until, setUntil] = useState<Day | null>(event?.until ?? null);
   const [checkable, setCheckable] = useState(event?.checkable ?? false);
+  const [color, setColor] = useState<string | null>(event?.color ?? null);
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
@@ -59,6 +62,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
       repeat,
       until: repeat ? until : null,
       checkable,
+      color,
       calendarId: calendarId || null,
     };
     void (event ? updateEvent(event, values) : createEvent(values));
@@ -176,10 +180,37 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
             </select>
           </Field>
         )}
+        <EventColor
+          value={color}
+          onChange={setColor}
+          fallback={defaultColor({ calendarId: calendarId || null, areaId: calendarId ? null : areaId || null }, areas, calendars)}
+          from={calendarId ? "The calendar's" : areaId ? "The area's" : "Default"}
+        />
         <Field label="Notes">
           <textarea className={ui.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Where, who, what to bring…" />
         </Field>
       </fieldset>
     </Modal>
+  );
+}
+
+/** An event's own colour, or none to take its area's or its calendar's (fallback, the brand's without either). */
+function EventColor({ value, onChange, fallback, from }: { value: string | null; onChange: (c: string | null) => void; fallback?: string; from: string }) {
+  return (
+    <div className={ui.label} role="group" aria-label="Colour">
+      Colour
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          aria-pressed={!value}
+          onClick={() => onChange(null)}
+          className="flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[13px] text-muted transition-colors hover:text-fg aria-pressed:border-line-strong aria-pressed:text-fg"
+        >
+          <span className={ui.dot} style={{ background: fallback ?? "var(--ink-brand)" }} />
+          {from}
+        </button>
+        <ColorPicker colors={PALETTE} value={value ?? ""} onChange={onChange} />
+      </div>
+    </div>
   );
 }

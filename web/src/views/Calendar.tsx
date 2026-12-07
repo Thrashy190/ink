@@ -7,7 +7,8 @@ import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
 import { addDays, addMonths, clock, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
 import { doneOn, onDay } from "../lib/tasks";
-import { eventColor, MY_EVENTS } from "../lib/calendars";
+import { eventFill, MY_EVENTS } from "../lib/calendars";
+import { layoutDay, placeStyle } from "../lib/dayLayout";
 import { folderPath } from "../lib/folders";
 import { PALETTE } from "../lib/palette";
 import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, Task } from "../lib/types";
@@ -228,11 +229,11 @@ function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: D
         e.stopPropagation();
         onOpen();
       }}
-      className="flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12.5px] leading-5 text-fg transition-colors hover:bg-press"
+      style={eventFill(event, areas, calendars)}
+      className={cx(ui.eventCard, "flex min-w-0 shrink-0 items-center gap-1.5 rounded px-1.5 leading-5")}
     >
-      <span className="h-3 w-0.5 shrink-0 rounded-full" style={{ background: eventColor(event, areas, calendars) }} />
-      {event.starts && <span className="shrink-0 font-mono text-[11.5px] text-muted">{time(event.starts)}</span>}
-      <span className={cx("truncate", done && "text-muted line-through decoration-faint")}>{event.title}</span>
+      {event.starts && <span className="shrink-0 font-mono text-[11.5px] font-normal">{time(event.starts)}</span>}
+      <span className={cx("truncate", done && "line-through")}>{event.title}</span>
     </button>
   );
 }
@@ -337,33 +338,6 @@ function StoryChip({ story }: { story: DueStory }) {
 
 const HOUR = 44;
 
-/** Lays out the timed events of one day side by side where they overlap. */
-function lanes(events: CalendarEvent[]): Map<string, { lane: number; of: number }> {
-  const timed = events.filter((e) => e.starts).sort((a, b) => minutes(a.starts!) - minutes(b.starts!));
-  const out = new Map<string, { lane: number; of: number }>();
-  let cluster: CalendarEvent[] = [];
-  let clusterEnd = -1;
-  const laneEnds: number[] = [];
-  const flush = () => {
-    const width = laneEnds.length;
-    for (const e of cluster) out.get(e.id)!.of = width;
-    cluster = [];
-    laneEnds.length = 0;
-  };
-  for (const e of timed) {
-    const start = minutes(e.starts!);
-    if (start >= clusterEnd) flush();
-    let lane = laneEnds.findIndex((end) => end <= start);
-    if (lane === -1) lane = laneEnds.push(0) - 1;
-    laneEnds[lane] = minutes(e.ends!);
-    out.set(e.id, { lane, of: 1 });
-    cluster.push(e);
-    clusterEnd = Math.max(clusterEnd, minutes(e.ends!));
-  }
-  flush();
-  return out;
-}
-
 function WeekGrid(props: {
   days: Day[];
   items: Map<Day, DayItems>;
@@ -431,7 +405,7 @@ function WeekGrid(props: {
           </div>
           {days.map((d) => {
             const it = items.get(d)!;
-            const layout = lanes(it.events);
+            const layout = layoutDay(it.events.filter((e) => e.starts).map((e) => ({ id: e.id, start: minutes(e.starts!), end: minutes(e.ends!) })));
             return (
               <div
                 key={d}
@@ -449,8 +423,8 @@ function WeekGrid(props: {
                   .map((e) => {
                     const top = (minutes(e.starts!) / 60) * HOUR;
                     const height = Math.max(((minutes(e.ends!) - minutes(e.starts!)) / 60) * HOUR, 20);
-                    const { lane, of } = layout.get(e.id)!;
-                    const color = eventColor(e, areas, calendars);
+                    const place = layout.get(e.id)!;
+                    const done = e.checkable && e.checks.includes(d);
                     return (
                       <button
                         key={e.id}
@@ -459,25 +433,25 @@ function WeekGrid(props: {
                           ev.stopPropagation();
                           onOpenEvent(e);
                         }}
-                        style={{ top, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)`, borderColor: color }}
-                        className="absolute overflow-hidden rounded-[4px] border-l-2 bg-raised px-1.5 py-0.5 text-left text-[12.5px] leading-tight text-fg transition-colors hover:bg-press"
+                        style={{ top, height, zIndex: place.z, ...placeStyle(place), ...eventFill(e, areas, calendars) }}
+                        className={cx(ui.eventCard, "absolute flex flex-col overflow-hidden rounded-md border border-bg px-1.5 py-0.5 leading-tight [&>*]:shrink-0")}
                       >
                         {height < 34 ? (
                           <span className="block truncate">
-                            <span className={cx("font-medium", e.checkable && e.checks.includes(d) && "text-muted line-through")}>{e.title}</span>{" "}
-                            <span className="font-mono text-[11.5px] text-muted">{time(e.starts!)}</span>
+                            <span className={cx(done && "line-through")}>{e.title}</span>{" "}
+                            <span className="font-mono text-[11.5px] font-normal">{time(e.starts!)}</span>
                           </span>
                         ) : (
                           <>
-                            <span className={cx("block truncate font-medium", e.checkable && e.checks.includes(d) && "text-muted line-through")}>{e.title}</span>
-                            <span className="block font-mono text-[11.5px] text-muted">{span(e.starts!, e.ends!)}</span>
+                            <span className={cx("block truncate", done && "line-through")}>{e.title}</span>
+                            <span className="block truncate font-mono text-[11.5px] font-normal">{span(e.starts!, e.ends!)}</span>
                           </>
                         )}
                       </button>
                     );
                   })}
                 {d === now && (
-                  <div className="pointer-events-none absolute inset-x-0 h-px bg-accent" style={{ top: (nowMinutes / 60) * HOUR }}>
+                  <div className="pointer-events-none absolute inset-x-0 z-[100] h-px bg-accent" style={{ top: (nowMinutes / 60) * HOUR }}>
                     <span className="absolute -top-[3px] -left-[3px] size-[7px] rounded-full bg-accent" />
                   </div>
                 )}

@@ -268,6 +268,8 @@ export interface CalendarEvent {
   /** Whether it can be checked off on each of its days, which checks lists. */
   checkable: boolean;
   checks: Day[];
+  /** Its own colour, like #d4707f; null: its area's, or its calendar's (lib/calendars.ts). */
+  color: string | null;
   /** The calendar page it is on; null: its owner's own. */
   calendarId: string | null;
   /** Who made it; only they can take it off a calendar page. */

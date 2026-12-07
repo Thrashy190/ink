@@ -30,6 +30,8 @@
   /* Dark aqua. --ink-brand is a fill (white on it is 6.5:1); --ink-accent is the same hue light enough for text (7:1) */
   --ink-brand: #05696b;
   --ink-brand-hover: #077a7c;
+  /* Text on something filled with a colour of the palette, such as an event's card */
+  --ink-on-color: #0e1414;
   --ink-accent: #4aaeaf;
   --ink-accent-soft: rgb(5 105 107 / 0.32);
   --ink-selection: rgb(10 140 142 / 0.38);
@@ -88,6 +90,7 @@
 
   --ink-brand: #05696b;
   --ink-brand-hover: #045a5c;
+  --ink-on-color: #0e1414;
   --ink-accent: #05676a;
   --ink-accent-soft: rgb(5 105 107 / 0.11);
   --ink-selection: rgb(10 140 142 / 0.2);

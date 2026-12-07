@@ -2,6 +2,7 @@
 // tokens in styles.css, so a token changed by hand cannot quietly drop below it.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { PALETTE, textOn } from "./palette";
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
@@ -58,7 +59,15 @@ describe.each(Object.entries(themes))("the %s theme", (_, t) => {
     expect(contrast([255, 255, 255, 1], color("brand-hover"))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("keeps the code in fenced blocks readable", () => {
+  it("keeps the text on each colour of the palette readable", () => {
+    for (const fill of PALETTE) {
+      const text = textOn(fill);
+      const ink = text === "white" ? ([255, 255, 255, 1] as RGBA) : color(text.replace(/^var\(--ink-|\)$/g, ""));
+      expect(contrast(ink, parse(fill)), fill).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+    it("keeps the code in fenced blocks readable", () => {
     const block = over(color("code-bg"), color("bg"));
     for (const name of Object.keys(t).filter((k) => k.startsWith("code-") && k !== "code-bg")) {
       expect(contrast(color(name), block), name).toBeGreaterThanOrEqual(4.5);

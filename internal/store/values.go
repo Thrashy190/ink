@@ -107,6 +107,15 @@ func cleanColor(c string) (string, error) {
 	return c, nil
 }
 
+// optionalColor is cleanColor for a colour that may be left out (nil).
+func optionalColor(c *string) (*string, error) {
+	if c == nil {
+		return nil, nil
+	}
+	clean, err := cleanColor(*c)
+	return &clean, err
+}
+
 // CleanRepeat checks a repeat rule and writes it one way: "" (never), "daily", "monthly" (on the start day's date),
 // "every:3" (every 3 days from the start, 2 to 365) or "weekly:1,3,5" (ISO weekdays, Monday is 1).
 func CleanRepeat(rule string) (string, error) {

@@ -227,6 +227,7 @@ type createEventRequest struct {
 	Repeat     string  `json:"repeat"`
 	Until      *string `json:"until"`
 	Checkable  bool    `json:"checkable"`
+	Color      *string `json:"color"`
 	CalendarID *string `json:"calendarId"`
 }
 
@@ -240,6 +241,7 @@ type updateEventRequest struct {
 	Repeat     *string           `json:"repeat"`
 	Until      optional[*string] `json:"until"`
 	Checkable  *bool             `json:"checkable"`
+	Color      optional[*string] `json:"color"`
 	CalendarID optional[*string] `json:"calendarId"`
 }
 
@@ -268,7 +270,7 @@ func (h *handlers) createEvent(c *gin.Context) {
 	}
 	event, err := h.store.CreateEvent(c.Request.Context(), scopeOf(c), store.NewEvent{
 		ID: req.ID, Title: req.Title, Day: req.Day, Starts: req.Starts, Ends: req.Ends, AreaID: req.AreaID, Notes: req.Notes,
-		Repeat: req.Repeat, Until: req.Until, Checkable: req.Checkable, CalendarID: req.CalendarID,
+		Repeat: req.Repeat, Until: req.Until, Checkable: req.Checkable, Color: req.Color, CalendarID: req.CalendarID,
 	})
 	respond(c, http.StatusCreated, event, err)
 }
@@ -282,7 +284,7 @@ func (h *handlers) updateEvent(c *gin.Context) {
 		return
 	}
 	patch := store.EventPatch{Title: req.Title, Day: req.Day, AreaID: toOptional(req.AreaID), Notes: req.Notes,
-		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable, CalendarID: toOptional(req.CalendarID)}
+		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable, Color: toOptional(req.Color), CalendarID: toOptional(req.CalendarID)}
 	// Times change together: both set, or both null for an all-day event
 	if req.Starts.Set || req.Ends.Set {
 		switch {

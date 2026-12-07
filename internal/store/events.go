@@ -23,6 +23,8 @@ type Event struct {
 	Until     *string  `json:"until"`
 	Checkable bool     `json:"checkable"`
 	Checks    []string `json:"checks"`
+	// Color is its own colour; nil: its area's, or its calendar's
+	Color *string `json:"color"`
 	// CalendarID is the calendar page it is on; nil: its owner's own
 	CalendarID *string `json:"calendarId"`
 	// OwnerID made it: only they can take it off a calendar page
@@ -40,6 +42,7 @@ type NewEvent struct {
 	Repeat     string
 	Until      *string
 	Checkable  bool
+	Color      *string
 	CalendarID *string
 }
 
@@ -52,15 +55,16 @@ type EventPatch struct {
 	Repeat     *string
 	Until      Optional[string]
 	Checkable  *bool
+	Color      Optional[string]
 	CalendarID Optional[string]
 }
 
 const eventColumns = `id::text, title, day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes,
-	repeat, until::text, checkable, checks::text[], calendar_id::text, owner_id::text`
+	repeat, until::text, checkable, checks::text[], color, calendar_id::text, owner_id::text`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.CalendarID, &e.OwnerID)
+	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks, &e.Color, &e.CalendarID, &e.OwnerID)
 	return e, err
 }
 
@@ -122,9 +126,13 @@ func (s *Store) CreateEvent(ctx context.Context, sc Scope, in NewEvent) (Event, 
 	if err := checkUntil(repeat, in.Day, in.Until); err != nil {
 		return Event{}, err
 	}
-	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable, calendar_id)
-		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13) RETURNING `+eventColumns,
-		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes, repeat, in.Until, in.Checkable, in.CalendarID))
+	color, err := optionalColor(in.Color)
+	if err != nil {
+		return Event{}, err
+	}
+	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable, color, calendar_id)
+		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12, $13, $14) RETURNING `+eventColumns,
+		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes, repeat, in.Until, in.Checkable, color, in.CalendarID))
 	return e, mapErr(err, "", "the area or the calendar doesn't exist")
 }
 
@@ -182,6 +190,13 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	}
 	if patch.Checkable != nil {
 		u.set("checkable", *patch.Checkable)
+	}
+	if patch.Color.Set {
+		color, err := optionalColor(patch.Color.Value)
+		if err != nil {
+			return Event{}, err
+		}
+		u.set("color", color)
 	}
 	if patch.CalendarID.Set {
 		u.set("calendar_id", patch.CalendarID.Value)

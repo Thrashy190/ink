@@ -144,6 +144,20 @@ func TestEvents(t *testing.T) {
 	if err != nil || !checkable.Checkable {
 		t.Errorf("making an event checkable from the dialog: %v, checkable %v", err, checkable.Checkable)
 	}
+
+	// An event's own colour, or none to take its area's
+	pink := " #D4707F"
+	colored := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Dentist", Day: "2026-12-09", Color: &pink}))
+	if colored.Color == nil || *colored.Color != "#d4707f" {
+		t.Errorf("colour %v, want #d4707f", colored.Color)
+	}
+	if e := must[Event](t)(st.UpdateEvent(ctx, sc, colored.ID, EventPatch{Color: Optional[string]{Set: true}})); e.Color != nil {
+		t.Errorf("colour %v after taking it away", *e.Color)
+	}
+	red := "red"
+	if _, err := st.UpdateEvent(ctx, sc, colored.ID, EventPatch{Color: Optional[string]{Set: true, Value: &red}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a colour that is not one: %v", err)
+	}
 }
 
 func TestBoards(t *testing.T) {
