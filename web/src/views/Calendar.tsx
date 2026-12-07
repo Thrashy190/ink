@@ -301,14 +301,15 @@ function MonthGrid(props: {
   }, [days, items]);
   return (
     <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
-      <div className="grid grid-cols-7 border-b border-line">
+      {/* Every part keeps room for a scroll bar, so the columns line up whether or not each one scrolls */}
+      <div className="grid grid-cols-7 overflow-hidden border-b border-line [scrollbar-gutter:stable]">
         {weekOrder(weekStart).map((i) => WEEKDAY_NAMES[i - 1]).map((d) => (
           <div key={d} className={cx(ui.sectionTitle, "px-2 pb-2")}>
             {d}
           </div>
         ))}
       </div>
-      <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-y-auto border-l border-line">
+      <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-y-auto border-l border-line [scrollbar-gutter:stable]">
         {days.map((day) => {
           const it = items.get(day)!;
           const inMonth = day.startsWith(month);
@@ -610,7 +611,8 @@ function WeekGrid(props: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
-      <div className={cx("grid border-b border-line", cols)}>
+      {/* Every part keeps room for a scroll bar, so the days' columns line up whether or not each one scrolls */}
+      <div className={cx("grid overflow-hidden border-b border-line [scrollbar-gutter:stable]", cols)}>
         <span />
         {days.map((d) => (
           <button key={d} type="button" onClick={() => onSelect(d)} className={cx("flex items-center gap-2 px-2 pb-2 text-left", d === selected && "text-fg")}>
@@ -620,7 +622,7 @@ function WeekGrid(props: {
         ))}
       </div>
       {/* All-day: events without a time, those of several days in lanes across the week, then tasks and stories due */}
-      <div className={cx("grid max-h-40 overflow-y-auto border-b border-line", cols)}>
+      <div className={cx("grid max-h-40 overflow-y-auto border-b border-line [scrollbar-gutter:stable]", cols)}>
         <span className="pt-1.5 pr-2 text-right text-[11.5px] text-muted">all day</span>
         {days.map((d) => {
           const it = items.get(d)!;
@@ -658,7 +660,7 @@ function WeekGrid(props: {
         })}
       </div>
       {/* isolate keeps the events' stacking inside the grid, under dialogs */}
-      <div ref={scroller} className="isolate min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroller} className="isolate min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div ref={grid} className={cx("relative grid", cols, moving?.moved && "cursor-grabbing select-none")} style={{ height: HOUR * 24 }}>
           <div className="relative">
             {Array.from({ length: 23 }, (_, h) => (
