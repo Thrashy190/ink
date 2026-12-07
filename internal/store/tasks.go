@@ -132,20 +132,22 @@ func (s *Store) UpdateTask(ctx context.Context, sc Scope, id string, patch TaskP
 		}
 		u.set("day", *patch.Day)
 	}
+	once := false
 	if patch.Repeat != nil {
 		repeat, err := CleanRepeat(*patch.Repeat)
 		if err != nil {
 			return Task{}, err
 		}
 		u.set("repeat", repeat)
-		// A task becomes one kind or the other: what it remembered as the other kind no longer applies
-		if repeat == "" {
+		// A task becomes one kind or the other: what it remembered as the other kind no longer applies, a last day
+		// included, whatever came with it
+		if once = repeat == ""; once {
 			u.raw("checks = '{}', until = NULL")
 		} else {
 			u.raw("done_on = NULL")
 		}
 	}
-	if patch.Until.Set {
+	if patch.Until.Set && !once {
 		if v := patch.Until.Value; v != nil {
 			if err := validDay(*v); err != nil {
 				return Task{}, err

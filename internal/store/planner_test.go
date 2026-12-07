@@ -103,6 +103,12 @@ func TestTaskRules(t *testing.T) {
 	if len(task.Checks) != 0 || task.DoneOn != nil {
 		t.Errorf("checks %v, done %v after it stopped repeating", task.Checks, task.DoneOn)
 	}
+	// Turned off in the task's menu, repeating sends no last day with it
+	again, until := "daily", "2026-12-31"
+	must[Task](t)(st.UpdateTask(ctx, sc, task.ID, TaskPatch{Repeat: &again, Until: Optional[string]{Set: true, Value: &until}}))
+	if task, err := st.UpdateTask(ctx, sc, task.ID, TaskPatch{Repeat: &once, Until: Optional[string]{Set: true}}); err != nil || task.Until != nil {
+		t.Errorf("no longer repeating: %v, until %v", err, task.Until)
+	}
 	missing := "6f1c2a3e-8b4d-4c5e-9f60-718293a4b5c6"
 	if _, err := st.UpdateTask(ctx, sc, task.ID, TaskPatch{AreaID: Optional[string]{Set: true, Value: &missing}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an area that doesn't exist: err = %v, want invalid", err)
@@ -130,6 +136,13 @@ func TestEvents(t *testing.T) {
 	allDay := must[Event](t)(st.UpdateEvent(ctx, sc, standup.ID, EventPatch{Times: Optional[[2]string]{Set: true}}))
 	if allDay.Starts != nil || allDay.Ends != nil {
 		t.Errorf("times %v–%v after making it all day", allDay.Starts, allDay.Ends)
+	}
+
+	// The event dialog sends every field: no repeat and no last day, here to make it checkable
+	once, yes := "", true
+	checkable, err := st.UpdateEvent(ctx, sc, standup.ID, EventPatch{Repeat: &once, Until: Optional[string]{Set: true}, Checkable: &yes})
+	if err != nil || !checkable.Checkable {
+		t.Errorf("making an event checkable from the dialog: %v, checkable %v", err, checkable.Checkable)
 	}
 }
 

@@ -160,17 +160,19 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Notes != nil {
 		u.set("notes", *patch.Notes)
 	}
+	// What no longer repeats has no last day, whatever came with it
+	once := false
 	if patch.Repeat != nil {
 		repeat, err := CleanRepeat(*patch.Repeat)
 		if err != nil {
 			return Event{}, err
 		}
 		u.set("repeat", repeat)
-		if repeat == "" {
+		if once = repeat == ""; once {
 			u.raw("until = NULL")
 		}
 	}
-	if patch.Until.Set {
+	if patch.Until.Set && !once {
 		if v := patch.Until.Value; v != nil {
 			if err := validDay(*v); err != nil {
 				return Event{}, err
