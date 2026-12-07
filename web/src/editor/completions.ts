@@ -3,6 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { folderPath } from "../lib/folders";
 import { mentionable } from "../stores/people";
 import { useVault } from "../stores/vault";
+import { pickFiles } from "./files";
 import { isInCode } from "./livePreview";
 
 type InkCompletion = Completion & { glyph?: string };
@@ -182,7 +183,18 @@ export const SLASH_COMMANDS: SlashCommand[] = [
       (view) => startCompletion(view),
     ),
   },
-  { label: "Image", keywords: "image picture photo img", glyph: "▣", detail: "Image from a URL", section: INSERT, run: insertInline(() => "![](https://)", () => [4, 12]) },
+  {
+    label: "File",
+    keywords: "file attach attachment upload image picture photo pdf",
+    glyph: "⎘",
+    detail: "An image or a PDF from your computer",
+    section: INSERT,
+    run: (view, from, to) => {
+      view.dispatch({ changes: { from, to }, userEvent: "input.complete" });
+      pickFiles(view);
+    },
+  },
+  { label: "Image", keywords: "image picture photo img url", glyph: "▣", detail: "Image from a URL", section: INSERT, run: insertInline(() => "![](https://)", () => [4, 12]) },
   { label: "Date", keywords: "date today now", glyph: "◷", detail: "Today's date", section: INSERT, run: insertInline(today, (t) => t.length) },
 ];
 

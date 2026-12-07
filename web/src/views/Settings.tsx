@@ -1,0 +1,199 @@
+import { Plus, Trash } from "@phosphor-icons/react";
+import { useState } from "react";
+import { IconButton } from "../components/ui";
+import { folderPath } from "../lib/folders";
+import type { AttachmentPlace, VaultSettings } from "../lib/types";
+import { cx, ui } from "../lib/ui";
+import { useVault } from "../stores/vault";
+import { useOpenVault } from "../stores/vaults";
+
+const PLACES: { value: AttachmentPlace["where"]; label: string }[] = [
+  { value: "folder", label: "In one folder" },
+  { value: "same", label: "In the note's folder" },
+  { value: "subfolder", label: "In a folder inside the note's folder" },
+  { value: "root", label: "At the root of the vault" },
+];
+
+/** Settings: for the open vault, chosen by its owners; and for this browser. */
+export function SettingsView() {
+  const vault = useOpenVault();
+  const owner = vault?.role === "owner";
+  const settings = useVault((s) => s.settings);
+  const showFiles = useVault((s) => s.showAttachments);
+  const graph = useVault((s) => s.graph);
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={cx(ui.page, "max-w-[760px]")}>
+        <h1 className={ui.pageTitle}>Settings</h1>
+        <p className={ui.pageMeta}>{owner ? `For ${vault?.name}, and for you in it.` : `Chosen by the owners of ${vault?.name}; and yours, below.`}</p>
+
+        <Section title="Attachments" note={`Images (PNG, JPEG, GIF, WebP) and PDFs, up to ${settings.uploadMaxMB ?? 10} MB each. Drop or paste them in a note, or type /file. They show where they are written as ![[name]].`}>
+          <AttachmentSettings settings={settings} editable={owner} />
+        </Section>
+
+        <Section title="On this computer" note="Kept in this browser, for this vault.">
+          <Check label="Show attachments in the file tree" checked={showFiles} onChange={(v) => useVault.getState().setShowAttachments(v)} />
+          <Check label="Show attachments in the graph" checked={graph.showAttachments} onChange={(v) => useVault.getState().setGraph({ showAttachments: v })} />
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-10 border-t border-line pt-5" aria-label={title}>
+      <h2 className="font-serif text-[1.35rem] font-medium text-fg">{title}</h2>
+      {note && <p className="mt-1 text-[13.5px] text-muted">{note}</p>}
+      <div className="mt-4 grid gap-3">{children}</div>
+    </section>
+  );
+}
+
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-center gap-2.5 text-[14px] text-soft">
+      <input type="checkbox" className="size-4 accent-[var(--ink-brand)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
+/** Where a place puts files, as a phrase: "in Assets/Images". */
+function describe(p: AttachmentPlace): string {
+  switch (p.where) {
+    case "folder":
+      return `in the folder ${p.folder || "…"}`;
+    case "same":
+      return "in the note's folder";
+    case "subfolder":
+      return `in ${p.subfolder || "…"}, inside the note's folder`;
+    case "root":
+      return "at the root";
+  }
+}
+
+function PlaceFields({ place, onChange, disabled, label }: { place: AttachmentPlace; onChange: (p: AttachmentPlace) => void; disabled: boolean; label: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select aria-label={label} className={ui.select} value={place.where} disabled={disabled} onChange={(e) => onChange({ ...place, where: e.target.value as AttachmentPlace["where"] })}>
+        {PLACES.map((p) => (
+          <option key={p.value} value={p.value}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+      {place.where === "folder" && (
+        <input
+          aria-label="The folder, as a path"
+          className={cx(ui.inlineField, "w-56")}
+          placeholder="Attachments"
+          value={place.folder ?? ""}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...place, folder: e.target.value })}
+        />
+      )}
+      {place.where === "subfolder" && (
+        <input
+          aria-label="The folder's name"
+          className={cx(ui.inlineField, "w-56")}
+          placeholder="attachments"
+          value={place.subfolder ?? ""}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...place, subfolder: e.target.value })}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Where new attachments go, and the folders with a place of their own. */
+function AttachmentSettings({ settings, editable }: { settings: VaultSettings; editable: boolean }) {
+  const folders = useVault((s) => s.folders);
+  const [draft, setDraft] = useState(settings.attachments);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const rules = draft.rules ?? [];
+  const changed = JSON.stringify(draft) !== JSON.stringify(settings.attachments);
+  const pathOf = (id: string) => folderPath(id, folders).join(" / ") || "(a deleted folder)";
+  const free = Object.values(folders)
+    .filter((f) => !rules.some((r) => r.folderId === f.id))
+    .sort((a, b) => pathOf(a.id).localeCompare(pathOf(b.id)));
+
+  const save = async () => {
+    const err = await useVault.getState().setSettings({ attachments: draft });
+    setNote(err ? { text: err, error: true } : { text: "Saved." });
+  };
+
+  if (!editable) {
+    return (
+      <div className="grid gap-1 text-[14px] text-soft">
+        <p>New attachments go {describe(settings.attachments)}.</p>
+        {(settings.attachments.rules ?? []).map((r) => (
+          <p key={r.folderId}>
+            For notes in {pathOf(r.folderId)}: {describe(r)}.
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="grid gap-1.5">
+        <span className="text-[13px] text-muted">New attachments go</span>
+        <PlaceFields place={draft} label="Where new attachments go" disabled={false} onChange={(p) => setDraft({ ...draft, ...p })} />
+      </div>
+      <div className="grid gap-2">
+        <span className="text-[13px] text-muted">Folders with a place of their own (for the notes in them and in the folders inside; the nearest one wins)</span>
+        {rules.map((r, i) => (
+          <div key={r.folderId} className="flex flex-wrap items-center gap-2">
+            <span className="w-56 truncate text-[14px] text-soft" title={pathOf(r.folderId)}>
+              {pathOf(r.folderId)}
+            </span>
+            <PlaceFields
+              place={r}
+              label={`Where attachments go for notes in ${pathOf(r.folderId)}`}
+              disabled={false}
+              onChange={(p) => setDraft({ ...draft, rules: rules.map((x, j) => (j === i ? { ...x, ...p } : x)) })}
+            />
+            <IconButton icon={Trash} label={`Remove the rule for ${pathOf(r.folderId)}`} onClick={() => setDraft({ ...draft, rules: rules.filter((_, j) => j !== i) })} />
+          </div>
+        ))}
+        {free.length > 0 && (
+          <div className="flex items-center gap-2">
+            <Plus className="size-4 text-muted" />
+            <select
+              aria-label="Give a folder its own place"
+              className={ui.select}
+              value=""
+              onChange={(e) => e.target.value && setDraft({ ...draft, rules: [...rules, { folderId: e.target.value, where: "same" }] })}
+            >
+              <option value="">Give a folder its own place…</option>
+              {free.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {pathOf(f.id)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="button" className={ui.primary} disabled={!changed} onClick={() => void save()}>
+          Save
+        </button>
+        {changed && (
+          <button type="button" className={ui.quiet} onClick={() => setDraft(settings.attachments)}>
+            Undo changes
+          </button>
+        )}
+        {note && (
+          <span role="status" className={cx("text-[13.5px]", note.error ? "text-danger" : "text-accent")}>
+            {note.text}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}

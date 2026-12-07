@@ -1,11 +1,13 @@
+import { FilePdf, Image as ImageIcon } from "@phosphor-icons/react";
 import { useDeferredValue, useMemo, type ReactNode } from "react";
 import { editorBridge } from "../editor/bridge";
+import { isImage } from "../lib/attachments";
 import { buildGraphData } from "../lib/graph";
 import { linksTo } from "../lib/links";
 import { lineAround, parseHeadings, plainLine } from "../lib/markdown";
 import type { Note, PanelTab } from "../lib/types";
 import { cx, ui } from "../lib/ui";
-import { useActiveNote, useLinkIndex } from "../stores/selectors";
+import { currentFiles, useActiveNote, useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
 import { openGraphNode } from "../views/Graph";
 import { GraphCanvas } from "./GraphCanvas";
@@ -56,7 +58,11 @@ function Links({ note }: { note: Note }) {
     .sort((a, b) => a.title.localeCompare(b.title))
     .map((source) => ({ source, mentions: linksTo(source, note.title).slice(0, 3) }));
   const outgoing = [...(index.outgoing.get(note.id) ?? [])].map((id) => notes[id]).filter(Boolean);
-  const missing = [...(index.unresolved.get(note.id)?.values() ?? [])];
+  // Links to attachments are not notes to create: they open the file
+  const named = [...(index.unresolved.get(note.id)?.values() ?? [])];
+  const fileOf = (title: string) => currentFiles().get(title.toLowerCase());
+  const files = named.map(fileOf).filter((a) => !!a);
+  const missing = named.filter((title) => !fileOf(title));
 
   return (
     <>
@@ -83,11 +89,17 @@ function Links({ note }: { note: Note }) {
         ))}
       </Section>
 
-      <Section title="Links to" count={outgoing.length + missing.length}>
-        {outgoing.length + missing.length === 0 && <p className={ui.empty}>This note doesn't link anywhere.</p>}
+      <Section title="Links to" count={outgoing.length + files.length + missing.length}>
+        {outgoing.length + files.length + missing.length === 0 && <p className={ui.empty}>This note doesn't link anywhere.</p>}
         {outgoing.map((n) => (
           <button key={n.id} onClick={() => s.openNote(n.id)} className={ui.row}>
             <span className="truncate">{n.title}</span>
+          </button>
+        ))}
+        {files.map((a) => (
+          <button key={a.id} onClick={() => s.openAttachment(a.id)} className={ui.row}>
+            {isImage(a) ? <ImageIcon className="size-4 shrink-0 text-faint" /> : <FilePdf className="size-4 shrink-0 text-faint" />}
+            <span className="truncate">{a.name}</span>
           </button>
         ))}
         {missing.map((title) => (
@@ -120,7 +132,16 @@ function LocalGraph({ note }: { note: Note }) {
   const { index, notes } = useLinkIndex();
   const folders = useVault((s) => s.folders);
   const data = useMemo(
-    () => buildGraphData(Object.values(notes), folders, index, { showUnresolved: true, showOrphans: true, showTags: false, focusId: note.id, depth: 1 }),
+    () =>
+      buildGraphData(Object.values(notes), folders, index, {
+        showUnresolved: true,
+        showOrphans: true,
+        showTags: false,
+        attachments: Object.values(useVault.getState().attachments),
+        showAttachments: useVault.getState().graph.showAttachments,
+        focusId: note.id,
+        depth: 1,
+      }),
     [note.id, notes, folders, index],
   );
   return (

@@ -1,4 +1,4 @@
-import { CaretUpDown, ClockCounterClockwise, GearSix, Plus, Trash, UserMinus, UserPlus } from "@phosphor-icons/react";
+import { CaretUpDown, ClockCounterClockwise, Plus, SlidersHorizontal, Trash, UserMinus, UserPlus, UsersThree } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, vaults as vaultsApi } from "../lib/api";
@@ -34,7 +34,8 @@ export function VaultMenu() {
     ),
     "separator",
     { label: "New vault", icon: Plus, onSelect: () => setDialog("new") },
-    { label: "Vault settings", icon: GearSix, onSelect: () => setDialog("settings") },
+    { label: "Members and sharing", icon: UsersThree, onSelect: () => setDialog("settings") },
+    { label: "Settings", icon: SlidersHorizontal, onSelect: () => useVault.getState().go("settings") },
   ];
   if (vault.role === "owner") items.push({ label: "Activity", icon: ClockCounterClockwise, onSelect: () => useVault.getState().go("activity") });
 
@@ -154,7 +155,7 @@ function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }
   const candidates = (everyone.data ?? []).filter((p) => !inVault.has(p.id));
 
   return (
-    <Modal title="Vault settings" onClose={onClose} width={520}>
+    <Modal title="Members and sharing" onClose={onClose} width={520}>
       <Field label="Name">
         {owner ? (
           <div className="flex gap-2">

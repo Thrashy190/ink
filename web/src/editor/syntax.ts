@@ -1,5 +1,5 @@
 import { tags as t } from "@lezer/highlight";
-import type { MarkdownConfig } from "@lezer/markdown";
+import type { InlineContext, MarkdownConfig } from "@lezer/markdown";
 
 const OPEN = 91; // [
 const CLOSE = 93; // ]
@@ -7,25 +7,39 @@ const NEWLINE = 10;
 const HASH = 35; // #
 const PAREN = 40; // (
 
-/** [[Note]], [[Note#Heading]] and [[Note|alias]] as WikiLink nodes with WikiLinkMark children. */
+/** Parses [[...]] at pos into a WikiLink node with WikiLinkMark children; -1 when there is none. */
+function wikiLink(cx: InlineContext, pos: number): number {
+  if (cx.char(pos) !== OPEN || cx.char(pos + 1) !== OPEN) return -1;
+  for (let i = pos + 2; i < cx.end; i++) {
+    const c = cx.char(i);
+    if (c === NEWLINE || c === OPEN) return -1;
+    if (c === CLOSE) {
+      if (cx.char(i + 1) !== CLOSE || i === pos + 2) return -1;
+      return cx.addElement(cx.elt("WikiLink", pos, i + 2, [cx.elt("WikiLinkMark", pos, pos + 2), cx.elt("WikiLinkMark", i, i + 2)]));
+    }
+  }
+  return -1;
+}
+
+const BANG = 33; // !
+
+/** [[Note]], [[Note#Heading]] and [[Note|alias]] as WikiLink nodes with WikiLinkMark children; and ![[file]], an
+ * embed: the same node after a "!" that stays plain text (Markdown would read "![" as the start of an image). */
 export const WikiLinkSyntax: MarkdownConfig = {
   defineNodes: [{ name: "WikiLink" }, { name: "WikiLinkMark", style: t.processingInstruction }],
   parseInline: [
     {
+      name: "WikiEmbed",
+      before: "Image",
+      parse(cx, next, pos) {
+        if (next !== BANG) return -1;
+        return wikiLink(cx, pos + 1);
+      },
+    },
+    {
       name: "WikiLink",
       before: "Link",
-      parse(cx, next, pos) {
-        if (next !== OPEN || cx.char(pos + 1) !== OPEN) return -1;
-        for (let i = pos + 2; i < cx.end; i++) {
-          const c = cx.char(i);
-          if (c === NEWLINE || c === OPEN) return -1;
-          if (c === CLOSE) {
-            if (cx.char(i + 1) !== CLOSE || i === pos + 2) return -1;
-            return cx.addElement(cx.elt("WikiLink", pos, i + 2, [cx.elt("WikiLinkMark", pos, pos + 2), cx.elt("WikiLinkMark", i, i + 2)]));
-          }
-        }
-        return -1;
-      },
+      parse: (cx, next, pos) => (next === OPEN ? wikiLink(cx, pos) : -1),
     },
   ],
 };

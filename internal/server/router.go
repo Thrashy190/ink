@@ -19,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/Thrashy190/ink/internal/files"
 	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 )
@@ -55,6 +56,12 @@ type Store interface {
 
 	Tree(ctx context.Context, sc store.Scope) (store.Tree, error)
 	Note(ctx context.Context, sc store.Scope, id string) (store.Note, error)
+	Attachment(ctx context.Context, sc store.Scope, id string) (store.Attachment, error)
+	CreateAttachment(ctx context.Context, sc store.Scope, in store.NewAttachment) (store.Attachment, error)
+	UpdateAttachment(ctx context.Context, sc store.Scope, id string, p store.AttachmentPatch) (store.Attachment, []store.Note, error)
+	DeleteAttachment(ctx context.Context, sc store.Scope, id string) error
+	VaultSettings(ctx context.Context, sc store.Scope) (store.VaultSettings, error)
+	SetVaultSettings(ctx context.Context, sc store.Scope, v store.VaultSettings) (store.VaultSettings, error)
 	Folder(ctx context.Context, sc store.Scope, id string) (store.Folder, error)
 	CreateNote(ctx context.Context, sc store.Scope, in store.NewNote) (store.Note, error)
 	UpdateNote(ctx context.Context, sc store.Scope, id string, patch store.NotePatch) (store.Note, []store.Note, error)
@@ -126,8 +133,8 @@ type Store interface {
 const maxBodyBytes = 8 << 20
 
 // NewRouter serves the API and, when web is not nil, the web app. Everything but the health check and signing in
-// needs a session. hub keeps the browsers with a vault open in step (live.go).
-func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
+// needs a session. hub keeps the browsers with a vault open in step (live.go); fs keeps attachments' files.
+func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// Gin believes every X-Forwarded-For by default; only the proxies named in INK_TRUSTED_PROXIES are believed here
@@ -136,11 +143,14 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	}
 	r.Use(gin.Recovery(), secure())
 
-	h := &handlers{store: st, hub: hub, publicURL: a.Settings().PublicURL}
+	h := &handlers{store: st, hub: hub, files: fs, uploadMax: a.cfg.UploadMax, publicURL: a.Settings().PublicURL}
+	if h.uploadMax == 0 {
+		h.uploadMax = 10 << 20
+	}
 	h.mentions = &mentions{h: h, pending: map[string]*pendingMentions{}}
 	hub.OnSave = h.noteSaved
 	a.hub = hub
-	open := r.Group("/api", logRequests(), limitBody(), noStore())
+	open := r.Group("/api", logRequests(), limitBody(h.uploadMax), noStore())
 	open.GET("/health", h.health)
 	open.GET("/session", a.session)
 	open.POST("/setup/check", a.setupCheck)
@@ -155,7 +165,7 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	sso.GET("/login", a.ssoLogin)
 	sso.GET("/callback", a.ssoCallback)
 
-	api := r.Group("/api", logRequests(), limitBody(), noStore(), a.requireUser)
+	api := r.Group("/api", logRequests(), limitBody(h.uploadMax), noStore(), a.requireUser)
 	api.GET("/me", a.me)
 	api.PATCH("/me", a.updateMe)
 	api.POST("/me/password", a.changePassword)
@@ -195,6 +205,10 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	v.POST("/notes/:id/versions/:version/restore", requireRole(store.RoleOwner), validID, h.restoreVersion)
 	v.POST("/notes/:id/undelete", requireRole(store.RoleOwner), validID, h.undelete)
 
+	v.GET("/settings", h.vaultSettings)
+	v.PUT("/settings", requireRole(store.RoleOwner), h.setVaultSettings)
+	v.GET("/attachments/:id/file", validID, h.attachmentFile)
+
 	v.GET("/tree", h.tree)
 	v.GET("/search", h.search)
 	v.GET("/live", h.live)
@@ -208,6 +222,9 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	w.POST("/folders", h.createFolder)
 	w.PATCH("/folders/:id", validID, h.updateFolder)
 	w.DELETE("/folders/:id", validID, h.deleteFolder)
+	w.POST("/attachments", h.uploadAttachment)
+	w.PATCH("/attachments/:id", validID, h.updateAttachment)
+	w.DELETE("/attachments/:id", validID, h.deleteAttachment)
 
 	// Areas, tasks, events and boards are each member's own, whatever their role
 	h.plannerRoutes(v)
@@ -304,9 +321,15 @@ func logRequests() gin.HandlerFunc {
 	}
 }
 
-func limitBody() gin.HandlerFunc {
+// limitBody caps request bodies at maxBodyBytes, or, for an upload, at the largest attachment accepted and some room
+// for the form around it.
+func limitBody(upload int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+		max := int64(maxBodyBytes)
+		if c.Request.Method == http.MethodPost && strings.HasSuffix(c.Request.URL.Path, "/attachments") {
+			max = upload + 1<<20
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)
 		c.Next()
 	}
 }

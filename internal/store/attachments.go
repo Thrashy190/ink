@@ -1,0 +1,231 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Thrashy190/ink/internal/markdown"
+)
+
+// Attachment is an image or a PDF in a vault's tree. Its file is on disk (internal/files).
+type Attachment struct {
+	ID        string    `json:"id"`
+	FolderID  *string   `json:"folderId"`
+	Name      string    `json:"name"`
+	Mime      string    `json:"mime"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type NewAttachment struct {
+	ID        string
+	FolderID  *string
+	Name      string
+	Mime      string
+	Size      int64
+	CreatedBy string
+}
+
+const attachmentColumns = `id::text, folder_id::text, name, mime, size, created_at`
+
+func scanAttachment(row pgx.Row) (Attachment, error) {
+	var a Attachment
+	err := row.Scan(&a.ID, &a.FolderID, &a.Name, &a.Mime, &a.Size, &a.CreatedAt)
+	return a, err
+}
+
+// fileExt matches the extensions attachments are known by, so "scan.jpeg" becomes "scan.jpg", not "scan.jpeg.jpg".
+var fileExt = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp|pdf)$`)
+
+// CleanFileName keeps a file's name as a title is kept, with the extension its type calls for.
+func CleanFileName(name, ext string) string {
+	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
+	base = markdown.CleanTitle(fileExt.ReplaceAllString(base, ""))
+	if base == "" || base == "." {
+		base = "file"
+	}
+	if r := []rune(base); len(r) > 150 {
+		base = string(r[:150])
+	}
+	return base + ext
+}
+
+func (s *Store) Attachments(ctx context.Context, sc Scope) ([]Attachment, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+attachmentColumns+` FROM attachments WHERE vault_id = $1 ORDER BY lower(name)`, sc.VaultID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Attachment, error) { return scanAttachment(r) })
+}
+
+func (s *Store) Attachment(ctx context.Context, sc Scope, id string) (Attachment, error) {
+	a, err := scanAttachment(s.pool.QueryRow(ctx, `SELECT `+attachmentColumns+` FROM attachments WHERE id = $1 AND vault_id = $2`, id, sc.VaultID))
+	return a, orNotFound(err, "attachment")
+}
+
+// CreateAttachment records an attachment whose file is saved. A name taken in the vault gets a number: "photo 2.png".
+func (s *Store) CreateAttachment(ctx context.Context, sc Scope, in NewAttachment) (Attachment, error) {
+	ext := path.Ext(in.Name)
+	base := strings.TrimSuffix(in.Name, ext)
+	var by *string
+	if in.CreatedBy != "" {
+		by = &in.CreatedBy
+	}
+	for i := 1; i < 1000; i++ {
+		name := in.Name
+		if i > 1 {
+			name = fmt.Sprintf("%s %d%s", base, i, ext)
+		}
+		a, err := scanAttachment(s.pool.QueryRow(ctx, `INSERT INTO attachments (id, vault_id, folder_id, name, mime, size, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+attachmentColumns, in.ID, sc.VaultID, in.FolderID, name, in.Mime, in.Size, by))
+		if err == nil {
+			return a, nil
+		}
+		if !isPgCode(err, "23505") || strings.Contains(err.Error(), "_pkey") {
+			return Attachment{}, mapErr(err, "", "the folder doesn't exist")
+		}
+	}
+	return Attachment{}, conflict("no free name for the file")
+}
+
+// AttachmentPatch renames or moves an attachment. Move applies FolderID, where nil means the root.
+type AttachmentPatch struct {
+	Name     *string
+	Move     bool
+	FolderID *string
+}
+
+// UpdateAttachment renames or moves an attachment. Renaming rewrites the links and embeds that name it, in one
+// transaction, and returns the notes it changed; the extension stays.
+func (s *Store) UpdateAttachment(ctx context.Context, sc Scope, id string, p AttachmentPatch) (Attachment, []Note, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Attachment{}, nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	current, err := scanAttachment(tx.QueryRow(ctx, `SELECT `+attachmentColumns+` FROM attachments WHERE id = $1 AND vault_id = $2 FOR UPDATE`, id, sc.VaultID))
+	if err != nil {
+		return Attachment{}, nil, orNotFound(err, "attachment")
+	}
+	if p.Move {
+		if _, err := tx.Exec(ctx, `UPDATE attachments SET folder_id = $2 WHERE id = $1`, id, p.FolderID); err != nil {
+			return Attachment{}, nil, mapErr(err, "", "the folder doesn't exist")
+		}
+	}
+	var changed []Note
+	if p.Name != nil {
+		name := CleanFileName(*p.Name, path.Ext(current.Name))
+		if name != current.Name {
+			if _, err := tx.Exec(ctx, `UPDATE attachments SET name = $2 WHERE id = $1`, id, name); err != nil {
+				return Attachment{}, nil, mapErr(err, fmt.Sprintf("a file named %q already exists", name), "")
+			}
+			if changed, err = rewriteLinks(ctx, tx, sc, "", current.Name, name); err != nil {
+				return Attachment{}, nil, err
+			}
+		}
+	}
+	a, err := scanAttachment(tx.QueryRow(ctx, `SELECT `+attachmentColumns+` FROM attachments WHERE id = $1`, id))
+	if err != nil {
+		return Attachment{}, nil, err
+	}
+	return a, changed, tx.Commit(ctx)
+}
+
+func (s *Store) DeleteAttachment(ctx context.Context, sc Scope, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM attachments WHERE id = $1 AND vault_id = $2`, id, sc.VaultID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return notFound("attachment not found")
+	}
+	return nil
+}
+
+// AttachmentExists says whether an attachment is still in its vault, for sweeping files left on disk.
+func (s *Store) AttachmentExists(ctx context.Context, vaultID, id string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE id = $1 AND vault_id = $2)`, id, vaultID).Scan(&ok)
+	return ok, err
+}
+
+// VaultSettings are what a vault's owners choose for it.
+type VaultSettings struct {
+	Attachments AttachmentPlace `json:"attachments"`
+}
+
+// AttachmentPlace says where new attachments go: "root"; "same" (the note's folder); "subfolder" (a folder named
+// Subfolder inside the note's folder); or "folder" (the folder at path Folder, such as "Attachments" or
+// "Assets/Images"). Rules give some folders a place of their own: the one nearest the note wins.
+type AttachmentPlace struct {
+	Where     string       `json:"where"`
+	Subfolder string       `json:"subfolder,omitempty"`
+	Folder    string       `json:"folder,omitempty"`
+	Rules     []FolderRule `json:"rules,omitempty"`
+}
+
+type FolderRule struct {
+	FolderID  string `json:"folderId"`
+	Where     string `json:"where"`
+	Subfolder string `json:"subfolder,omitempty"`
+	Folder    string `json:"folder,omitempty"`
+}
+
+// DefaultSettings are a vault's settings until its owners change them: attachments in a folder called Attachments.
+var DefaultSettings = VaultSettings{Attachments: AttachmentPlace{Where: "folder", Folder: "Attachments", Subfolder: "attachments"}}
+
+func validPlace(where, subfolder, folder string) error {
+	switch where {
+	case "root", "same":
+	case "subfolder":
+		if strings.TrimSpace(subfolder) == "" {
+			return invalid("name the subfolder attachments go in")
+		}
+	case "folder":
+		if strings.Trim(strings.TrimSpace(folder), "/") == "" {
+			return invalid("name the folder attachments go in")
+		}
+	default:
+		return invalid("attachments go to root, same, subfolder or folder")
+	}
+	return nil
+}
+
+func (s *Store) VaultSettings(ctx context.Context, sc Scope) (VaultSettings, error) {
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT settings FROM vaults WHERE id = $1`, sc.VaultID).Scan(&raw); err != nil {
+		return VaultSettings{}, orNotFound(err, "vault")
+	}
+	out := DefaultSettings
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return DefaultSettings, nil
+	}
+	if out.Attachments.Where == "" {
+		out.Attachments = DefaultSettings.Attachments
+	}
+	return out, nil
+}
+
+func (s *Store) SetVaultSettings(ctx context.Context, sc Scope, v VaultSettings) (VaultSettings, error) {
+	a := v.Attachments
+	if err := validPlace(a.Where, a.Subfolder, a.Folder); err != nil {
+		return VaultSettings{}, err
+	}
+	for _, r := range a.Rules {
+		if err := validPlace(r.Where, r.Subfolder, r.Folder); err != nil {
+			return VaultSettings{}, err
+		}
+	}
+	raw, _ := json.Marshal(v)
+	if _, err := s.pool.Exec(ctx, `UPDATE vaults SET settings = $2, updated_at = now() WHERE id = $1`, sc.VaultID, raw); err != nil {
+		return VaultSettings{}, err
+	}
+	return v, nil
+}

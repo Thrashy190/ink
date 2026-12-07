@@ -1,4 +1,6 @@
 import { type EditorView, WidgetType } from "@codemirror/view";
+import { attachmentUrl } from "../lib/api";
+import { formatSize } from "../lib/attachments";
 import { parseWikiLinkInner } from "../lib/markdown";
 
 export class BulletWidget extends WidgetType {
@@ -75,6 +77,41 @@ export class ImageWidget extends WidgetType {
     });
     wrap.appendChild(img);
     return wrap;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/** A PDF in a note: its name and size, opening it in a new tab when clicked. */
+export class FileCardWidget extends WidgetType {
+  constructor(
+    readonly id: string,
+    readonly name: string,
+    readonly size: number,
+  ) {
+    super();
+  }
+  eq(other: FileCardWidget) {
+    return other.id === this.id && other.name === this.name;
+  }
+  toDOM() {
+    const card = document.createElement("a");
+    card.className = "cm-md-file";
+    card.href = attachmentUrl(this.id);
+    card.target = "_blank";
+    card.rel = "noopener";
+    const kind = document.createElement("span");
+    kind.className = "cm-md-file-kind";
+    kind.textContent = "PDF";
+    const name = document.createElement("span");
+    name.className = "cm-md-file-name";
+    name.textContent = this.name;
+    const size = document.createElement("span");
+    size.className = "cm-md-file-size";
+    size.textContent = formatSize(this.size);
+    card.append(kind, name, size);
+    return card;
   }
   ignoreEvent() {
     return false;

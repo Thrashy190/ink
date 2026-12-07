@@ -7,7 +7,9 @@ import { NotePane } from "./views/Note";
 import { TodayView } from "./views/Today";
 import { SessionExpired, SetupView, SignedOutView, SignInView, WelcomeView } from "./views/Auth";
 import { ActivityView } from "./views/Activity";
+import { SettingsView } from "./views/Settings";
 import { PeopleView } from "./views/People";
+import { ImageViewer } from "./components/ImageViewer";
 import { QuickSwitcher } from "./components/QuickSwitcher";
 import { TaskDialogHost } from "./components/TaskItem";
 import { RightPanel } from "./components/RightPanel";
@@ -119,6 +121,8 @@ function VaultWorkspace() {
           <PeopleView />
         ) : view === "activity" ? (
           <ActivityView />
+        ) : view === "settings" ? (
+          <SettingsView />
         ) : (
           <NotePane />
         )}
@@ -126,6 +130,7 @@ function VaultWorkspace() {
       {view === "editor" && rightPanelOpen && hasNote && <RightPanel />}
       {switcherOpen && <QuickSwitcher />}
       <TaskDialogHost />
+      <ImageViewer />
       <Toasts />
       {expired && session && <SessionExpired info={session} />}
     </div>

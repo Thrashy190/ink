@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { editingNoteId, flushEditor, forgetKeptStates } from "../editor/sync";
-import { api, errorMessage } from "../lib/api";
+import { api, attachmentUrl, errorMessage } from "../lib/api";
 import { ancestorsOf, folderWithDescendants, newId } from "../lib/folders";
 import { buildTitleIndex } from "../lib/links";
 import { sanitizeFolderName, sanitizeTitle, titleKey } from "../lib/markdown";
-import type { Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, VaultRole } from "../lib/types";
+import { isImage, placeFor } from "../lib/attachments";
+import type { Attachment, Folder, GraphSettings, GuestAccess, MainView, Note, PanelTab, SaveState, SidebarTab, VaultRole, VaultSettings } from "../lib/types";
 
 type Status = "loading" | "ready" | "error";
 
@@ -17,7 +18,7 @@ export interface Toast {
 export type FocusTarget = "title" | "editor";
 
 /** What is chosen in the file tree: new notes and folders go there. */
-export type TreeSelection = { kind: "folder" | "note"; id: string } | null;
+export type TreeSelection = { kind: "folder" | "note" | "file"; id: string } | null;
 
 interface VaultState {
   // Data, loaded from the API
@@ -25,6 +26,9 @@ interface VaultState {
   loadError: string | null;
   notes: Record<string, Note>;
   folders: Record<string, Folder>;
+  attachments: Record<string, Attachment>;
+  /** The open vault's settings, chosen by its owners. */
+  settings: VaultSettings;
   /** Goes up whenever notes or folders are created, renamed, moved or deleted (not on typing). */
   structureVersion: number;
   saveState: SaveState;
@@ -48,6 +52,8 @@ interface VaultState {
   rightPanelOpen: boolean;
   rightPanelTab: PanelTab;
   graph: GraphSettings;
+  /** Whether attachments show in the file tree. */
+  showAttachments: boolean;
 
   // Session only
   treeSelection: TreeSelection;
@@ -60,6 +66,8 @@ interface VaultState {
   focusStoryId: string | null;
   /** The task whose details dialog is open. It stays open even if a change moves the task off the list. */
   editingTaskId: string | null;
+  /** The image shown over the app. */
+  viewingImageId: string | null;
   toasts: Toast[];
 
   load(): Promise<void>;
@@ -77,6 +85,19 @@ interface VaultState {
   upsertFolder(folder: Folder): void;
   removeNote(id: string): void;
   removeFolder(id: string): void;
+  upsertAttachment(a: Attachment): void;
+  removeAttachment(id: string): void;
+
+  /** Uploads images and PDFs where the vault's settings put them for the note (or the folder chosen in the tree);
+   * resolves to the ones uploaded. */
+  uploadFiles(files: File[], noteId?: string | null): Promise<Attachment[]>;
+  /** Uploads files into a folder (null: the root), as dropping them on it in the tree does. */
+  uploadInto(files: File[], folderId: string | null): Promise<void>;
+  renameAttachment(id: string, name: string): Promise<string | null>;
+  moveAttachment(id: string, folderId: string | null): Promise<void>;
+  deleteAttachment(id: string): Promise<void>;
+  setSettings(settings: VaultSettings): Promise<string | null>;
+  setShowAttachments(show: boolean): void;
   /** Resolves to an error message, or null when the rename worked. */
   renameNote(id: string, title: string): Promise<string | null>;
   moveNote(id: string, folderId: string | null): Promise<void>;
@@ -87,8 +108,11 @@ interface VaultState {
   deleteFolder(id: string): Promise<void>;
 
   openNote(id: string): void;
-  /** Opens the note a [[link]] points to, creating it when it doesn't exist yet. */
+  /** Opens the note a [[link]] points to (or the attachment it names), creating the note when it doesn't exist yet. */
   openByTitle(title: string, fromNoteId?: string | null): Promise<void>;
+  /** Shows an image over the app, or opens a PDF in a new tab. */
+  openAttachment(id: string): void;
+  closeImage(): void;
   goBack(): void;
   goForward(): void;
   /** Opens a place and adds it to the back/forward history. */
@@ -123,6 +147,7 @@ const defaultGraph: GraphSettings = {
   showOrphans: true,
   showTags: false,
   colorByFolder: true,
+  showAttachments: false,
   repel: 180,
   linkDistance: 70,
 };
@@ -133,6 +158,8 @@ const initialData = {
   loadError: null,
   notes: {},
   folders: {},
+  attachments: {},
+  settings: { attachments: { where: "folder" as const, folder: "Attachments" } },
   saveState: "saved" as SaveState,
   treeSelection: null,
   history: [],
@@ -142,6 +169,7 @@ const initialData = {
   switcherOpen: false,
   focusStoryId: null,
   editingTaskId: null,
+  viewingImageId: null,
 };
 
 const defaultLayout = {
@@ -155,6 +183,7 @@ const defaultLayout = {
   rightPanelOpen: true,
   rightPanelTab: "links" as PanelTab,
   graph: defaultGraph,
+  showAttachments: true,
 };
 
 export const readOnly = "You can read this, not change it";
@@ -196,7 +225,7 @@ export const placeExists = (place: Place, notes: Record<string, Note>) => !place
 function placeState(place: Place, notes: Record<string, Note>): Partial<VaultState> | null {
   if (place.startsWith("note:")) return notes[place.slice(5)] ? { view: "editor", activeNoteId: place.slice(5) } : null;
   if (place.startsWith("board:")) return { view: "board", activeBoardId: place.slice(6) };
-  if (place === "today" || place === "calendar" || place === "graph" || place === "people" || place === "activity") return { view: place };
+  if (place === "today" || place === "calendar" || place === "graph" || place === "people" || place === "activity" || place === "settings") return { view: place };
   return null;
 }
 
@@ -290,6 +319,8 @@ export const useVault = create<VaultState>()(
         loadError: null,
         notes: {},
         folders: {},
+        attachments: {},
+        settings: initialData.settings,
         structureVersion: 0,
         saveState: "saved",
         role: "owner",
@@ -307,6 +338,7 @@ export const useVault = create<VaultState>()(
         rightPanelOpen: true,
         rightPanelTab: "links",
         graph: defaultGraph,
+        showAttachments: true,
 
         treeSelection: null,
         history: [],
@@ -316,6 +348,7 @@ export const useVault = create<VaultState>()(
         switcherOpen: false,
         focusStoryId: null,
         editingTaskId: null,
+        viewingImageId: null,
         toasts: [],
 
         load() {
@@ -323,7 +356,7 @@ export const useVault = create<VaultState>()(
             const still = sameVault();
             set({ status: "loading", loadError: null });
             try {
-              const vault = await api.tree();
+              const [vault, settings] = await Promise.all([api.tree(), api.settings().catch(() => null)]);
               if (!still()) return;
               const notes = byId(vault.notes);
               const folders = byId(vault.folders);
@@ -337,6 +370,8 @@ export const useVault = create<VaultState>()(
                 folders,
                 guest: vault.access ?? null,
                 shared: Object.fromEntries(vault.shared.map((id) => [id, true as const])),
+                attachments: byId(vault.attachments),
+                settings: settings ?? s.settings,
                 structureVersion: s.structureVersion + 1,
                 activeNoteId: active,
                 ...startingPlace(s.view, active, s.activeBoardId),
@@ -367,6 +402,7 @@ export const useVault = create<VaultState>()(
           const gone = Object.keys(get().notes).filter((id) => !incoming[id]);
           set({
             folders: byId(vault.folders),
+            attachments: byId(vault.attachments),
             guest: vault.access ?? null,
             shared: Object.fromEntries(vault.shared.map((id) => [id, true as const])),
           });
@@ -419,6 +455,115 @@ export const useVault = create<VaultState>()(
         upsertNote: (note) => mergeNotes([note]),
         upsertFolder: (folder) => set((s) => ({ folders: { ...s.folders, [folder.id]: folder }, structureVersion: s.structureVersion + 1 })),
         removeNote: (id) => get().notes[id] && forget([id]),
+        upsertAttachment: (a) => set((s) => ({ attachments: { ...s.attachments, [a.id]: a }, structureVersion: s.structureVersion + 1 })),
+        removeAttachment: (id) =>
+          set((s) => {
+            const attachments = { ...s.attachments };
+            delete attachments[id];
+            return { attachments, structureVersion: s.structureVersion + 1 };
+          }),
+
+        async uploadFiles(files, noteId) {
+          const s = get();
+          const fromNote = noteId ? (s.notes[noteId]?.folderId ?? null) : currentFolderId();
+          let { parentId, path } = placeFor(fromNote, s.settings, s.folders);
+          // A guest can only put files in a folder shared with them to edit: the note's own, if the vault's choice is not
+          if (s.guest && !mayCreateIn(parentId)) {
+            parentId = fromNote;
+            path = [];
+          }
+          if (!mayCreateIn(parentId)) {
+            get().toast(get().guest ? chooseShared : readOnly);
+            return [];
+          }
+          // The folders on the way, made when missing
+          for (const name of path) {
+            const existing = Object.values(get().folders).find((f) => f.parentId === parentId && f.name.toLowerCase() === name.toLowerCase());
+            const folder = existing ?? (await get().createFolder(name, parentId));
+            if (!folder) return [];
+            parentId = folder.id;
+          }
+          const still = sameVault();
+          const uploaded: Attachment[] = [];
+          for (const file of files) {
+            try {
+              const a = await api.upload(file, parentId);
+              if (!still()) return uploaded;
+              get().upsertAttachment(a);
+              uploaded.push(a);
+            } catch (err) {
+              fail(err);
+            }
+          }
+          expandTo(parentId);
+          return uploaded;
+        },
+
+        async uploadInto(files, folderId) {
+          if (!mayCreateIn(folderId)) return get().toast(get().guest ? chooseShared : readOnly);
+          const still = sameVault();
+          for (const file of files) {
+            try {
+              const a = await api.upload(file, folderId);
+              if (!still()) return;
+              get().upsertAttachment(a);
+            } catch (err) {
+              fail(err);
+            }
+          }
+          expandTo(folderId);
+        },
+
+        async renameAttachment(id, name) {
+          const a = get().attachments[id];
+          if (!a || !mayCreateIn(a.folderId)) return readOnly;
+          if (!name.trim()) return "The name can't be empty";
+          await flushEditor();
+          try {
+            const res = await api.updateAttachment(id, { name });
+            get().upsertAttachment(res.attachment);
+            mergeNotes(res.updated);
+            return null;
+          } catch (err) {
+            return errorMessage(err);
+          }
+        },
+
+        async moveAttachment(id, folderId) {
+          const a = get().attachments[id];
+          if (!a || a.folderId === folderId) return;
+          if (!mayCreateIn(a.folderId) || !mayCreateIn(folderId)) return get().toast(readOnly);
+          try {
+            const res = await api.updateAttachment(id, { folderId });
+            get().upsertAttachment(res.attachment);
+            expandTo(folderId);
+          } catch (err) {
+            fail(err);
+          }
+        },
+
+        async deleteAttachment(id) {
+          const a = get().attachments[id];
+          if (!a || !mayCreateIn(a.folderId)) return get().toast(readOnly);
+          try {
+            await api.deleteAttachment(id);
+            get().removeAttachment(id);
+          } catch (err) {
+            fail(err);
+          }
+        },
+
+        async setSettings(settings) {
+          try {
+            const saved = await api.setSettings(settings);
+            set((s) => ({ settings: { ...saved, uploadMaxMB: s.settings.uploadMaxMB } }));
+            return null;
+          } catch (err) {
+            return errorMessage(err);
+          }
+        },
+        setShowAttachments: (showAttachments) => set((s) => ({ showAttachments, structureVersion: s.structureVersion + 1 })),
+
         removeFolder(id) {
           const removed = folderWithDescendants(id, get().folders);
           if (!get().folders[id]) return;
@@ -428,6 +573,7 @@ export const useVault = create<VaultState>()(
               .map((n) => n.id),
             [...removed],
           );
+          set((s) => ({ attachments: Object.fromEntries(Object.entries(s.attachments).filter(([, a]) => !a.folderId || !removed.has(a.folderId))) }));
         },
 
         async renameNote(id, raw) {
@@ -559,9 +705,10 @@ export const useVault = create<VaultState>()(
             const notes = { ...s.notes };
             removed.forEach((fid) => delete folders[fid]);
             notesInside.forEach((n) => delete notes[n.id]);
+            const attachments = Object.fromEntries(Object.entries(s.attachments).filter(([, a]) => !a.folderId || !removed.has(a.folderId)));
             const history = s.history.filter((h) => placeExists(h, notes));
             const activeNoteId = s.activeNoteId && notes[s.activeNoteId] ? s.activeNoteId : lastNote(history);
-            return { folders, notes, history, historyIndex: history.length - 1, activeNoteId, structureVersion: s.structureVersion + 1 };
+            return { folders, notes, attachments, history, historyIndex: history.length - 1, activeNoteId, structureVersion: s.structureVersion + 1 };
           });
         },
 
@@ -581,6 +728,14 @@ export const useVault = create<VaultState>()(
           if (history.at(-1) !== place) history.push(place);
           set({ ...next, history, historyIndex: history.length - 1 });
         },
+
+        openAttachment(id) {
+          const a = get().attachments[id];
+          if (!a) return;
+          if (isImage(a)) set({ viewingImageId: id });
+          else window.open(attachmentUrl(id), "_blank", "noopener");
+        },
+        closeImage: () => set({ viewingImageId: null }),
 
         openBoard: (id) => get().go(boardPlace(id)),
         editTask: (editingTaskId) => set({ editingTaskId }),
@@ -605,6 +760,8 @@ export const useVault = create<VaultState>()(
         async openByTitle(title, fromNoteId) {
           const existing = buildTitleIndex(Object.values(get().notes)).get(titleKey(title));
           if (existing) return get().openNote(existing.id);
+          const file = Object.values(get().attachments).find((a) => a.name.toLowerCase() === title.toLowerCase());
+          if (file) return get().openAttachment(file.id);
           if (!mayCreateIn(fromNoteId ? (get().notes[fromNoteId]?.folderId ?? null) : null)) {
             return get().toast(`There is no note named “${title}” ${get().guest ? "shared with you" : "in this vault"} yet`);
           }
@@ -671,6 +828,7 @@ export const useVault = create<VaultState>()(
         rightPanelOpen: s.rightPanelOpen,
         rightPanelTab: s.rightPanelTab,
         graph: s.graph,
+        showAttachments: s.showAttachments,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<VaultState>;
@@ -695,5 +853,6 @@ export function currentFolderId(): string | null {
   const { treeSelection: sel, folders, notes } = useVault.getState();
   if (!sel) return null;
   if (sel.kind === "folder") return folders[sel.id] ? sel.id : null;
+  if (sel.kind === "file") return useVault.getState().attachments[sel.id]?.folderId ?? null;
   return notes[sel.id]?.folderId ?? null;
 }

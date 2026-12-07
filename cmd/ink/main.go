@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/files"
 	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/server"
 	"github.com/Thrashy190/ink/internal/store"
@@ -116,15 +117,20 @@ func serve(cfg config.Config) error {
 	}
 	go auth.Run(ctx)
 
+	attachments, err := files.Open(cfg.DataDir)
+	if err != nil {
+		return err
+	}
 	hub := live.NewHub(st)
 	go hub.Run(ctx)
 	go forgetOldHistory(ctx, st, cfg.HistoryDays)
+	go sweepFiles(ctx, st, attachments)
 	// Text typed in the last moments before a stop is saved once the server stops taking requests
 	defer hub.Stop()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.NewRouter(st, auth, hub, web.Static()),
+		Handler:           server.NewRouter(st, auth, hub, attachments, web.Static()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errs := make(chan error, 1)
@@ -184,6 +190,20 @@ func forgetOldHistory(ctx context.Context, st *store.Store, days int) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// sweepFiles deletes, once an hour, the files of attachments deleted with their folder or vault.
+func sweepFiles(ctx context.Context, st *store.Store, fs *files.Store) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			fs.Sweep(ctx, func(vault, id string) (bool, error) { return st.AttachmentExists(ctx, vault, id) })
 		}
 	}
 }

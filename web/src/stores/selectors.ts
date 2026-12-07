@@ -1,6 +1,6 @@
 import { useDeferredValue } from "react";
 import { buildLinkIndex, buildTitleIndex, type LinkIndex } from "../lib/links";
-import type { Note } from "../lib/types";
+import type { Attachment, Note } from "../lib/types";
 import { useVault } from "./vault";
 
 let linkCache: { notes: Record<string, Note>; index: LinkIndex } | null = null;
@@ -20,6 +20,15 @@ export function useLinkIndex(): { index: LinkIndex; notes: Record<string, Note> 
 let titleCache: { version: number; titles: Map<string, Note> } | null = null;
 
 /** Title → note, rebuilt only when notes are created, renamed or deleted. Used by the editor while typing. */
+let fileCache: { version: number; files: Map<string, Attachment> } | null = null;
+
+/** The open vault's attachments by name, in lower case: what ![[name]] finds. */
+export function currentFiles(): Map<string, Attachment> {
+  const { structureVersion, attachments } = useVault.getState();
+  if (fileCache?.version !== structureVersion) fileCache = { version: structureVersion, files: new Map(Object.values(attachments).map((a) => [a.name.toLowerCase(), a])) };
+  return fileCache.files;
+}
+
 export function currentTitles(): Map<string, Note> {
   const { structureVersion, notes } = useVault.getState();
   if (titleCache?.version !== structureVersion) titleCache = { version: structureVersion, titles: buildTitleIndex(Object.values(notes)) };

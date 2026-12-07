@@ -33,8 +33,9 @@ type Folder struct {
 
 // Tree is what the web app loads when it opens a vault: its folders and every note.
 type Tree struct {
-	Folders []Folder `json:"folders"`
-	Notes   []Note   `json:"notes"`
+	Folders     []Folder     `json:"folders"`
+	Notes       []Note       `json:"notes"`
+	Attachments []Attachment `json:"attachments"`
 }
 
 var (
@@ -163,5 +164,12 @@ func (s *Store) Tree(ctx context.Context, sc Scope) (Tree, error) {
 	if notes == nil {
 		notes = []Note{}
 	}
-	return Tree{Folders: folders, Notes: notes}, nil
+	attachments, err := s.Attachments(ctx, sc)
+	if err != nil {
+		return Tree{}, err
+	}
+	if attachments == nil {
+		attachments = []Attachment{}
+	}
+	return Tree{Folders: folders, Notes: notes, Attachments: attachments}, nil
 }

@@ -20,6 +20,10 @@ type Config struct {
 	Seed bool
 	// HistoryDays is how long vaults' activity and notes' earlier versions are kept; 0 keeps them for ever.
 	HistoryDays int
+	// DataDir is where attachments are kept, in a folder of their own (attachments/<vault>/<id>).
+	DataDir string
+	// UploadMax is the largest attachment accepted, in bytes.
+	UploadMax int64
 
 	// PublicURL is the address people open Ink at, such as https://ink.example.com, without a path. SSO needs it for
 	// its redirect address; with https it also makes the session cookie Secure.
@@ -67,6 +71,7 @@ func Load() (Config, error) {
 		Addr:        env("INK_ADDR", "127.0.0.1:8080"),
 		DatabaseURL: env("DATABASE_URL", "postgres://ink:ink@localhost:5433/ink?sslmode=disable"),
 		Seed:        env("INK_SEED", "true") != "false",
+		DataDir:     env("INK_DATA_DIR", "data"),
 		PublicURL:   strings.TrimRight(env("INK_PUBLIC_URL", ""), "/"),
 		Auth: Auth{
 			Mode:          strings.ToLower(env("INK_AUTH", "")),
@@ -101,6 +106,11 @@ func Load() (Config, error) {
 		errs = append(errs, errors.New("INK_HISTORY_DAYS must be a number of days, or 0 to keep everything"))
 	}
 	cfg.HistoryDays = history
+	upload, err := strconv.Atoi(env("INK_UPLOAD_MAX_MB", "10"))
+	if err != nil || upload < 1 || upload > 1024 {
+		errs = append(errs, errors.New("INK_UPLOAD_MAX_MB must be a number of megabytes from 1 to 1024"))
+	}
+	cfg.UploadMax = int64(upload) << 20
 
 	if cfg.PublicURL != "" {
 		u, err := url.Parse(cfg.PublicURL)

@@ -34,6 +34,7 @@ make up / down      # the image built from this checkout, with the bundled Postg
 - **Autocomplete has a single source** (`inkCompletions`). With two sources in `override`, CodeMirror kept the menu disabled while the inactive one was pending, and `/h2` + Enter inserted a newline instead of a heading.
 - **The web app has no formatter.** Its code is laid out by hand, lines up to about 160 columns; Prettier (80 by default) rewrites whole files. Keep to the style around the change.
 - **Design:** colours only through the tokens in `web/src/styles.css` (dark aqua `#05696b` for what is active or can be acted on, cool near-black surfaces, hairlines instead of shadows, no gradients). Text is at least 4.5:1 on every surface; `--ink-faint` is only for decoration. Shared classes live in `web/src/lib/ui.ts`. Icons are Phosphor; fonts are Geist, Newsreader (titles and headings up to h3) and Geist Mono. The graph canvas cannot read CSS variables cheaply, so `COLORS` in `GraphCanvas.tsx` copies the tokens by hand.
+- **Attachments are files on disk, never rows of bytes in Postgres** (`internal/files`, `INK_DATA_DIR`), named by ids, typed by their content (`files.Allowed`). Their handlers check the folder for guests (`attachmentFor`, `folderFor`) like notes'. `![[name]]` is parsed before Markdown's images (`WikiEmbed` in `editor/syntax.ts`): Markdown reads `![` as an image and the embed never parsed.
 - **Secrets only in `.env`**, never in code or compose files. Postgres listens on `127.0.0.1` only.
 - **Postgres tests share one database across packages running in parallel**, each in its own schema (`openTestStore`, `storetest.Open`). Anything database-wide, like the `pg_trgm` extension, is created in `public` by the helpers first: created inside a test's schema, it vanished with it and broke the other packages' tests on CI's fresh database.
 - **Postgres can be the bundled one (`db` profile in `docker-compose.yml`) or the user's own (`DATABASE_URL`).** Postgres 15 is the minimum (`minServerVersion` in `internal/store/migrate.go`): a migration that needs something newer raises it there and in `docs/deployment.md`.
@@ -55,4 +56,4 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 ## Pending
 
-Nothing is half-built. Decided and next, in order: attachments and the settings screen, tasks with checklists and routines, boards and calendars as pages. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.
+Nothing is half-built. Decided and next, in order: tasks with checklists and routines, boards and calendars as pages. Exporting notes as Markdown, a light theme and linking stories and tasks to notes are part of them.

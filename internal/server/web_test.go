@@ -19,7 +19,7 @@ var builtApp = fstest.MapFS{
 
 func testRouter(t *testing.T, web fstest.MapFS) http.Handler {
 	st := &fakeStore{}
-	return NewRouter(st, fakeAuth(t, st), live.NewHub(st), web)
+	return NewRouter(st, fakeAuth(t, st), live.NewHub(st), testFiles(t), web)
 }
 
 func get(t *testing.T, web http.Handler, path string) *httptest.ResponseRecorder {

@@ -8,7 +8,7 @@ This is a project maintained in spare time, so an answer can take some days. The
 
 ## What Ink protects, and what it does not
 
-Everyone needs an account to use Ink, with a password kept by Ink or through an OpenID Connect provider ([docs/authentication.md](docs/authentication.md)). Worth reporting, among others: reading or changing anything without a session, signing in as someone else, getting admin rights without being given them, reading or changing a vault you are not a member of (or more than your role there allows), reaching more of a vault than was shared with you as a guest (other notes, the folders above what was shared, who else is in it), seeing someone else's tasks, events or boards, getting a signed-in browser to change something from another site, and finding out passwords or tokens from what Ink stores or logs.
+Everyone needs an account to use Ink, with a password kept by Ink or through an OpenID Connect provider ([docs/authentication.md](docs/authentication.md)). Worth reporting, among others: reading or changing anything without a session, signing in as someone else, getting admin rights without being given them, reading or changing a vault you are not a member of (or more than your role there allows), reaching more of a vault than was shared with you as a guest (other notes, the folders above what was shared, who else is in it), seeing someone else's tasks, events or boards, getting a signed-in browser to change something from another site, getting Ink to serve an attachment as something other than the image or PDF it checked, reaching a file outside the data directory, and finding out passwords or tokens from what Ink stores or logs.
 
 What Ink does not protect against:
 

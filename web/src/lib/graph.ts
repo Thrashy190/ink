@@ -1,8 +1,8 @@
-import type { Folder, Note } from "./types";
+import type { Attachment, Folder, Note } from "./types";
 import { rootFolderOf } from "./folders";
 import type { LinkIndex } from "./links";
 
-export type NodeKind = "note" | "unresolved" | "tag" | "folder" | "root";
+export type NodeKind = "note" | "unresolved" | "tag" | "folder" | "root" | "attachment";
 
 export interface GraphNode {
   id: string;
@@ -33,6 +33,9 @@ export interface GraphOptions {
   showUnresolved: boolean;
   showOrphans: boolean;
   showTags: boolean;
+  /** The vault's attachments: links to them are never "notes that don't exist yet", and show when showAttachments. */
+  attachments?: Attachment[];
+  showAttachments?: boolean;
   /** Keep only nodes whose label contains this text. */
   search?: string;
   /** Keep only the neighbourhood of this note (the local graph). */
@@ -41,6 +44,7 @@ export interface GraphOptions {
 }
 
 export const unresolvedId = (key: string) => `unresolved:${key}`;
+export const attachmentId = (id: string) => `file:${id}`;
 export const tagId = (key: string) => `tag:${key}`;
 
 export function buildGraphData(notes: Note[], folders: Record<string, Folder>, index: LinkIndex, opts: GraphOptions): GraphData {
@@ -55,11 +59,20 @@ export function buildGraphData(notes: Note[], folders: Record<string, Folder>, i
     links.push({ source: a, target: b, kind: "mention" });
   };
 
+  const files = new Map((opts.attachments ?? []).map((a) => [a.name.toLowerCase(), a]));
   for (const n of notes) nodes.set(n.id, { id: n.id, label: n.title, kind: "note", group: rootFolderOf(n.folderId, folders), degree: 0 });
   for (const n of notes) {
     for (const target of index.outgoing.get(n.id) ?? []) addLink(n.id, target);
-    if (opts.showUnresolved) {
-      for (const [key, title] of index.unresolved.get(n.id) ?? []) {
+    for (const [key, title] of index.unresolved.get(n.id) ?? []) {
+      const file = files.get(title.toLowerCase());
+      if (file) {
+        if (!opts.showAttachments) continue;
+        const id = attachmentId(file.id);
+        if (!nodes.has(id)) nodes.set(id, { id, label: file.name, kind: "attachment", group: rootFolderOf(file.folderId, folders), degree: 0 });
+        addLink(n.id, id);
+        continue;
+      }
+      if (opts.showUnresolved) {
         const id = unresolvedId(key);
         if (!nodes.has(id)) nodes.set(id, { id, label: title, kind: "unresolved", group: null, degree: 0 });
         addLink(n.id, id);

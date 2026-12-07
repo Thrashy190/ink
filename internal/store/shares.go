@@ -173,7 +173,7 @@ func (a Access) FolderRole(id *string) Role {
 
 // Filter keeps what the guest reaches. What was shared shows at the root: the folders above it stay hidden.
 func (a Access) Filter(t Tree) Tree {
-	out := Tree{Folders: []Folder{}, Notes: []Note{}}
+	out := Tree{Folders: []Folder{}, Notes: []Note{}, Attachments: []Attachment{}}
 	for _, f := range t.Folders {
 		if a.Folders[f.ID] == "" {
 			continue
@@ -191,6 +191,12 @@ func (a Access) Filter(t Tree) Tree {
 			n.FolderID = nil
 		}
 		out.Notes = append(out.Notes, n)
+	}
+	// Attachments come with the folders they are in
+	for _, f := range t.Attachments {
+		if a.FolderRole(f.FolderID) != "" {
+			out.Attachments = append(out.Attachments, f)
+		}
 	}
 	return out
 }

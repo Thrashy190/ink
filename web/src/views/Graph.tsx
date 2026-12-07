@@ -16,11 +16,14 @@ export function openGraphNode(node: GraphNode) {
   if (node.kind === "note") s.openNote(node.id);
   else if (node.kind === "unresolved") void s.openByTitle(node.label, s.activeNoteId);
   else if (node.kind === "tag") s.openSearch(node.label);
+  else if (node.kind === "attachment") s.openAttachment(node.id.slice(5));
 }
 
 export function GraphView() {
   const { index, notes } = useLinkIndex();
   const folders = useVault((s) => s.folders);
+  const files = useVault((s) => s.attachments);
+  const attachments = useMemo(() => Object.values(files), [files]);
   const activeId = useVault((s) => s.activeNoteId);
   const settings = useVault((s) => s.graph);
   const setGraph = useVault((s) => s.setGraph);
@@ -33,10 +36,10 @@ export function GraphView() {
   const { mode } = settings;
 
   const linked = useMemo(() => {
-    if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, search: filter });
+    if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, attachments, search: filter });
     if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, search: filter, collapsed, root });
     return null;
-  }, [mode, notes, folders, index, settings, filter, collapsed, root]);
+  }, [mode, notes, folders, index, settings, filter, collapsed, root, attachments]);
   // The hierarchy alone only changes with titles and folders, not with typing
   const tree = useMemo(
     () => (mode === "hierarchy" ? buildHierarchy(Object.values(useVault.getState().notes), folders, { search: filter, collapsed, root }) : null),
@@ -107,6 +110,7 @@ export function GraphView() {
               <>
                 <Toggle label="Tags" checked={settings.showTags} onChange={(v) => setGraph({ showTags: v })} />
                 <Toggle label="Notes that don't exist yet" checked={settings.showUnresolved} onChange={(v) => setGraph({ showUnresolved: v })} />
+                <Toggle label="Attachments" checked={settings.showAttachments} onChange={(v) => setGraph({ showAttachments: v })} />
               </>
             )}
             {mode === "mentions" && <Toggle label="Notes without links" checked={settings.showOrphans} onChange={(v) => setGraph({ showOrphans: v })} />}

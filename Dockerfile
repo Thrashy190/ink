@@ -24,12 +24,15 @@ COPY --from=web /web/dist ./web/dist
 ARG VERSION=dev
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ink ./cmd/ink
+    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ink ./cmd/ink \
+    && mkdir -p /out/data
 
 # ---- Runtime: one static binary, no shell ----
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ink /ink
-ENV INK_ADDR=":8080"
+# Attachments: a volume mounted here starts out owned by the user Ink runs as
+COPY --from=build --chown=nonroot:nonroot /out/data /data
+ENV INK_ADDR=":8080" INK_DATA_DIR="/data"
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 CMD ["/ink", "healthcheck"]
 ENTRYPOINT ["/ink"]

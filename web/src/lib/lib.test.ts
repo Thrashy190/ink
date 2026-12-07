@@ -98,3 +98,19 @@ describe("diffLines", () => {
     expect(diffLines("a\nb", "a\nb").every((l) => l.kind === "same")).toBe(true);
   });
 });
+
+describe("placeFor", () => {
+  const folders: Record<string, Folder> = {
+    p: { id: "p", name: "Projects", parentId: null, createdAt: "", updatedAt: "" },
+    a: { id: "a", name: "Atlas", parentId: "p", createdAt: "", updatedAt: "" },
+  };
+  it("follows the vault's setting, or the rule of the nearest folder", async () => {
+    const { placeFor } = await import("./attachments");
+    const settings = { attachments: { where: "folder" as const, folder: "Assets / Images" } };
+    expect(placeFor("a", settings, folders)).toEqual({ parentId: null, path: ["Assets", "Images"] });
+    const ruled = { attachments: { ...settings.attachments, rules: [{ folderId: "p", where: "subfolder" as const, subfolder: "files" }] } };
+    expect(placeFor("a", ruled, folders)).toEqual({ parentId: "a", path: ["files"] });
+    expect(placeFor(null, ruled, folders)).toEqual({ parentId: null, path: ["Assets", "Images"] });
+    expect(placeFor("a", { attachments: { where: "same" } }, folders)).toEqual({ parentId: "a", path: [] });
+  });
+});

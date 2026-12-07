@@ -3,7 +3,9 @@ import { type EditorState, type Range, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { parseWikiLinkInner, titleKey } from "../lib/markdown";
-import { currentTitles } from "../stores/selectors";
+import { attachmentUrl } from "../lib/api";
+import { isImage } from "../lib/attachments";
+import { currentFiles, currentTitles } from "../stores/selectors";
 import { focusedField, refreshDecorations, setFocused } from "./state";
 import {
   BulletWidget,
@@ -12,6 +14,7 @@ import {
   CheckboxWidget,
   CodeLangWidget,
   HrWidget,
+  FileCardWidget,
   ImageWidget,
   PlaceholderWidget,
   TableWidget,
@@ -52,6 +55,7 @@ function buildDecorations(view: EditorView): DecorationSet {
   const { from: viewFrom, to: viewTo } = view.viewport;
   const decos: Range<Decoration>[] = [];
   const titles = currentTitles();
+  const files = currentFiles();
 
   const active = (from: number, to: number) => selectionTouches(state, from, to);
   const lineActive = (pos: number) => {
@@ -147,8 +151,16 @@ function buildDecorations(view: EditorView): DecorationSet {
           const inner = doc.sliceString(from + 2, to - 2);
           const { target } = parseWikiLinkInner(inner);
           if (!target) return false;
+          // ![[file]] shows an attachment: an image, or a card for a PDF
+          const file = files.get(target.toLowerCase());
+          if (file && doc.sliceString(from - 1, from) === "!") {
+            const widget = isImage(file) ? new ImageWidget(attachmentUrl(file.id), file.name) : new FileCardWidget(file.id, file.name, file.size);
+            if (active(from - 1, to)) decos.push(Decoration.widget({ widget, side: 1 }).range(to));
+            else decos.push(Decoration.replace({ widget }).range(from - 1, to));
+            return false;
+          }
           const rendered = !active(from, to);
-          const cls = ["cm-md-wikilink", rendered && "cm-md-wikilink-rendered", !titles.has(titleKey(target)) && "cm-md-wikilink-unresolved"]
+          const cls = ["cm-md-wikilink", rendered && "cm-md-wikilink-rendered", !titles.has(titleKey(target)) && !file && "cm-md-wikilink-unresolved"]
             .filter(Boolean)
             .join(" ");
           const mark = Decoration.mark({ class: cls, attributes: { "data-target": target } });

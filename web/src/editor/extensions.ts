@@ -6,7 +6,8 @@ import { languages } from "@codemirror/language-data";
 import { search, searchKeymap } from "@codemirror/search";
 import { EditorState, type Extension, Prec } from "@codemirror/state";
 import { drawSelection, dropCursor, EditorView, keymap, type ViewUpdate } from "@codemirror/view";
-import { useVault } from "../stores/vault";
+import { mayEditNote, useVault } from "../stores/vault";
+import { attachFiles, filesIn } from "./files";
 import { exitEmptyBlock, formattingKeymap } from "./commands";
 import { inkCompletions, renderGlyph } from "./completions";
 import { livePreview } from "./livePreview";
@@ -55,8 +56,23 @@ const interactions = EditorView.domEventHandlers({
     return false;
   },
 
-  /** Pasting a URL over selected text makes a link out of it. */
+  /** Dropping images or PDFs attaches them where they fall. */
+  drop(event, view) {
+    const files = filesIn(event.dataTransfer);
+    if (!files.length || !mayEditNote(useVault.getState().activeNoteId ?? "")) return false;
+    event.preventDefault();
+    void attachFiles(view, files, view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? undefined);
+    return true;
+  },
+
+  /** Pasting images attaches them; pasting a URL over selected text makes a link out of it. */
   paste(event, view) {
+    const files = filesIn(event.clipboardData);
+    if (files.length && mayEditNote(useVault.getState().activeNoteId ?? "")) {
+      event.preventDefault();
+      void attachFiles(view, files);
+      return true;
+    }
     const text = event.clipboardData?.getData("text/plain").trim();
     const sel = view.state.selection.main;
     if (!text || sel.empty || !/^https?:\/\/\S+$/.test(text)) return false;

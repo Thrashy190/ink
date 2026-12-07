@@ -45,7 +45,7 @@ func startInk(t *testing.T, cfg config.Config) *ink {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Config.Handler = NewRouter(st, a, live.NewHub(st), fstest.MapFS{"index.html": {Data: []byte("<title>Ink</title>")}})
+	srv.Config.Handler = NewRouter(st, a, live.NewHub(st), testFiles(t), fstest.MapFS{"index.html": {Data: []byte("<title>Ink</title>")}})
 	return &ink{t: t, srv: srv, st: st, auth: a, web: newBrowser(t)}
 }
 

@@ -46,6 +46,12 @@ function says(a: Activity): string {
       return `stopped sharing ${it} with ${a.detail}`;
     case "vault.rename":
       return `renamed the vault “${a.detail}” to ${it}`;
+    case "attachment.add":
+      return `attached ${it}`;
+    case "attachment.rename":
+      return `renamed the file “${a.detail}” to ${it}`;
+    case "attachment.delete":
+      return `deleted the file ${it}`;
   }
 }
 

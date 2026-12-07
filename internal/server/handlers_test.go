@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/files"
 	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 )
@@ -101,7 +102,7 @@ func do(t *testing.T, st Store, method, path, body string) *httptest.ResponseRec
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: cookiePlain, Value: "signed-in"})
 	rec := httptest.NewRecorder()
-	NewRouter(st, fakeAuth(t, st), live.NewHub(st), nil).ServeHTTP(rec, req)
+	NewRouter(st, fakeAuth(t, st), live.NewHub(st), testFiles(t), nil).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -190,4 +191,14 @@ func TestVaultRoles(t *testing.T) {
 			t.Errorf("GET %s, not a member: %d, want 404", path, rec.Code)
 		}
 	}
+}
+
+// testFiles keeps attachments in a folder the test throws away.
+func testFiles(t *testing.T) *files.Store {
+	t.Helper()
+	fs, err := files.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fs
 }

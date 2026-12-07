@@ -1,6 +1,24 @@
-import { ArrowsInLineVertical, CaretRight, FilePlus, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, PencilSimple, Share as ShareIcon, Trash, UsersThree } from "@phosphor-icons/react";
+import {
+  ArrowSquareOut,
+  ArrowsInLineVertical,
+  CaretRight,
+  Eye,
+  EyeSlash,
+  FilePdf,
+  FilePlus,
+  FileText,
+  Folder as FolderIcon,
+  FolderOpen,
+  FolderPlus,
+  Image as ImageIcon,
+  PencilSimple,
+  Share as ShareIcon,
+  Trash,
+  UsersThree,
+} from "@phosphor-icons/react";
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Folder, Note } from "../lib/types";
+import { isImage } from "../lib/attachments";
+import type { Attachment, Folder, Note } from "../lib/types";
 import { currentFolderId, mayChange, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
 import { ShareDialog } from "./ShareDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
@@ -9,14 +27,21 @@ import { IconButton } from "./ui";
 
 type Row =
   | { kind: "folder"; id: string; name: string; depth: number; open: boolean; parentId: string | null }
-  | { kind: "note"; id: string; name: string; depth: number; parentId: string | null };
+  | { kind: "note"; id: string; name: string; depth: number; parentId: string | null }
+  | { kind: "file"; id: string; name: string; depth: number; parentId: string | null; image: boolean };
 
 const DRAG_TYPE = "application/x-ink-item";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>, expanded: Record<string, boolean>): Row[] {
+/** The rows of the tree: in each folder, its folders, then its notes, then its attachments (when shown). */
+function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>, attachments: Attachment[], expanded: Record<string, boolean>): Row[] {
   const childFolders = new Map<string | null, Folder[]>();
   const childNotes = new Map<string | null, Note[]>();
+  const childFiles = new Map<string | null, Attachment[]>();
+  for (const a of attachments) {
+    const key = a.folderId && folders[a.folderId] ? a.folderId : null;
+    childFiles.set(key, [...(childFiles.get(key) ?? []), a]);
+  }
   for (const f of Object.values(folders)) {
     const key = f.parentId && folders[f.parentId] ? f.parentId : null;
     childFolders.set(key, [...(childFolders.get(key) ?? []), f]);
@@ -34,6 +59,9 @@ function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>,
     }
     for (const n of (childNotes.get(parentId) ?? []).sort((a, b) => collator.compare(a.title, b.title))) {
       rows.push({ kind: "note", id: n.id, name: n.title, depth, parentId });
+    }
+    for (const a of (childFiles.get(parentId) ?? []).sort((x, y) => collator.compare(x.name, y.name))) {
+      rows.push({ kind: "file", id: a.id, name: a.name, depth, parentId, image: isImage(a) });
     }
   };
   walk(null, 0);
@@ -57,10 +85,11 @@ export function FileTree() {
   const closeMenu = useCallback(() => setMenu(null), []);
 
   // Typing changes note content, not the tree: only rebuild when the structure changes.
+  const showFiles = useVault((s) => s.showAttachments);
   const rows = useMemo(() => {
-    const { notes, folders } = useVault.getState();
-    return buildRows(notes, folders, expanded);
-  }, [structureVersion, expanded]);
+    const { notes, folders, attachments } = useVault.getState();
+    return buildRows(notes, folders, showFiles ? Object.values(attachments) : [], expanded);
+  }, [structureVersion, expanded, showFiles]);
 
   const s = useVault.getState();
   const setSelected = s.select;
@@ -73,10 +102,14 @@ export function FileTree() {
       setRenaming(folder.id);
     }
   };
-  const canRename = (row: Row) => (row.kind === "note" ? mayEditNote(row.id) : mayChange("folder", row.id));
+  const fileFolder = (id: string) => s.attachments[id]?.folderId ?? null;
+  const canRename = (row: Row) => (row.kind === "note" ? mayEditNote(row.id) : row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : mayChange("folder", row.id));
+  const canChange = (row: Row) => (row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : mayChange(row.kind, row.id));
   const remove = (row: Row) => {
-    if (!mayChange(row.kind, row.id)) return;
-    if (row.kind === "note") {
+    if (!canChange(row)) return;
+    if (row.kind === "file") {
+      if (confirm(`Delete “${row.name}”? Notes that show it will show its name instead. This can't be undone.`)) void s.deleteAttachment(row.id);
+    } else if (row.kind === "note") {
       if (confirm(`Delete “${row.name}”? This can't be undone.`)) void s.deleteNote(row.id);
     } else if (confirm(`Delete the folder “${row.name}” and everything in it? This can't be undone.`)) {
       void s.deleteFolder(row.id);
@@ -97,11 +130,12 @@ export function FileTree() {
         { label: row ? "New folder here" : "New folder", icon: FolderPlus, onSelect: () => void newFolder(where) },
       );
     }
+    if (row?.kind === "file") add({ label: "Open", icon: ArrowSquareOut, onSelect: () => s.openAttachment(row.id) });
     if (row) {
       const more: MenuItem[] = [];
-      if (owner) more.push({ label: "Share…", icon: ShareIcon, onSelect: () => setSharing(row) });
+      if (owner && row.kind !== "file") more.push({ label: "Share…", icon: ShareIcon, onSelect: () => setSharing(row) });
       if (canRename(row)) more.push({ label: "Rename", icon: PencilSimple, onSelect: () => setRenaming(row.id) });
-      if (mayChange(row.kind, row.id)) more.push({ label: "Delete", icon: Trash, danger: true, onSelect: () => remove(row) });
+      if (canChange(row)) more.push({ label: "Delete", icon: Trash, danger: true, onSelect: () => remove(row) });
       if (items.length && more.length) add("separator");
       add(...more);
     }
@@ -109,26 +143,36 @@ export function FileTree() {
   };
 
   const onDragStart = (e: DragEvent, row: Row) => {
-    if (mayChange(row.kind, row.id)) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
-    // Dropping a note into the editor inserts a link to it.
+    if (canChange(row)) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
+    // Dropping a note into the editor inserts a link to it; an attachment, an embed
     if (row.kind === "note") e.dataTransfer.setData("text/plain", `[[${row.name}]]`);
+    if (row.kind === "file") e.dataTransfer.setData("text/plain", `![[${row.name}]]`);
     e.dataTransfer.effectAllowed = "copyMove";
   };
   const onDragOver = (e: DragEvent, folderId: string | null) => {
-    if (!e.dataTransfer.types.includes(DRAG_TYPE) || !mayCreateIn(folderId)) return;
+    const files = e.dataTransfer.types.includes("Files");
+    if ((!e.dataTransfer.types.includes(DRAG_TYPE) && !files) || !mayCreateIn(folderId)) return;
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = "move";
+    e.dataTransfer.dropEffect = files ? "copy" : "move";
     setDropTarget(folderId ?? "root");
   };
   const onDrop = (e: DragEvent, folderId: string | null) => {
     const raw = e.dataTransfer.getData(DRAG_TYPE);
     setDropTarget(null);
+    // Files from the computer: uploaded into the folder they fall on
+    if (!raw && e.dataTransfer.files.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      void s.uploadInto([...e.dataTransfer.files], folderId);
+      return;
+    }
     if (!raw) return;
     e.preventDefault();
     e.stopPropagation();
-    const item = JSON.parse(raw) as { kind: "folder" | "note"; id: string };
+    const item = JSON.parse(raw) as { kind: "folder" | "note" | "file"; id: string };
     if (item.kind === "note") void s.moveNote(item.id, folderId);
+    else if (item.kind === "file") void s.moveAttachment(item.id, folderId);
     else if (item.id !== folderId) void s.moveFolder(item.id, folderId);
   };
 
@@ -143,6 +187,11 @@ export function FileTree() {
               <IconButton icon={FolderPlus} label="New folder" onClick={() => void newFolder(currentFolderId())} />
             </>
           )}
+          <IconButton
+            icon={showFiles ? EyeSlash : Eye}
+            label={showFiles ? "Hide attachments" : "Show attachments"}
+            onClick={() => s.setShowAttachments(!showFiles)}
+          />
           <IconButton icon={ArrowsInLineVertical} label="Collapse all" onClick={() => s.collapseAll()} />
         </div>
       </div>
@@ -177,6 +226,7 @@ export function FileTree() {
               onClick={() => {
                 setSelected({ kind: row.kind, id: row.id });
                 if (row.kind === "folder") s.toggleFolder(row.id);
+                else if (row.kind === "file") s.openAttachment(row.id);
                 else s.openNote(row.id);
               }}
               onDoubleClick={() => canRename(row) && setRenaming(row.id)}
@@ -201,13 +251,21 @@ export function FileTree() {
                     <FolderIcon className="size-4 shrink-0 text-muted" />
                   )}
                 </>
+              ) : row.kind === "file" ? (
+                row.image ? (
+                  <ImageIcon className="ml-[18px] size-4 shrink-0 text-faint" />
+                ) : (
+                  <FilePdf className="ml-[18px] size-4 shrink-0 text-faint" />
+                )
               ) : (
                 <FileText className={cx("ml-[18px] size-4 shrink-0", isActive ? "text-accent" : "text-faint")} />
               )}
               {renaming === row.id ? (
                 <RenameInput
-                  initial={row.name}
-                  onSubmit={(value) => (row.kind === "folder" ? s.renameFolder(row.id, value) : s.renameNote(row.id, value))}
+                  initial={row.kind === "file" ? row.name.replace(/\.[^.]+$/, "") : row.name}
+                  onSubmit={(value) =>
+                    row.kind === "folder" ? s.renameFolder(row.id, value) : row.kind === "file" ? s.renameAttachment(row.id, value) : s.renameNote(row.id, value)
+                  }
                   onDone={() => setRenaming(null)}
                 />
               ) : (
@@ -229,7 +287,7 @@ export function FileTree() {
         )}
       </div>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
-      {sharing && <ShareDialog item={{ kind: sharing.kind, id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
+      {sharing && sharing.kind !== "file" && <ShareDialog item={{ kind: sharing.kind, id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/Thrashy190/ink/internal/files"
 	"github.com/Thrashy190/ink/internal/live"
 	"github.com/Thrashy190/ink/internal/store"
 )
@@ -15,6 +16,8 @@ import (
 type handlers struct {
 	store     Store
 	hub       *live.Hub
+	files     *files.Store
+	uploadMax int64
 	publicURL string
 	mentions  *mentions
 }

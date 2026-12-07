@@ -196,3 +196,17 @@ func must2m(t *testing.T) func(Member, Role, error) Member {
 		return m
 	}
 }
+
+func TestCleanFileName(t *testing.T) {
+	for _, c := range [][3]string{
+		{"photo.PNG", ".png", "photo.png"},
+		{"../../etc/scan.jpeg", ".jpg", "scan.jpg"},
+		{"plan.v2", ".pdf", "plan.v2.pdf"},
+		{"", ".gif", "file.gif"},
+		{"a [[b]] | c.pdf", ".pdf", "a b c.pdf"},
+	} {
+		if got := CleanFileName(c[0], c[1]); got != c[2] {
+			t.Errorf("CleanFileName(%q) = %q, want %q", c[0], got, c[2])
+		}
+	}
+}

@@ -56,7 +56,9 @@ and use the Postgres container's service name as the host: `DATABASE_URL=postgre
 
 ## Backups
 
-Your notes are rows in Postgres. With the bundled database, a backup is one file:
+Your notes are rows in Postgres; attachments (images and PDFs) are files in the `ink-data` volume. Back up both, together.
+
+With the bundled database, the notes are one file:
 
 ```bash
 docker compose exec -T db pg_dump -U ink ink > ink-backup.sql
@@ -73,6 +75,15 @@ docker compose start ink
 ```
 
 If you changed `POSTGRES_USER` or `POSTGRES_DB`, use your values instead of `ink`. With your own Postgres, back up its `ink` database the way you back up the rest of that server, for example `pg_dump "$DATABASE_URL" > ink-backup.sql`.
+
+The attachments are a folder; `-a` keeps them owned by the user Ink runs as:
+
+```bash
+docker compose cp -a ink:/data ./ink-files               # back up
+docker compose stop ink && docker compose cp -a ./ink-files/. ink:/data && docker compose start ink   # restore
+```
+
+A note that shows an attachment whose file is missing shows its name instead; nothing else breaks.
 
 ## Updating
 

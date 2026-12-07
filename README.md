@@ -36,6 +36,7 @@
 
 - Notes are plain Markdown, and the Markdown hides itself when the cursor leaves it: headings, bold and italic, links, quotes, callouts (`> [!tip]`), code blocks with syntax highlighting, tables and images.
 - Tasks have checkboxes you can click.
+- Drop or paste **images and PDFs** into a note, or type `/file`: they show where `![[name]]` is written, images in the page and PDFs as a card that opens them. They are kept on disk, in folders of the tree you choose per vault (one folder for all, the note's own folder, a folder inside it, with rules for some folders), and can be hidden from the tree. Audio and video are planned ([#8](https://github.com/Thrashy190/ink/issues/8), [#9](https://github.com/Thrashy190/ink/issues/9)).
 - Type `/` to turn a line into a heading, a list, a to-do, a quote or a callout, or to insert code, a divider, a table, an image, today's date or a link to another note.
 - Everything saves by itself as you type, and waits in the page if Ink can't be reached for a moment.
 

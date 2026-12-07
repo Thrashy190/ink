@@ -47,7 +47,10 @@ export interface Activity {
     | "member.remove"
     | "share.add"
     | "share.remove"
-    | "vault.rename";
+    | "vault.rename"
+    | "attachment.add"
+    | "attachment.rename"
+    | "attachment.delete";
   user: Person | null;
   noteId: string | null;
   folderId: string | null;
@@ -118,6 +121,30 @@ export interface Note {
   updatedAt: string;
 }
 
+/** An image or a PDF in a vault's tree, shown in notes with ![[name]]. Names are unique in a vault. */
+export interface Attachment {
+  id: string;
+  folderId: string | null;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+}
+
+/** Where new attachments go: the root, the note's folder ("same"), a subfolder of it, or a folder by its path
+ * ("Attachments", "Assets/Images"). Rules give folders a place of their own; the nearest to the note wins. */
+export interface AttachmentPlace {
+  where: "root" | "same" | "subfolder" | "folder";
+  subfolder?: string;
+  folder?: string;
+}
+
+export interface VaultSettings {
+  attachments: AttachmentPlace & { rules?: (AttachmentPlace & { folderId: string })[] };
+  /** The largest attachment Ink accepts, in megabytes (from the server, not a vault setting). */
+  uploadMaxMB?: number;
+}
+
 export interface Folder {
   id: string;
   name: string;
@@ -135,7 +162,7 @@ export interface SearchHit {
 }
 
 /** The screens of the app. "editor" is the open note. */
-export type MainView = "today" | "calendar" | "board" | "editor" | "graph" | "people" | "activity";
+export type MainView = "today" | "calendar" | "board" | "editor" | "graph" | "people" | "activity" | "settings";
 export type SidebarTab = "files" | "search";
 export type PanelTab = "links" | "outline" | "graph";
 
@@ -148,6 +175,8 @@ export interface GraphSettings {
   showOrphans: boolean;
   showTags: boolean;
   colorByFolder: boolean;
+  /** Images and PDFs, linked from the notes that show them. */
+  showAttachments: boolean;
   repel: number;
   linkDistance: number;
 }

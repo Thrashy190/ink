@@ -1,6 +1,7 @@
 import type {
   Activity,
   Area,
+  Attachment,
   AuthInfo,
   Board,
   BoardColumn,
@@ -24,6 +25,7 @@ import type {
   Vault,
   VaultRole,
   Version,
+  VaultSettings,
 } from "./types";
 
 const BASE = "/api";
@@ -53,8 +55,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (liveConnection) headers["X-Ink-Conn"] = liveConnection;
+  // An empty Content-Type lets the browser write its own: a form with a file needs its boundary in it
+  const all: Record<string, string> = { ...headers, ...(init.headers as Record<string, string> | undefined) };
+  if (all["Content-Type"] === "") delete all["Content-Type"];
   try {
-    res = await fetch(BASE + path, { ...init, headers: { ...headers, ...init.headers } });
+    res = await fetch(BASE + path, { ...init, headers: all });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(0, "Can't reach the Ink API. Is it running?");
@@ -128,6 +133,9 @@ export const setOpenVault = (id: string) => {
 };
 const v = (path: string) => `/vaults/${openVault}${path}`;
 
+/** Where the browser fetches an attachment of the open vault. */
+export const attachmentUrl = (id: string) => `${BASE}/vaults/${openVault}/attachments/${id}/file`;
+
 /** What concerns the person signed in, in every vault. */
 export const notifications = {
   list: () => request<{ notifications: Notification[]; unread: number }>("/notifications"),
@@ -156,7 +164,21 @@ export const vaults = {
 /** Everything in the open vault. */
 export const api = {
   /** shared: what members see is shared with guests; access: for a guest, what they may do with each part. */
-  tree: () => request<{ folders: Folder[]; notes: Note[]; shared: string[]; access?: GuestAccess }>(v("/tree")),
+  tree: () => request<{ folders: Folder[]; notes: Note[]; attachments: Attachment[]; shared: string[]; access?: GuestAccess }>(v("/tree")),
+
+  /** Uploads an image or a PDF into a folder (null: the root). */
+  upload: (file: File, folderId: string | null) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (folderId) form.append("folderId", folderId);
+    return request<Attachment>(v("/attachments"), { method: "POST", body: form, headers: { "Content-Type": "" } });
+  },
+  /** `updated` lists the notes whose ![[embeds]] were rewritten because the file was renamed. */
+  updateAttachment: (id: string, patch: { name?: string; folderId?: string | null }) =>
+    request<{ attachment: Attachment; updated: Note[] }>(v(`/attachments/${id}`), json("PATCH", patch)),
+  deleteAttachment: (id: string) => request<void>(v(`/attachments/${id}`), { method: "DELETE" }),
+  settings: () => request<VaultSettings>(v("/settings")),
+  setSettings: (s: VaultSettings) => request<VaultSettings>(v("/settings"), json("PUT", s)),
 
   createNote: (body: { id: string; title: string; folderId: string | null; content: string }) =>
     request<Note>(v("/notes"), json("POST", body)),

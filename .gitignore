@@ -10,3 +10,6 @@ node_modules/
 # The built web app. dist/.gitkeep stays so that go:embed works before the first build.
 web/dist/*
 !web/dist/.gitkeep
+
+# Attachments of a local ink serve (INK_DATA_DIR)
+/data/

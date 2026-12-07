@@ -31,6 +31,15 @@ live.on((m) => {
     case "tree":
       refreshTreeSoon();
       break;
+    case "attachment":
+      vault.upsertAttachment(m.attachment);
+      break;
+    case "attachment-deleted":
+      vault.removeAttachment(m.id);
+      break;
+    case "settings":
+      useVault.setState((s) => ({ settings: { ...m.settings, uploadMaxMB: s.settings.uploadMaxMB } }));
+      break;
     case "planner":
       for (const queryKey of m.keys) void queryClient.invalidateQueries({ queryKey });
       break;
