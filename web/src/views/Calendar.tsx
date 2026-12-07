@@ -121,9 +121,10 @@ export function CalendarView() {
             items={items}
             areas={areas}
             selected={selected}
+            draft={dialog?.draft ?? null}
             onSelect={setSelected}
             onOpenEvent={(event) => setDialog({ event })}
-            onCreate={(draft) => canAdd && setDialog({ draft: { ...draft, calendarId } })}
+            onCreate={canAdd ? (draft) => setDialog({ draft: { ...draft, calendarId } }) : undefined}
           />
         )}
       </div>
@@ -343,11 +344,14 @@ function WeekGrid(props: {
   items: Map<Day, DayItems>;
   areas: Area[];
   selected: Day;
+  /** The new event being made, shown where it goes. */
+  draft: EventDraft | null;
   onSelect: (d: Day) => void;
   onOpenEvent: (e: CalendarEvent) => void;
-  onCreate: (d: EventDraft) => void;
+  /** Opens a new event; none when the person may not add one here. */
+  onCreate?: (d: EventDraft) => void;
 }) {
-  const { days, items, areas, selected, onSelect, onOpenEvent, onCreate } = props;
+  const { days, items, areas, selected, draft, onSelect, onOpenEvent, onCreate } = props;
   const calendars = useVault((s) => s.calendars);
   const now = todayOf();
   const scroller = useRef<HTMLDivElement>(null);
@@ -359,6 +363,15 @@ function WeekGrid(props: {
   }, []);
   const { time, span, hour } = useClock();
   const cols = "grid-cols-[52px_repeat(7,minmax(0,1fr))]";
+  // Dragging over the hours of a day picks them, in quarters of an hour, from the one where it started; picked says
+  // the click that ends a drag is not one that makes a one-hour event
+  const [picking, setPicking] = useState<{ day: Day; anchor: number; from: number; to: number } | null>(null);
+  const picked = useRef(false);
+  const quarterAt = (e: React.PointerEvent<HTMLElement>) => {
+    const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+    return Math.max(0, Math.min(Math.floor((y / HOUR) * 4) * 15, 24 * 60 - 15));
+  };
+  const ghost = picking ?? (draft?.starts ? { day: draft.day, from: minutes(draft.starts), to: minutes(draft.ends!) } : null);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
@@ -394,7 +407,8 @@ function WeekGrid(props: {
           );
         })}
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      {/* isolate keeps the events' stacking inside the grid, under dialogs */}
+      <div ref={scroller} className="isolate min-h-0 flex-1 overflow-y-auto">
         <div className={cx("relative grid", cols)} style={{ height: HOUR * 24 }}>
           <div className="relative">
             {Array.from({ length: 23 }, (_, h) => (
@@ -411,11 +425,38 @@ function WeekGrid(props: {
                 key={d}
                 className={cx("relative border-l border-line", d === selected && "bg-hover/50")}
                 style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${HOUR - 1}px, var(--ink-line) ${HOUR - 1}px ${HOUR}px)` }}
+                onPointerDown={(e) => {
+                  // A mouse drags; touch scrolls, and a tap makes a one-hour event
+                  if (!onCreate || e.button !== 0 || e.pointerType !== "mouse") return;
+                  const q = quarterAt(e);
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setPicking({ day: d, anchor: q, from: q, to: q + 15 });
+                }}
+                onPointerMove={(e) => {
+                  if (picking?.day !== d) return;
+                  const q = quarterAt(e);
+                  setPicking({ ...picking, from: Math.min(picking.anchor, q), to: Math.max(picking.anchor, q) + 15 });
+                }}
+                onPointerUp={() => {
+                  if (!picking) return;
+                  setPicking(null);
+                  // More than the quarter where it started: the hours picked
+                  if (picking.to - picking.from > 15 && onCreate) {
+                    picked.current = true;
+                    onSelect(d);
+                    onCreate({ day: d, starts: clock(picking.from), ends: clock(Math.min(picking.to, 23 * 60 + 59)) });
+                  }
+                }}
+                onPointerCancel={() => setPicking(null)}
                 onClick={(e) => {
+                  if (picked.current) {
+                    picked.current = false;
+                    return;
+                  }
                   const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
                   const start = Math.min(Math.floor(y / HOUR) * 60, 23 * 60);
                   onSelect(d);
-                  onCreate({ day: d, starts: clock(start), ends: clock(Math.min(start + 60, 23 * 60 + 59)) });
+                  onCreate?.({ day: d, starts: clock(start), ends: clock(Math.min(start + 60, 23 * 60 + 59)) });
                 }}
               >
                 {it.events
@@ -429,6 +470,7 @@ function WeekGrid(props: {
                       <button
                         key={e.id}
                         type="button"
+                        onPointerDown={(ev) => ev.stopPropagation()}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           onOpenEvent(e);
@@ -450,6 +492,15 @@ function WeekGrid(props: {
                       </button>
                     );
                   })}
+                {ghost?.day === d && (
+                  <div
+                    className="pointer-events-none absolute right-[3px] left-px z-[90] flex flex-col overflow-hidden rounded-md border border-bg bg-brand px-1.5 py-0.5 text-[12.5px] leading-tight font-medium text-white"
+                    style={{ top: (ghost.from / 60) * HOUR, height: Math.max(((ghost.to - ghost.from) / 60) * HOUR, 20) }}
+                  >
+                    <span className="truncate">(No title)</span>
+                    <span className="truncate font-mono text-[11.5px] font-normal">{span(clock(ghost.from), clock(Math.min(ghost.to, 23 * 60 + 59)))}</span>
+                  </div>
+                )}
                 {d === now && (
                   <div className="pointer-events-none absolute inset-x-0 z-[100] h-px bg-accent" style={{ top: (nowMinutes / 60) * HOUR }}>
                     <span className="absolute -top-[3px] -left-[3px] size-[7px] rounded-full bg-accent" />
