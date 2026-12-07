@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addMonths, monthGrid, relativeDay, showHour, showSpan, showTime, startOfWeek, weekday, weekDays, weekOrder } from "./dates";
+import { addDays, addMonths, formatDays, monthGrid, relativeDay, showHour, showSpan, showTime, startOfWeek, weekday, weekDays, weekOrder } from "./dates";
 import { occurs } from "./recurrence";
 import { doneOn, groupByArea, isOverdue, occursOn, onDay } from "./tasks";
 import type { Area, Task } from "./types";
@@ -70,6 +70,13 @@ describe("dates", () => {
     expect(relativeDay("2026-12-07", "2026-12-07")).toBe("Today");
     expect(relativeDay("2026-12-06", "2026-12-07")).toBe("Yesterday");
     expect(relativeDay("2026-12-01", "2026-12-07")).toBe("Dec 1");
+  });
+
+  it("names a week as shortly as it reads", () => {
+    const plain = (s: string) => s.replace(/\s+/g, " ");
+    expect(plain(formatDays("2026-12-07", "2026-12-13"))).toBe("Dec 7 – 13, 2026");
+    expect(plain(formatDays("2026-11-30", "2026-12-06"))).toBe("Nov 30 – Dec 6, 2026");
+    expect(plain(formatDays("2026-12-28", "2027-01-03"))).toBe("Dec 28, 2026 – Jan 3, 2027");
   });
 });
 

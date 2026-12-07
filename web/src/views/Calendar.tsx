@@ -5,7 +5,7 @@ import { EventDialog, type EventDraft, type EventValues, RoutineScopeDialog } fr
 import { ColorPicker, QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
 import { IconButton } from "../components/ui";
-import { addDays, addMonths, clock, daysBetween, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
+import { addDays, addMonths, clock, daysBetween, formatDay, formatDays, minutes, monthGrid, startOfMonth, today as todayOf, weekday, weekDays, weekOrder } from "../lib/dates";
 import { doneOn, onDay } from "../lib/tasks";
 import { eventFill, MY_EVENTS } from "../lib/calendars";
 import { layoutDay, placeStyle, rowLanes } from "../lib/dayLayout";
@@ -85,15 +85,15 @@ export function CalendarView() {
   const days = useMemo(() => (mode === "month" ? monthGrid(cursor, weekStart) : weekDays(cursor, weekStart)), [mode, cursor, weekStart]);
   const items = useDays(days, !!page);
   const step = (n: number) => setCursor(mode === "month" ? addMonths(startOfMonth(cursor), n) : addDays(cursor, 7 * n));
-  const title =
-    mode === "month" ? formatDay(cursor, "month") : `${formatDay(days[0], "dayMonth")} – ${formatDay(days[6], "dayMonth")}, ${days[6].slice(0, 4)}`;
+  const title = mode === "month" ? formatDay(cursor, "month") : formatDays(days[0], days[6]);
 
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <CalendarBar page={page} mode={mode} />
-        <div className="flex shrink-0 items-end gap-3 px-8 pt-4 pb-5">
-          <h1 className={cx(ui.pageTitle, "min-w-0 flex-1 truncate")}>{title}</h1>
+        {/* Too narrow for the title and the buttons, the buttons go below it */}
+        <div className="flex shrink-0 flex-wrap items-end gap-3 px-8 pt-4 pb-5">
+          <h1 className={cx(ui.pageTitle, "max-w-full grow truncate")}>{title}</h1>
           <div className="flex items-center gap-1">
             <IconButton icon={CaretLeft} label={mode === "month" ? "Previous month" : "Previous week"} onClick={() => step(-1)} />
             <button

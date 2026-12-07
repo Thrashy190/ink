@@ -61,9 +61,13 @@ const formats = {
   month: new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }),
   weekdayShort: new Intl.DateTimeFormat("en", { weekday: "short" }),
   dayMonth: new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }),
+  dayMonthYear: new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }),
 };
 
 export const formatDay = (day: Day, style: keyof typeof formats = "long") => formats[style].format(fromDay(day));
+
+/** Some days, as short as they read: "Dec 7 – 13, 2026", "Dec 28, 2026 – Jan 3, 2027". */
+export const formatDays = (from: Day, to: Day) => formats.dayMonthYear.formatRange(fromDay(from), fromDay(to));
 
 /** "Today", "Yesterday", "Tomorrow", "Mon" within a week, or "Dec 5". */
 export function relativeDay(day: Day, now: Day = today()): string {
