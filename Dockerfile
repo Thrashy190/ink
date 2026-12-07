@@ -5,7 +5,7 @@
 
 # ---- Build the web app (React + TypeScript) ----
 # Debian rather than Alpine: TypeScript 7, Vite and Tailwind ship native binaries built against glibc.
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
