@@ -27,6 +27,47 @@ export interface Notification {
   readAt: string | null;
 }
 
+/** Something that happened in a vault, for its owners. title is the note's or folder's name then; detail, what the
+ * action needs besides: a rename's old name, where something moved, a role, a person ("Ana:editor" for a share). */
+export interface Activity {
+  id: number;
+  action:
+    | "note.create"
+    | "note.edit"
+    | "note.rename"
+    | "note.move"
+    | "note.delete"
+    | "note.restore"
+    | "folder.create"
+    | "folder.rename"
+    | "folder.move"
+    | "folder.delete"
+    | "member.add"
+    | "member.role"
+    | "member.remove"
+    | "share.add"
+    | "share.remove"
+    | "vault.rename";
+  user: Person | null;
+  noteId: string | null;
+  folderId: string | null;
+  title: string;
+  detail: string;
+  createdAt: string;
+}
+
+/** A note's text as it was at a moment, kept for its vault's owners. user changed the note after it was kept. */
+export interface Version {
+  id: number;
+  noteId: string;
+  folderId: string | null;
+  title: string;
+  content?: string;
+  length: number;
+  user: Person | null;
+  createdAt: string;
+}
+
 /** A folder (with everything in it) or a note shared with someone who is not a member of the vault. */
 export interface Share {
   id: string;
@@ -94,7 +135,7 @@ export interface SearchHit {
 }
 
 /** The screens of the app. "editor" is the open note. */
-export type MainView = "today" | "calendar" | "board" | "editor" | "graph" | "people";
+export type MainView = "today" | "calendar" | "board" | "editor" | "graph" | "people" | "activity";
 export type SidebarTab = "files" | "search";
 export type PanelTab = "links" | "outline" | "graph";
 

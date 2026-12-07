@@ -1,4 +1,4 @@
-import { CaretUpDown, GearSix, Plus, Trash, UserMinus, UserPlus } from "@phosphor-icons/react";
+import { CaretUpDown, ClockCounterClockwise, GearSix, Plus, Trash, UserMinus, UserPlus } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, vaults as vaultsApi } from "../lib/api";
@@ -36,6 +36,7 @@ export function VaultMenu() {
     { label: "New vault", icon: Plus, onSelect: () => setDialog("new") },
     { label: "Vault settings", icon: GearSix, onSelect: () => setDialog("settings") },
   ];
+  if (vault.role === "owner") items.push({ label: "Activity", icon: ClockCounterClockwise, onSelect: () => useVault.getState().go("activity") });
 
   return (
     <>

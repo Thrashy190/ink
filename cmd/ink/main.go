@@ -118,6 +118,7 @@ func serve(cfg config.Config) error {
 
 	hub := live.NewHub(st)
 	go hub.Run(ctx)
+	go forgetOldHistory(ctx, st, cfg.HistoryDays)
 	// Text typed in the last moments before a stop is saved once the server stops taking requests
 	defer hub.Stop()
 
@@ -169,4 +170,20 @@ func localAddr(addr string) string {
 		return "127.0.0.1:" + rest
 	}
 	return addr
+}
+
+// forgetOldHistory deletes activity and versions older than INK_HISTORY_DAYS, at start and once a day.
+func forgetOldHistory(ctx context.Context, st *store.Store, days int) {
+	tick := time.NewTicker(24 * time.Hour)
+	defer tick.Stop()
+	for {
+		if err := st.ForgetHistory(ctx, days); err != nil && ctx.Err() == nil {
+			slog.Error("forgetting old history", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

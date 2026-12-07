@@ -6,6 +6,7 @@ import { GraphView } from "./views/Graph";
 import { NotePane } from "./views/Note";
 import { TodayView } from "./views/Today";
 import { SessionExpired, SetupView, SignedOutView, SignInView, WelcomeView } from "./views/Auth";
+import { ActivityView } from "./views/Activity";
 import { PeopleView } from "./views/People";
 import { QuickSwitcher } from "./components/QuickSwitcher";
 import { TaskDialogHost } from "./components/TaskItem";
@@ -116,6 +117,8 @@ function VaultWorkspace() {
           <BoardView />
         ) : view === "people" ? (
           <PeopleView />
+        ) : view === "activity" ? (
+          <ActivityView />
         ) : (
           <NotePane />
         )}

@@ -17,6 +17,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-ink}:${POSTGRES_PASSWORD:-ink}@db:5432/${POSTGRES_DB:-ink}?sslmode=disable}
       INK_SEED: ${INK_SEED:-true}
+      INK_HISTORY_DAYS: ${INK_HISTORY_DAYS:-}
       # Signing in (docs/authentication.md). Left empty, the setup screen asks on the first visit.
       INK_PUBLIC_URL: ${INK_PUBLIC_URL:-}
       INK_TRUSTED_PROXIES: ${INK_TRUSTED_PROXIES:-}

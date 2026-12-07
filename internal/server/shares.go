@@ -109,7 +109,9 @@ func (h *handlers) setShare(c *gin.Context) {
 		return
 	}
 	slog.Info("shared", "vault", sc.VaultID, "with", sh.Username, "role", sh.Role, "by", userOf(c).Username)
-	h.notify(c.Request.Context(), store.NewNotification{UserID: sh.UserID, Kind: "share", VaultID: sc.VaultID, NoteID: sh.NoteID, ActorID: sc.UserID, Title: h.itemTitle(c, sh), Detail: string(sh.Role)})
+	title := h.itemTitle(c, sh)
+	h.notify(c.Request.Context(), store.NewNotification{UserID: sh.UserID, Kind: "share", VaultID: sc.VaultID, NoteID: sh.NoteID, ActorID: sc.UserID, Title: title, Detail: string(sh.Role)})
+	h.record(c, store.NewActivity{Action: "share.add", NoteID: sh.NoteID, FolderID: sh.FolderID, Title: title, Detail: personName(sh.Username, sh.DisplayName) + ":" + string(sh.Role)})
 	// Their list of vaults shows this one; if they have it open, what they reach changed
 	h.hub.ToUser("", sh.UserID, "", map[string]any{"t": "vaults"})
 	h.hub.Kick(sc.VaultID, sh.UserID)
@@ -124,6 +126,7 @@ func (h *handlers) deleteShare(c *gin.Context) {
 		return
 	}
 	slog.Info("unshared", "vault", sc.VaultID, "with", sh.Username, "by", userOf(c).Username)
+	h.record(c, store.NewActivity{Action: "share.remove", NoteID: sh.NoteID, FolderID: sh.FolderID, Title: h.itemTitle(c, sh), Detail: personName(sh.Username, sh.DisplayName)})
 	// Their open tabs connect again, with what they still reach
 	h.hub.Kick(sc.VaultID, sh.UserID)
 	c.Status(http.StatusNoContent)

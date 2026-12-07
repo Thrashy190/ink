@@ -18,6 +18,8 @@ type Config struct {
 	DatabaseURL string
 	// Seed gives each new account's first vault the welcome notes.
 	Seed bool
+	// HistoryDays is how long vaults' activity and notes' earlier versions are kept; 0 keeps them for ever.
+	HistoryDays int
 
 	// PublicURL is the address people open Ink at, such as https://ink.example.com, without a path. SSO needs it for
 	// its redirect address; with https it also makes the session cookie Secure.
@@ -94,6 +96,11 @@ func Load() (Config, error) {
 		errs = append(errs, errors.New("INK_SESSION_DAYS must be a number of days from 1 to 365"))
 	}
 	cfg.SessionDays = days
+	history, err := strconv.Atoi(env("INK_HISTORY_DAYS", "90"))
+	if err != nil || history < 0 {
+		errs = append(errs, errors.New("INK_HISTORY_DAYS must be a number of days, or 0 to keep everything"))
+	}
+	cfg.HistoryDays = history
 
 	if cfg.PublicURL != "" {
 		u, err := url.Parse(cfg.PublicURL)

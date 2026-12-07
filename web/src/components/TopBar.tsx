@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, SidebarSimple } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, ClockCounterClockwise, SidebarSimple } from "@phosphor-icons/react";
+import { useState } from "react";
 import { folderPath } from "../lib/folders";
 import { keys } from "../lib/shortcuts";
 import { cx, ui } from "../lib/ui";
@@ -7,6 +8,7 @@ import { useActiveNote } from "../stores/selectors";
 import { colorFor, usePeopleIn } from "../stores/presence";
 import { placeExists, useVault } from "../stores/vault";
 import { Avatar } from "../views/People";
+import { HistoryDialog } from "./History";
 import { IconButton } from "./ui";
 
 /** The page's header: going back and forward, where the page is, and the details panel. */
@@ -19,10 +21,12 @@ export function TopBar() {
   const canBack = useVault((s) => s.history.slice(0, s.historyIndex).some((p) => placeExists(p, s.notes)));
   const canForward = useVault((s) => s.history.slice(s.historyIndex + 1).some((p) => placeExists(p, s.notes)));
   const activeBoardId = useVault((s) => s.activeBoardId);
+  const owner = useVault((s) => s.role === "owner");
+  const [history, setHistory] = useState(false);
   const board = useBoards().data?.find((b) => b.id === activeBoardId);
   const s = useVault.getState();
   const path = note ? folderPath(note.folderId, folders) : [];
-  const place = { graph: "Graph", today: "Today", calendar: "Calendar", people: "People" }[view as string];
+  const place = { graph: "Graph", today: "Today", calendar: "Calendar", people: "People", activity: "Activity" }[view as string];
 
   return (
     <header className={cx(ui.bar, "border-b border-line")}>
@@ -51,6 +55,8 @@ export function TopBar() {
         ) : null}
       </nav>
       {view === "editor" && note && <PeopleHere noteId={note.id} />}
+      {view === "editor" && note && owner && <IconButton icon={ClockCounterClockwise} label="History of this note" onClick={() => setHistory(true)} />}
+      {history && note && <HistoryDialog note={note} onClose={() => setHistory(false)} />}
       {view === "editor" && note && (
         <IconButton
           icon={SidebarSimple}

@@ -125,7 +125,11 @@ func (h *handlers) renameVault(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
+	before := vaultOf(c).Name
 	v, err := h.store.RenameVault(c.Request.Context(), scopeOf(c), req.Name)
+	if err == nil && v.Name != before {
+		h.record(c, store.NewActivity{Action: "vault.rename", Title: v.Name, Detail: before})
+	}
 	if err == nil {
 		h.hub.ToVault(v.ID, "", map[string]any{"t": "vaults"})
 	}
@@ -161,6 +165,9 @@ func (h *handlers) setMember(c *gin.Context) {
 		slog.Info("vault member set", "vault", scopeOf(c).VaultID, "member", m.Username, "role", m.Role, "by", userOf(c).Username)
 		// Their open tabs learn their new role; everyone's list of vaults shows the new count
 		h.hub.SetRole(scopeOf(c).VaultID, userID, m.Role)
+		if before != m.Role {
+			h.record(c, store.NewActivity{Action: map[bool]string{true: "member.add", false: "member.role"}[before == ""], Title: personName(m.Username, m.DisplayName), Detail: string(m.Role)})
+		}
 		if kind := map[bool]string{true: "member", false: "role"}[before == ""]; userID != userOf(c).ID && before != m.Role {
 			h.notify(c.Request.Context(), store.NewNotification{UserID: userID, Kind: kind, VaultID: scopeOf(c).VaultID, ActorID: userOf(c).ID, Title: vaultOf(c).Name, Detail: string(m.Role)})
 		}
@@ -180,11 +187,21 @@ func (h *handlers) removeMember(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "only the vault's owners can do this"})
 		return
 	}
+	gone, _ := h.store.User(c.Request.Context(), userID)
 	err := h.store.RemoveMember(c.Request.Context(), scopeOf(c).VaultID, userID)
 	if err == nil {
+		h.record(c, store.NewActivity{Action: "member.remove", Title: personName(gone.Username, gone.DisplayName), Detail: map[bool]string{true: "left", false: ""}[userID == userOf(c).ID]})
 		slog.Info("vault member removed", "vault", scopeOf(c).VaultID, "member", userID, "by", userOf(c).Username)
 		h.hub.Kick(scopeOf(c).VaultID, userID)
 		h.hub.ToVault(scopeOf(c).VaultID, "", map[string]any{"t": "vaults"})
 	}
 	deleted(c, err)
+}
+
+// personName is how someone is named in the activity.
+func personName(username, displayName string) string {
+	if displayName != "" {
+		return displayName
+	}
+	return "@" + username
 }

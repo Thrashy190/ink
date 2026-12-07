@@ -1,4 +1,5 @@
 import type {
+  Activity,
   Area,
   AuthInfo,
   Board,
@@ -22,6 +23,7 @@ import type {
   User,
   Vault,
   VaultRole,
+  Version,
 } from "./types";
 
 const BASE = "/api";
@@ -203,6 +205,13 @@ export const api = {
   updateStory: (id: string, patch: StoryPatch) => request<Story>(v(`/stories/${id}`), json("PATCH", patch)),
   deleteStory: (id: string) => request<void>(v(`/stories/${id}`), { method: "DELETE" }),
   dueStories: (from: Day, to: Day) => request<DueStory[]>(v(`/stories/due?from=${from}&to=${to}`)),
+
+  // The vault's history, for its owners
+  activity: (before?: number) => request<Activity[]>(v(`/activity${before ? `?before=${before}` : ""}`)),
+  versions: (noteId: string) => request<Version[]>(v(`/notes/${noteId}/versions`)),
+  version: (noteId: string, id: number) => request<Version>(v(`/notes/${noteId}/versions/${id}`)),
+  restoreVersion: (noteId: string, id: number) => request<Note>(v(`/notes/${noteId}/versions/${id}/restore`), { method: "POST" }),
+  undelete: (noteId: string) => request<Note>(v(`/notes/${noteId}/undelete`), { method: "POST" }),
 };
 
 export interface TaskPatch {

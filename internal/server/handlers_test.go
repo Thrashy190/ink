@@ -38,6 +38,16 @@ func (f *fakeStore) VaultOf(_ context.Context, sc store.Scope) (store.Vault, err
 }
 func (f *fakeStore) Tree(context.Context, store.Scope) (store.Tree, error) { return store.Tree{}, nil }
 func (f *fakeStore) SharedItems(context.Context, string) ([]string, error) { return nil, nil }
+func (f *fakeStore) Note(_ context.Context, _ store.Scope, id string) (store.Note, error) {
+	return store.Note{ID: id}, nil
+}
+func (f *fakeStore) Folder(_ context.Context, _ store.Scope, id string) (store.Folder, error) {
+	return store.Folder{ID: id}, nil
+}
+func (f *fakeStore) Record(context.Context, string, store.NewActivity) error { return nil }
+func (f *fakeStore) KeepVersion(context.Context, string, store.Note, string, string, bool) error {
+	return nil
+}
 func (f *fakeStore) CreateNote(_ context.Context, sc store.Scope, _ store.NewNote) (store.Note, error) {
 	f.scope = sc
 	return store.Note{}, f.err

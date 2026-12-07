@@ -21,13 +21,14 @@ These are read by `docker-compose.yml`. All of them are optional.
 
 ## The ink server
 
-These are read by `ink serve`. The Docker image sets `INK_ADDR`, and Docker Compose sets `DATABASE_URL` and `INK_SEED`.
+These are read by `ink serve`. The Docker image sets `INK_ADDR`, and Docker Compose sets `DATABASE_URL`, `INK_SEED` and `INK_HISTORY_DAYS`.
 
 | Variable | Default | What it is |
 |---|---|---|
 | `DATABASE_URL` | `postgres://ink:ink@localhost:5433/ink?sslmode=disable` | The Postgres connection string. Ink waits up to 30 seconds for the database when it starts, then creates its tables |
 | `INK_ADDR` | `127.0.0.1:8080` | Where Ink listens. `127.0.0.1` keeps it to this computer; `:8080` listens on every network interface, as the Docker image does |
 | `INK_SEED` | `true` | Puts a few welcome notes in the vault each new account starts with. `false` starts it empty. Deleting the welcome notes later does not bring them back |
+| `INK_HISTORY_DAYS` | `90` | How many days a vault's activity and its notes' earlier versions are kept, for its owners to look back at and restore. Each note keeps its last version, so a deleted note can always be brought back. `0` keeps everything |
 
 ## Signing in
 

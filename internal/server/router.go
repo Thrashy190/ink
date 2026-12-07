@@ -41,6 +41,12 @@ type Store interface {
 	Notify(ctx context.Context, in store.NewNotification) (store.Notification, error)
 	Notifications(ctx context.Context, userID string, limit int) ([]store.Notification, int, error)
 	ReadNotifications(ctx context.Context, userID string, ids []string) error
+	Record(ctx context.Context, vaultID string, a store.NewActivity) error
+	ActivityOf(ctx context.Context, vaultID string, before int64, limit int) ([]store.Activity, error)
+	KeepVersion(ctx context.Context, vaultID string, before store.Note, after, userID string, force bool) error
+	Versions(ctx context.Context, vaultID, noteID string) ([]store.Version, error)
+	Version(ctx context.Context, vaultID, noteID string, id int64) (store.Version, error)
+	Undelete(ctx context.Context, sc store.Scope, noteID string) (store.Note, error)
 	Shares(ctx context.Context, vaultID string, folderID, noteID *string) ([]store.Share, error)
 	SetShare(ctx context.Context, sc store.Scope, in store.NewShare) (store.Share, error)
 	DeleteShare(ctx context.Context, vaultID, id string) (store.Share, error)
@@ -132,7 +138,7 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 
 	h := &handlers{store: st, hub: hub, publicURL: a.Settings().PublicURL}
 	h.mentions = &mentions{h: h, pending: map[string]*pendingMentions{}}
-	hub.OnSave = h.mentions.saved
+	hub.OnSave = h.noteSaved
 	a.hub = hub
 	open := r.Group("/api", logRequests(), limitBody(), noStore())
 	open.GET("/health", h.health)
@@ -181,6 +187,13 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, web fs.FS) http.Handler {
 	v.GET("/shares", requireRole(store.RoleOwner), h.shares)
 	v.PUT("/shares", requireRole(store.RoleOwner), h.setShare)
 	v.DELETE("/shares/:id", requireRole(store.RoleOwner), validID, h.deleteShare)
+
+	// The vault's history, for its owners
+	v.GET("/activity", requireRole(store.RoleOwner), h.activity)
+	v.GET("/notes/:id/versions", requireRole(store.RoleOwner), validID, h.versions)
+	v.GET("/notes/:id/versions/:version", requireRole(store.RoleOwner), validID, h.version)
+	v.POST("/notes/:id/versions/:version/restore", requireRole(store.RoleOwner), validID, h.restoreVersion)
+	v.POST("/notes/:id/undelete", requireRole(store.RoleOwner), validID, h.undelete)
 
 	v.GET("/tree", h.tree)
 	v.GET("/search", h.search)

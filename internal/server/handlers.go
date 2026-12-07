@@ -168,6 +168,7 @@ func (h *handlers) createNote(c *gin.Context) {
 		return
 	}
 	h.toVault(c, map[string]any{"t": "note", "note": note})
+	h.record(c, store.NewActivity{Action: "note.create", NoteID: &note.ID, Title: note.Title})
 	go h.mentions.saved(scopeOf(c).VaultID, note, "", userOf(c).ID)
 	c.JSON(http.StatusCreated, note)
 }
@@ -187,18 +188,22 @@ func (h *handlers) updateNote(c *gin.Context) {
 	if req.FolderID.Set && (!notRoot(c, id) || !folderFor(c, req.FolderID.Value)) {
 		return
 	}
+	old, err := h.store.Note(ctx, sc, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	patch := store.NotePatch{Title: req.Title, Content: req.Content, Move: req.FolderID.Set, FolderID: req.FolderID.Value}
-	var before *string // the text before, when it is saved here, for the @mentions it gains
+	savesText := false // the text is saved here, not by the hub
 	if patch.Content != nil {
 		if h.hub.Replace(sc.VaultID, id, *patch.Content, userOf(c).ID) {
 			patch.Content = nil // the hub saves it
-		} else if old, err := h.store.Note(ctx, sc, id); err == nil {
-			before = &old.Content
+		} else {
+			savesText = true
 		}
 	}
 	var note store.Note
 	var updated []store.Note
-	var err error
 	switch {
 	case patch.Title != nil:
 		err = h.hub.Rename(ctx, sc.VaultID, func() ([]store.Note, error) {
@@ -220,8 +225,14 @@ func (h *handlers) updateNote(c *gin.Context) {
 	for _, n := range append([]store.Note{note}, updated...) {
 		h.toVault(c, map[string]any{"t": "note", "note": n})
 	}
-	if before != nil {
-		go h.mentions.saved(sc.VaultID, note, *before, userOf(c).ID)
+	if savesText {
+		go h.noteSaved(sc.VaultID, note, old.Content, userOf(c).ID)
+	}
+	if note.Title != old.Title {
+		h.record(c, store.NewActivity{Action: "note.rename", NoteID: &note.ID, Title: note.Title, Detail: old.Title})
+	}
+	if req.FolderID.Set && !samePlace(note.FolderID, old.FolderID) {
+		h.record(c, store.NewActivity{Action: "note.move", NoteID: &note.ID, Title: note.Title, Detail: h.folderName(c, note.FolderID)})
 	}
 	// A guest's rename rewrites links in notes they cannot see: they hear only of their own
 	c.JSON(http.StatusOK, updateNoteResponse{Note: note, Updated: visible(c, emptyIfNil(updated))})
@@ -232,10 +243,17 @@ func (h *handlers) deleteNote(c *gin.Context) {
 	if _, ok := h.noteFor(c, id, true); !ok || !notRoot(c, id) {
 		return
 	}
+	note, err := h.store.Note(c.Request.Context(), scopeOf(c), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	h.keepBeforeDelete(c, note)
 	if err := h.store.DeleteNote(c.Request.Context(), scopeOf(c), id); err != nil {
 		fail(c, err)
 		return
 	}
+	h.record(c, store.NewActivity{Action: "note.delete", NoteID: &note.ID, Title: note.Title})
 	h.hub.Forget(id)
 	h.toVault(c, map[string]any{"t": "note-deleted", "id": id})
 	c.Status(http.StatusNoContent)
@@ -259,6 +277,7 @@ func (h *handlers) createFolder(c *gin.Context) {
 		return
 	}
 	h.toVault(c, map[string]any{"t": "folder", "folder": folder})
+	h.record(c, store.NewActivity{Action: "folder.create", FolderID: &folder.ID, Title: folder.Name})
 	c.JSON(http.StatusCreated, folder)
 }
 
@@ -271,6 +290,11 @@ func (h *handlers) updateFolder(c *gin.Context) {
 	if req.ParentID.Set && !folderFor(c, req.ParentID.Value) {
 		return
 	}
+	old, err := h.store.Folder(c.Request.Context(), scopeOf(c), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	folder, err := h.store.UpdateFolder(c.Request.Context(), scopeOf(c), c.Param("id"), store.FolderPatch{
 		Name: req.Name, Move: req.ParentID.Set, ParentID: req.ParentID.Value,
 	})
@@ -279,6 +303,12 @@ func (h *handlers) updateFolder(c *gin.Context) {
 		return
 	}
 	h.toVault(c, map[string]any{"t": "folder", "folder": folder})
+	if folder.Name != old.Name {
+		h.record(c, store.NewActivity{Action: "folder.rename", FolderID: &folder.ID, Title: folder.Name, Detail: old.Name})
+	}
+	if req.ParentID.Set && !samePlace(folder.ParentID, old.ParentID) {
+		h.record(c, store.NewActivity{Action: "folder.move", FolderID: &folder.ID, Title: folder.Name, Detail: h.folderName(c, folder.ParentID)})
+	}
 	c.JSON(http.StatusOK, folder)
 }
 
@@ -289,10 +319,34 @@ func (h *handlers) deleteFolder(c *gin.Context) {
 	if !folderFor(c, &id) || !notRoot(c, id) {
 		return
 	}
+	folder, err := h.store.Folder(c.Request.Context(), scopeOf(c), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	inside := h.notesUnder(c, id)
+	h.keepBeforeDelete(c, inside...)
 	if err := h.store.DeleteFolder(c.Request.Context(), scopeOf(c), id); err != nil {
 		fail(c, err)
 		return
 	}
+	h.record(c, store.NewActivity{Action: "folder.delete", FolderID: &folder.ID, Title: folder.Name, Detail: strconv.Itoa(len(inside))})
+	for _, n := range inside {
+		h.hub.Forget(n.ID)
+	}
 	h.toVault(c, map[string]any{"t": "folder-deleted", "id": id})
 	c.Status(http.StatusNoContent)
+}
+
+func samePlace(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+
+// folderName is a folder's name for the activity, or "" for the root.
+func (h *handlers) folderName(c *gin.Context, id *string) string {
+	if id == nil {
+		return ""
+	}
+	if f, err := h.store.Folder(c.Request.Context(), scopeOf(c), *id); err == nil {
+		return f.Name
+	}
+	return ""
 }

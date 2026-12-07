@@ -86,3 +86,15 @@ describe("fuzzy", () => {
     expect(fuzzyFilter(["Linking notes", "Welcome to Ink", "Ink basics"], "ink", (s) => s)).toEqual(["Ink basics", "Welcome to Ink", "Linking notes"]);
   });
 });
+
+describe("diffLines", () => {
+  it("marks the lines added and removed between two versions", async () => {
+    const { diffLines } = await import("./diff");
+    const d = diffLines("# Plans\nfirst\nsecond\nend", "# Plans\nsecond\nthird\nend");
+    expect(d.map((l) => `${l.kind[0]}${l.text}`)).toEqual(["s# Plans", "rfirst", "ssecond", "athird", "send"]);
+  });
+  it("says nothing changed when nothing did", async () => {
+    const { diffLines } = await import("./diff");
+    expect(diffLines("a\nb", "a\nb").every((l) => l.kind === "same")).toBe(true);
+  });
+});
