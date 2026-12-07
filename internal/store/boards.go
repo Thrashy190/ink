@@ -140,18 +140,19 @@ func scanStory(row pgx.Row) (Story, error) {
 
 func boardTaken(name string) string { return fmt.Sprintf("a board named %q already exists", name) }
 
-func (s *Store) Boards(ctx context.Context) ([]Board, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+boardColumns+` FROM boards ORDER BY lower(name)`)
+func (s *Store) Boards(ctx context.Context, sc Scope) ([]Board, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+boardColumns+` FROM boards WHERE vault_id = $1 AND owner_id = $2 ORDER BY lower(name)`,
+		sc.VaultID, sc.UserID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Board, error) { return scanBoard(row) })
 }
 
-func (s *Store) Board(ctx context.Context, id string) (BoardDetail, error) {
+func (s *Store) Board(ctx context.Context, sc Scope, id string) (BoardDetail, error) {
 	var d BoardDetail
 	var err error
-	if d.Board, err = scanBoard(s.pool.QueryRow(ctx, `SELECT `+boardColumns+` FROM boards WHERE id = $1`, id)); err != nil {
+	if d.Board, err = scanBoard(s.pool.QueryRow(ctx, selectRow("boards", ownRow, boardColumns), id, sc.VaultID, sc.UserID)); err != nil {
 		return d, orNotFound(err, "board")
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+columnColumns+` FROM board_columns WHERE board_id = $1 ORDER BY position`, id)
@@ -177,7 +178,7 @@ func (s *Store) Board(ctx context.Context, id string) (BoardDetail, error) {
 }
 
 // CreateBoard makes a board with the default columns.
-func (s *Store) CreateBoard(ctx context.Context, in NewBoard) (Board, error) {
+func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, error) {
 	name, err := requireText(in.Name, 80, "the name")
 	if err != nil {
 		return Board{}, err
@@ -187,8 +188,8 @@ func (s *Store) CreateBoard(ctx context.Context, in NewBoard) (Board, error) {
 		return Board{}, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
-	b, err := scanBoard(tx.QueryRow(ctx, `INSERT INTO boards (id, name, area_id) VALUES ($1, $2, $3) RETURNING `+boardColumns,
-		newID(in.ID), name, in.AreaID))
+	b, err := scanBoard(tx.QueryRow(ctx, `INSERT INTO boards (id, vault_id, owner_id, name, area_id) VALUES ($1, $2, $3, $4, $5)
+		RETURNING `+boardColumns, newID(in.ID), sc.VaultID, sc.UserID, name, in.AreaID))
 	if err != nil {
 		return Board{}, mapErr(err, boardTaken(name), missingArea)
 	}
@@ -201,7 +202,7 @@ func (s *Store) CreateBoard(ctx context.Context, in NewBoard) (Board, error) {
 	return b, tx.Commit(ctx)
 }
 
-func (s *Store) UpdateBoard(ctx context.Context, id string, patch BoardPatch) (Board, error) {
+func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch BoardPatch) (Board, error) {
 	var u update
 	var name string
 	if patch.Name != nil {
@@ -215,31 +216,32 @@ func (s *Store) UpdateBoard(ctx context.Context, id string, patch BoardPatch) (B
 		u.set("area_id", patch.AreaID.Value)
 	}
 	if u.empty() {
-		b, err := scanBoard(s.pool.QueryRow(ctx, `SELECT `+boardColumns+` FROM boards WHERE id = $1`, id))
+		b, err := scanBoard(s.pool.QueryRow(ctx, selectRow("boards", ownRow, boardColumns), id, sc.VaultID, sc.UserID))
 		return b, orNotFound(err, "board")
 	}
 	u.raw("updated_at = now()")
-	b, err := scanBoard(s.pool.QueryRow(ctx, u.sql("boards", boardColumns), u.params(id)...))
+	b, err := scanBoard(s.pool.QueryRow(ctx, u.sql("boards", ownRow, boardColumns), u.params(id, sc)...))
 	return b, mapErr(orNotFound(err, "board"), boardTaken(name), missingArea)
 }
 
 // DeleteBoard removes a board with its columns, epics and stories.
-func (s *Store) DeleteBoard(ctx context.Context, id string) error {
-	return deleteRow(ctx, s, "boards", id, "board")
+func (s *Store) DeleteBoard(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "boards", ownRow, sc, id, "board")
 }
 
-func (s *Store) CreateColumn(ctx context.Context, boardID, id, name string) (Column, error) {
+func (s *Store) CreateColumn(ctx context.Context, sc Scope, boardID, id, name string) (Column, error) {
 	name, err := requireText(name, 60, "the name")
 	if err != nil {
 		return Column{}, err
 	}
 	c, err := scanColumn(s.pool.QueryRow(ctx, `INSERT INTO board_columns (id, board_id, name, position)
-		VALUES ($1, $2, $3, (SELECT COALESCE(max(position), 0) + 1 FROM board_columns WHERE board_id = $2)) RETURNING `+columnColumns,
-		newID(id), boardID, name))
-	return c, mapErr(err, "", "the board doesn't exist")
+		SELECT $4, b.id, $5, (SELECT COALESCE(max(position), 0) + 1 FROM board_columns WHERE board_id = b.id)
+		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		RETURNING `+columnColumns, boardID, sc.VaultID, sc.UserID, newID(id), name))
+	return c, mapErr(orNotFound(err, "board"), "", "the board doesn't exist")
 }
 
-func (s *Store) UpdateColumn(ctx context.Context, id string, name *string, position *float64) (Column, error) {
+func (s *Store) UpdateColumn(ctx context.Context, sc Scope, id string, name *string, position *float64) (Column, error) {
 	var u update
 	if name != nil {
 		n, err := requireText(*name, 60, "the name")
@@ -252,23 +254,23 @@ func (s *Store) UpdateColumn(ctx context.Context, id string, name *string, posit
 		u.set("position", *position)
 	}
 	if u.empty() {
-		c, err := scanColumn(s.pool.QueryRow(ctx, `SELECT `+columnColumns+` FROM board_columns WHERE id = $1`, id))
+		c, err := scanColumn(s.pool.QueryRow(ctx, selectRow("board_columns", boardRow, columnColumns), id, sc.VaultID, sc.UserID))
 		return c, orNotFound(err, "column")
 	}
-	c, err := scanColumn(s.pool.QueryRow(ctx, u.sql("board_columns", columnColumns), u.params(id)...))
+	c, err := scanColumn(s.pool.QueryRow(ctx, u.sql("board_columns", boardRow, columnColumns), u.params(id, sc)...))
 	return c, orNotFound(err, "column")
 }
 
 // DeleteColumn removes an empty column. One that still holds stories answers a conflict.
-func (s *Store) DeleteColumn(ctx context.Context, id string) error {
-	err := deleteRow(ctx, s, "board_columns", id, "column")
+func (s *Store) DeleteColumn(ctx context.Context, sc Scope, id string) error {
+	err := deleteRow(ctx, s, "board_columns", boardRow, sc, id, "column")
 	if isPgCode(err, "23503") {
 		return conflict("move or delete the stories in this column first")
 	}
 	return err
 }
 
-func (s *Store) CreateEpic(ctx context.Context, boardID string, in NewEpic) (Epic, error) {
+func (s *Store) CreateEpic(ctx context.Context, sc Scope, boardID string, in NewEpic) (Epic, error) {
 	title, err := requireText(in.Title, 120, "the title")
 	if err != nil {
 		return Epic{}, err
@@ -278,11 +280,12 @@ func (s *Store) CreateEpic(ctx context.Context, boardID string, in NewEpic) (Epi
 		return Epic{}, err
 	}
 	e, err := scanEpic(s.pool.QueryRow(ctx, `INSERT INTO epics (id, board_id, title, color, description)
-		VALUES ($1, $2, $3, $4, $5) RETURNING `+epicColumns, newID(in.ID), boardID, title, color, in.Description))
-	return e, mapErr(err, "", "the board doesn't exist")
+		SELECT $4, b.id, $5, $6, $7 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		RETURNING `+epicColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), title, color, in.Description))
+	return e, mapErr(orNotFound(err, "board"), "", "the board doesn't exist")
 }
 
-func (s *Store) UpdateEpic(ctx context.Context, id string, patch EpicPatch) (Epic, error) {
+func (s *Store) UpdateEpic(ctx context.Context, sc Scope, id string, patch EpicPatch) (Epic, error) {
 	var u update
 	if patch.Title != nil {
 		title, err := requireText(*patch.Title, 120, "the title")
@@ -302,22 +305,22 @@ func (s *Store) UpdateEpic(ctx context.Context, id string, patch EpicPatch) (Epi
 		u.set("description", *patch.Description)
 	}
 	if u.empty() {
-		e, err := scanEpic(s.pool.QueryRow(ctx, `SELECT `+epicColumns+` FROM epics WHERE id = $1`, id))
+		e, err := scanEpic(s.pool.QueryRow(ctx, selectRow("epics", boardRow, epicColumns), id, sc.VaultID, sc.UserID))
 		return e, orNotFound(err, "epic")
 	}
-	e, err := scanEpic(s.pool.QueryRow(ctx, u.sql("epics", epicColumns), u.params(id)...))
+	e, err := scanEpic(s.pool.QueryRow(ctx, u.sql("epics", boardRow, epicColumns), u.params(id, sc)...))
 	return e, orNotFound(err, "epic")
 }
 
 // DeleteEpic removes an epic. Its stories stay, without an epic.
-func (s *Store) DeleteEpic(ctx context.Context, id string) error {
-	return deleteRow(ctx, s, "epics", id, "epic")
+func (s *Store) DeleteEpic(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "epics", boardRow, sc, id, "epic")
 }
 
 const missingColumnOrEpic = "the column or the epic is not on this board"
 
 // CreateStory adds a story at the bottom of its column.
-func (s *Store) CreateStory(ctx context.Context, boardID string, in NewStory) (Story, error) {
+func (s *Store) CreateStory(ctx context.Context, sc Scope, boardID string, in NewStory) (Story, error) {
 	title, err := requireText(in.Title, 300, "the title")
 	if err != nil {
 		return Story{}, err
@@ -326,12 +329,13 @@ func (s *Store) CreateStory(ctx context.Context, boardID string, in NewStory) (S
 		return Story{}, err
 	}
 	st, err := scanStory(s.pool.QueryRow(ctx, `INSERT INTO stories (id, board_id, column_id, epic_id, title, description, due_on, position)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $3))
-		RETURNING `+storyColumns, newID(in.ID), boardID, in.ColumnID, in.EpicID, title, in.Description, in.DueOn))
-	return st, mapErr(err, "", missingColumnOrEpic)
+		SELECT $4, b.id, $5, $6, $7, $8, $9::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $5)
+		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
+		RETURNING `+storyColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), in.ColumnID, in.EpicID, title, in.Description, in.DueOn))
+	return st, mapErr(orNotFound(err, "board"), "", missingColumnOrEpic)
 }
 
-func (s *Store) UpdateStory(ctx context.Context, id string, patch StoryPatch) (Story, error) {
+func (s *Store) UpdateStory(ctx context.Context, sc Scope, id string, patch StoryPatch) (Story, error) {
 	var u update
 	if patch.Title != nil {
 		title, err := requireText(*patch.Title, 300, "the title")
@@ -359,20 +363,20 @@ func (s *Store) UpdateStory(ctx context.Context, id string, patch StoryPatch) (S
 		u.set("position", *patch.Position)
 	}
 	if u.empty() {
-		st, err := scanStory(s.pool.QueryRow(ctx, `SELECT `+storyColumns+` FROM stories WHERE id = $1`, id))
+		st, err := scanStory(s.pool.QueryRow(ctx, selectRow("stories", boardRow, storyColumns), id, sc.VaultID, sc.UserID))
 		return st, orNotFound(err, "story")
 	}
 	u.raw("updated_at = now()")
-	st, err := scanStory(s.pool.QueryRow(ctx, u.sql("stories", storyColumns), u.params(id)...))
+	st, err := scanStory(s.pool.QueryRow(ctx, u.sql("stories", boardRow, storyColumns), u.params(id, sc)...))
 	return st, mapErr(orNotFound(err, "story"), "", missingColumnOrEpic)
 }
 
-func (s *Store) DeleteStory(ctx context.Context, id string) error {
-	return deleteRow(ctx, s, "stories", id, "story")
+func (s *Store) DeleteStory(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "stories", boardRow, sc, id, "story")
 }
 
-// DueStories lists the stories due between from and to, on every board.
-func (s *Store) DueStories(ctx context.Context, from, to string) ([]DueStory, error) {
+// DueStories lists the stories due between from and to, on every one of the member's boards in the vault.
+func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string) ([]DueStory, error) {
 	if err := validDay(from); err != nil {
 		return nil, err
 	}
@@ -383,7 +387,8 @@ func (s *Store) DueStories(ctx context.Context, from, to string) ([]DueStory, er
 			s.description, s.due_on::text, s.position, s.created_at, s.updated_at, b.name,
 			s.column_id = (SELECT c.id FROM board_columns c WHERE c.board_id = s.board_id ORDER BY c.position DESC LIMIT 1)
 		FROM stories s JOIN boards b ON b.id = s.board_id
-		WHERE s.due_on BETWEEN $1::date AND $2::date ORDER BY s.due_on, lower(s.title)`, from, to)
+		WHERE b.vault_id = $3 AND b.owner_id = $4 AND s.due_on BETWEEN $1::date AND $2::date
+		ORDER BY s.due_on, lower(s.title)`, from, to, sc.VaultID, sc.UserID)
 	if err != nil {
 		return nil, err
 	}

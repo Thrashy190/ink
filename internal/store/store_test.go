@@ -17,6 +17,12 @@ import (
 // and drops it when the test ends. Without that variable the test is skipped.
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
+	return openTestStoreAt(t, "")
+}
+
+// openTestStoreAt is openTestStore with the migrations applied up to and including last only ("" for all).
+func openTestStoreAt(t *testing.T, last string) *Store {
+	t.Helper()
 	url := os.Getenv("INK_TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("set INK_TEST_DATABASE_URL to run the Postgres tests")
@@ -51,7 +57,7 @@ func openTestStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(st.Close)
-	if err := st.Migrate(ctx); err != nil {
+	if err := st.migrate(ctx, last); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -70,12 +76,13 @@ func must[T any](t *testing.T) func(T, error) T {
 func TestRenameRewritesLinks(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	sc := newScope(t, st, "ada")
 
-	alpha := must[Note](t)(st.CreateNote(ctx, NewNote{Title: "Alpha"}))
-	beta := must[Note](t)(st.CreateNote(ctx, NewNote{Title: "Beta", Content: "See [[alpha]] and [[Alpha#Intro|this]]. `[[Alpha]]`"}))
+	alpha := must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Alpha"}))
+	beta := must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Beta", Content: "See [[alpha]] and [[Alpha#Intro|this]]. `[[Alpha]]`"}))
 
 	title := "Gamma"
-	renamed, changed, err := st.UpdateNote(ctx, alpha.ID, NotePatch{Title: &title})
+	renamed, changed, err := st.UpdateNote(ctx, sc, alpha.ID, NotePatch{Title: &title})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,11 +96,11 @@ func TestRenameRewritesLinks(t *testing.T) {
 		t.Errorf("content = %q, want %q", changed[0].Content, want)
 	}
 
-	if _, err := st.CreateNote(ctx, NewNote{Title: "gamma"}); !errors.Is(err, ErrConflict) {
+	if _, err := st.CreateNote(ctx, sc, NewNote{Title: "gamma"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("duplicate title: err = %v, want ErrConflict", err)
 	}
 	other := "GAMMA"
-	if _, _, err := st.UpdateNote(ctx, beta.ID, NotePatch{Title: &other}); !errors.Is(err, ErrConflict) {
+	if _, _, err := st.UpdateNote(ctx, sc, beta.ID, NotePatch{Title: &other}); !errors.Is(err, ErrConflict) {
 		t.Errorf("rename onto a taken title: err = %v, want ErrConflict", err)
 	}
 }
@@ -101,33 +108,34 @@ func TestRenameRewritesLinks(t *testing.T) {
 func TestFolders(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	sc := newScope(t, st, "ada")
 
-	parent := must[Folder](t)(st.CreateFolder(ctx, NewFolder{Name: "Projects"}))
-	child := must[Folder](t)(st.CreateFolder(ctx, NewFolder{Name: "Atlas", ParentID: &parent.ID}))
-	note := must[Note](t)(st.CreateNote(ctx, NewNote{Title: "Kickoff", FolderID: &child.ID}))
+	parent := must[Folder](t)(st.CreateFolder(ctx, sc, NewFolder{Name: "Projects"}))
+	child := must[Folder](t)(st.CreateFolder(ctx, sc, NewFolder{Name: "Atlas", ParentID: &parent.ID}))
+	note := must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Kickoff", FolderID: &child.ID}))
 
-	if _, err := st.UpdateFolder(ctx, parent.ID, FolderPatch{Move: true, ParentID: &child.ID}); !errors.Is(err, ErrInvalid) {
+	if _, err := st.UpdateFolder(ctx, sc, parent.ID, FolderPatch{Move: true, ParentID: &child.ID}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("moving a folder into its child: err = %v, want ErrInvalid", err)
 	}
-	if _, err := st.CreateFolder(ctx, NewFolder{Name: "atlas", ParentID: &parent.ID}); !errors.Is(err, ErrConflict) {
+	if _, err := st.CreateFolder(ctx, sc, NewFolder{Name: "atlas", ParentID: &parent.ID}); !errors.Is(err, ErrConflict) {
 		t.Errorf("duplicate sibling name: err = %v, want ErrConflict", err)
 	}
-	if _, err := st.CreateFolder(ctx, NewFolder{Name: "Atlas"}); err != nil {
+	if _, err := st.CreateFolder(ctx, sc, NewFolder{Name: "Atlas"}); err != nil {
 		t.Errorf("same name in another folder: %v", err)
 	}
 
-	moved, _, err := st.UpdateNote(ctx, note.ID, NotePatch{Move: true})
+	moved, _, err := st.UpdateNote(ctx, sc, note.ID, NotePatch{Move: true})
 	if err != nil || moved.FolderID != nil {
 		t.Fatalf("move to root: folder = %v, err = %v", moved.FolderID, err)
 	}
-	if _, _, err := st.UpdateNote(ctx, note.ID, NotePatch{Move: true, FolderID: &child.ID}); err != nil {
+	if _, _, err := st.UpdateNote(ctx, sc, note.ID, NotePatch{Move: true, FolderID: &child.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := st.DeleteFolder(ctx, parent.ID); err != nil {
+	if err := st.DeleteFolder(ctx, sc, parent.ID); err != nil {
 		t.Fatal(err)
 	}
-	v := must[Vault](t)(st.Vault(ctx))
+	v := must[Tree](t)(st.Tree(ctx, sc))
 	if len(v.Notes) != 0 || len(v.Folders) != 1 {
 		t.Errorf("after deleting Projects: %d notes, %d folders; want 0 and 1", len(v.Notes), len(v.Folders))
 	}
@@ -136,12 +144,13 @@ func TestFolders(t *testing.T) {
 func TestSearch(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	sc := newScope(t, st, "ada")
 
-	must[Note](t)(st.CreateNote(ctx, NewNote{Title: "Garden", Content: "Plant tomatoes in spring. #ideas"}))
-	must[Note](t)(st.CreateNote(ctx, NewNote{Title: "Tomato soup", Content: "A recipe."}))
-	must[Note](t)(st.CreateNote(ctx, NewNote{Title: "Unrelated", Content: "Nothing here."}))
+	must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Garden", Content: "Plant tomatoes in spring. #ideas"}))
+	must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Tomato soup", Content: "A recipe."}))
+	must[Note](t)(st.CreateNote(ctx, sc, NewNote{Title: "Unrelated", Content: "Nothing here."}))
 
-	hits := must[[]SearchHit](t)(st.Search(ctx, "tomat", 10))
+	hits := must[[]SearchHit](t)(st.Search(ctx, sc, "tomat", 10))
 	if len(hits) != 2 || hits[0].Title != "Tomato soup" {
 		t.Fatalf("hits = %+v, want title match first", hits)
 	}
@@ -149,37 +158,25 @@ func TestSearch(t *testing.T) {
 		t.Errorf("snippet = %q, want the match marked", hits[1].Snippet)
 	}
 
-	tags := must[[]SearchHit](t)(st.Search(ctx, "#ideas", 10))
+	tags := must[[]SearchHit](t)(st.Search(ctx, sc, "#ideas", 10))
 	if len(tags) != 1 || !strings.Contains(tags[0].Snippet, MarkStart) {
 		t.Errorf("tag search = %+v", tags)
 	}
-	if empty := must[[]SearchHit](t)(st.Search(ctx, "  ", 10)); len(empty) != 0 {
+	if empty := must[[]SearchHit](t)(st.Search(ctx, sc, "  ", 10)); len(empty) != 0 {
 		t.Errorf("blank query returned %d hits", len(empty))
 	}
 }
 
-func TestSeedRunsOnce(t *testing.T) {
-	st := openTestStore(t)
+// newScope makes an account and returns the vault it starts with, as that account.
+func newScope(t *testing.T, st *Store, username string) Scope {
+	t.Helper()
 	ctx := context.Background()
-
-	if err := st.SeedIfNeeded(ctx); err != nil {
-		t.Fatal(err)
+	u := must[User](t)(st.CreateUser(ctx, NewUser{ID: newID(""), Username: username}))
+	vaults := must[[]Vault](t)(st.Vaults(ctx, u.ID))
+	if len(vaults) != 1 {
+		t.Fatalf("a new account has %d vaults, want 1", len(vaults))
 	}
-	v := must[Vault](t)(st.Vault(ctx))
-	if len(v.Notes) != len(seedNotes) {
-		t.Fatalf("seeded %d notes, want %d", len(v.Notes), len(seedNotes))
-	}
-	for _, n := range v.Notes {
-		if err := st.DeleteNote(ctx, n.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := st.SeedIfNeeded(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if v := must[Vault](t)(st.Vault(ctx)); len(v.Notes) != 0 {
-		t.Errorf("seed ran again: %d notes", len(v.Notes))
-	}
+	return Scope{VaultID: vaults[0].ID, UserID: u.ID}
 }
 
 // createdMeanwhile says whether err comes from another test creating the same extension at the same moment.

@@ -34,6 +34,7 @@ func openStore(cfg config.Config) (*store.Store, context.Context, func(), error)
 		cancel()
 		return nil, nil, nil, fmt.Errorf("migrate: %w", err)
 	}
+	st.SeedNewAccounts(cfg.Seed)
 	return st, ctx, func() { st.Close(); cancel() }, nil
 }
 
@@ -277,4 +278,55 @@ func hideSecret(raw string) string {
 		return "(unreadable: ink auth reset starts over)"
 	}
 	return fmt.Sprintf("issuer %s, client ID %s, access group %s, admin group %s", o.Issuer, o.ClientID, orNone(o.AccessGroup), orNone(o.AdminGroup))
+}
+
+// vaultCommand lets an admin on the server give a vault an owner again, when its only owner can no longer sign in.
+func vaultCommand(cfg config.Config, args []string) error {
+	if len(args) == 0 {
+		return errors.New("which one? ink vault list|owner (ink help)")
+	}
+	st, ctx, done, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	switch args[0] {
+	case "list":
+		vaults, err := st.AllVaults(ctx)
+		if err != nil {
+			return err
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w, "ID\tNAME\tOWNERS\tMEMBERS")
+		for _, v := range vaults {
+			owners := strings.Join(v.Owners, ", ")
+			if owners == "" {
+				owners = "(none)"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\n", v.ID, v.Name, owners, v.Members)
+		}
+		return w.Flush()
+
+	case "owner":
+		if len(args) < 3 || uuid.Validate(args[1]) != nil {
+			return errors.New("ink vault owner VAULT NAME: VAULT is the id ink vault list shows")
+		}
+		u, err := st.UserByUsername(ctx, strings.ToLower(args[2]))
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("no account is called %q (ink user list)", args[2])
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := st.SetMember(ctx, args[1], u.ID, store.RoleOwner); err != nil {
+			if errors.Is(err, store.ErrInvalid) {
+				return fmt.Errorf("no vault has the id %s (ink vault list)", args[1])
+			}
+			return err
+		}
+		fmt.Printf("%s is now an owner of the vault.\n", u.Username)
+		return nil
+	}
+	return fmt.Errorf("unknown command ink vault %s (ink help)", args[0])
 }

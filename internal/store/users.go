@@ -84,8 +84,14 @@ func (s *Store) User(ctx context.Context, id string) (User, error) {
 	return u, orNotFound(err, "user")
 }
 
+// CreateUser makes an account, with a vault of its own (startVaults).
 func (s *Store) CreateUser(ctx context.Context, in NewUser) (User, error) {
-	u, err := scanUser(s.pool.QueryRow(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	u, err := scanUser(tx.QueryRow(ctx, `
 		INSERT INTO users (id, username, display_name, email, password_hash, oidc_issuer, oidc_subject, is_admin)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+userColumns,
@@ -97,7 +103,10 @@ func (s *Store) CreateUser(ctx context.Context, in NewUser) (User, error) {
 		}
 		return User{}, mapErr(err, "that username is taken", "")
 	}
-	return u, nil
+	if err := startVaults(ctx, tx, u.ID, s.seed); err != nil {
+		return User{}, err
+	}
+	return u, tx.Commit(ctx)
 }
 
 // UserCredentials finds a user by username for signing in, with their password hash ("" when they have none).
@@ -232,13 +241,17 @@ func (s *Store) SetPassword(ctx context.Context, id, hash string, keep []byte) e
 	return tx.Commit(ctx)
 }
 
-// DeleteUser removes a user and signs them out. It refuses to remove the last admin.
+// DeleteUser removes a user and signs them out. It refuses to remove the last admin. Their vaults are handed on
+// (leaveVaults); their own areas, tasks, events and boards go with them.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := leaveVaults(ctx, tx, id); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 	if err != nil {
 		return err

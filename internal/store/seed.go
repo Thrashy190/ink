@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"embed"
-	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 //go:embed seed/*.md
@@ -24,67 +24,48 @@ var seedNotes = []struct {
 	{"Ideas", "Ideas inbox", "ideas-inbox.md"},
 }
 
-// SeedIfNeeded adds the welcome notes once, the first time the API starts on an empty database.
-// Deleting them later doesn't bring them back.
-func (s *Store) SeedIfNeeded(ctx context.Context) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+// SeedNewAccounts says whether each new account's first vault starts with the welcome notes (INK_SEED).
+func (s *Store) SeedNewAccounts(on bool) { s.seed = on }
 
-	var seeded, hasNotes bool
-	if err := tx.QueryRow(ctx, `SELECT
-		EXISTS (SELECT 1 FROM app_meta WHERE key = 'seeded'),
-		EXISTS (SELECT 1 FROM notes)`).Scan(&seeded, &hasNotes); err != nil {
-		return err
-	}
-	if seeded {
-		return nil
-	}
-	if !hasNotes {
-		folders := map[string]string{}
-		var folderFor func(path string) (*string, error)
-		folderFor = func(path string) (*string, error) {
-			if path == "" {
-				return nil, nil
-			}
-			if id, ok := folders[path]; ok {
-				return &id, nil
-			}
-			parentPath, name := "", path
-			if i := strings.LastIndexByte(path, '/'); i >= 0 {
-				parentPath, name = path[:i], path[i+1:]
-			}
-			parent, err := folderFor(parentPath)
-			if err != nil {
-				return nil, err
-			}
-			id := uuid.NewString()
-			if _, err := tx.Exec(ctx, `INSERT INTO folders (id, name, parent_id) VALUES ($1, $2, $3)`, id, name, parent); err != nil {
-				return nil, err
-			}
-			folders[path] = id
+// seedVault adds the welcome notes to a new vault.
+func seedVault(ctx context.Context, tx pgx.Tx, vaultID string) error {
+	folders := map[string]string{}
+	var folderFor func(path string) (*string, error)
+	folderFor = func(path string) (*string, error) {
+		if path == "" {
+			return nil, nil
+		}
+		if id, ok := folders[path]; ok {
 			return &id, nil
 		}
-		for _, n := range seedNotes {
-			folder, err := folderFor(n.folder)
-			if err != nil {
-				return err
-			}
-			content, err := seedFiles.ReadFile("seed/" + n.file)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO notes (id, title, folder_id, content) VALUES ($1, $2, $3, $4)`,
-				uuid.NewString(), n.title, folder, string(content)); err != nil {
-				return err
-			}
+		parentPath, name := "", path
+		if i := strings.LastIndexByte(path, '/'); i >= 0 {
+			parentPath, name = path[:i], path[i+1:]
 		}
-		slog.Info("added the welcome notes", "notes", len(seedNotes))
+		parent, err := folderFor(parentPath)
+		if err != nil {
+			return nil, err
+		}
+		id := uuid.NewString()
+		if _, err := tx.Exec(ctx, `INSERT INTO folders (id, vault_id, name, parent_id) VALUES ($1, $2, $3, $4)`, id, vaultID, name, parent); err != nil {
+			return nil, err
+		}
+		folders[path] = id
+		return &id, nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO app_meta (key, value) VALUES ('seeded', now()::text)`); err != nil {
-		return err
+	for _, n := range seedNotes {
+		folder, err := folderFor(n.folder)
+		if err != nil {
+			return err
+		}
+		content, err := seedFiles.ReadFile("seed/" + n.file)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO notes (id, vault_id, title, folder_id, content) VALUES ($1, $2, $3, $4, $5)`,
+			uuid.NewString(), vaultID, n.title, folder, string(content)); err != nil {
+			return err
+		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }

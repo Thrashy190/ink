@@ -4,6 +4,7 @@
 //	ink healthcheck   ask a running server whether it and its database answer (the Docker image uses it)
 //	ink user …        manage accounts from the server
 //	ink auth …        see or change how people sign in
+//	ink vault …       list the vaults, or give one an owner again
 //	ink version
 package main
 
@@ -45,6 +46,9 @@ Usage:
   ink auth local                 switch from SSO to passwords, when the provider is down (setup screen only)
   ink auth reset                 forget what the setup screen chose: it opens again
 
+  ink vault list                 every vault, its owners and how many members it has
+  ink vault owner VAULT NAME     make an account an owner of a vault (VAULT: its id in ink vault list)
+
 In Docker: docker compose exec ink /ink user list
 Settings come from the environment: see docs/configuration.md. Signing in: docs/authentication.md.
 `
@@ -79,6 +83,8 @@ func main() {
 		err = userCommand(cfg, args)
 	case "auth":
 		err = authCommand(cfg, args)
+	case "vault":
+		err = vaultCommand(cfg, args)
 	default:
 		fmt.Fprintf(os.Stderr, "ink: unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
@@ -102,11 +108,7 @@ func serve(cfg config.Config) error {
 	if err := st.Migrate(ctx); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
-	if cfg.Seed {
-		if err := st.SeedIfNeeded(ctx); err != nil {
-			return fmt.Errorf("seed: %w", err)
-		}
-	}
+	st.SeedNewAccounts(cfg.Seed)
 	auth, err := server.NewAuth(ctx, st, cfg)
 	if err != nil {
 		return err

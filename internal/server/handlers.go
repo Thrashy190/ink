@@ -65,13 +65,9 @@ func (h *handlers) health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
-func (h *handlers) vault(c *gin.Context) {
-	v, err := h.store.Vault(c.Request.Context())
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, v)
+func (h *handlers) tree(c *gin.Context) {
+	t, err := h.store.Tree(c.Request.Context(), scopeOf(c))
+	respond(c, http.StatusOK, t, err)
 }
 
 func (h *handlers) search(c *gin.Context) {
@@ -79,7 +75,7 @@ func (h *handlers) search(c *gin.Context) {
 	if err != nil || limit < 1 || limit > 200 {
 		limit = 50
 	}
-	hits, err := h.store.Search(c.Request.Context(), c.Query("q"), limit)
+	hits, err := h.store.Search(c.Request.Context(), scopeOf(c), c.Query("q"), limit)
 	if err != nil {
 		fail(c, err)
 		return
@@ -118,7 +114,7 @@ func (h *handlers) createNote(c *gin.Context) {
 	if !validOptionalID(c, id, req.FolderID) {
 		return
 	}
-	note, err := h.store.CreateNote(c.Request.Context(), store.NewNote{
+	note, err := h.store.CreateNote(c.Request.Context(), scopeOf(c), store.NewNote{
 		ID: req.ID, Title: req.Title, FolderID: req.FolderID, Content: req.Content,
 	})
 	if err != nil {
@@ -133,7 +129,7 @@ func (h *handlers) updateNote(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.FolderID.Value) {
 		return
 	}
-	note, updated, err := h.store.UpdateNote(c.Request.Context(), c.Param("id"), store.NotePatch{
+	note, updated, err := h.store.UpdateNote(c.Request.Context(), scopeOf(c), c.Param("id"), store.NotePatch{
 		Title: req.Title, Content: req.Content, Move: req.FolderID.Set, FolderID: req.FolderID.Value,
 	})
 	if err != nil {
@@ -147,7 +143,7 @@ func (h *handlers) updateNote(c *gin.Context) {
 }
 
 func (h *handlers) deleteNote(c *gin.Context) {
-	if err := h.store.DeleteNote(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.store.DeleteNote(c.Request.Context(), scopeOf(c), c.Param("id")); err != nil {
 		fail(c, err)
 		return
 	}
@@ -166,7 +162,7 @@ func (h *handlers) createFolder(c *gin.Context) {
 	if !validOptionalID(c, id, req.ParentID) {
 		return
 	}
-	folder, err := h.store.CreateFolder(c.Request.Context(), store.NewFolder{ID: req.ID, Name: req.Name, ParentID: req.ParentID})
+	folder, err := h.store.CreateFolder(c.Request.Context(), scopeOf(c), store.NewFolder{ID: req.ID, Name: req.Name, ParentID: req.ParentID})
 	if err != nil {
 		fail(c, err)
 		return
@@ -179,7 +175,7 @@ func (h *handlers) updateFolder(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.ParentID.Value) {
 		return
 	}
-	folder, err := h.store.UpdateFolder(c.Request.Context(), c.Param("id"), store.FolderPatch{
+	folder, err := h.store.UpdateFolder(c.Request.Context(), scopeOf(c), c.Param("id"), store.FolderPatch{
 		Name: req.Name, Move: req.ParentID.Set, ParentID: req.ParentID.Value,
 	})
 	if err != nil {
@@ -190,7 +186,7 @@ func (h *handlers) updateFolder(c *gin.Context) {
 }
 
 func (h *handlers) deleteFolder(c *gin.Context) {
-	if err := h.store.DeleteFolder(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.store.DeleteFolder(c.Request.Context(), scopeOf(c), c.Param("id")); err != nil {
 		fail(c, err)
 		return
 	}

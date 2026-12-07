@@ -16,7 +16,7 @@ type Config struct {
 	Addr string
 	// DatabaseURL is a Postgres connection string.
 	DatabaseURL string
-	// Seed adds the welcome notes the first time Ink starts on an empty database.
+	// Seed gives each new account's first vault the welcome notes.
 	Seed bool
 
 	// PublicURL is the address people open Ink at, such as https://ink.example.com, without a path. SSO needs it for

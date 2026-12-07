@@ -17,6 +17,7 @@ import { useShortcuts } from "./lib/shortcuts";
 import { ui } from "./lib/ui";
 import { useSession } from "./stores/session";
 import { autosaver, useVault } from "./stores/vault";
+import { useVaults } from "./stores/vaults";
 
 /** What to show before the notes: the setup screen, signing in, or setting a password from a link. */
 export default function App() {
@@ -59,8 +60,32 @@ function Failed({ title, message, retry }: { title: string; message: string | nu
   );
 }
 
-/** The app once someone is signed in. */
+/** The app once someone is signed in: their vaults, and the open one. */
 function Workspace() {
+  const status = useVaults((s) => s.status);
+  const error = useVaults((s) => s.error);
+  const openId = useVaults((s) => s.openId);
+
+  useEffect(() => {
+    void useVaults.getState().load();
+    const flush = () => autosaver.flushOnExit();
+    const onHide = () => document.visibilityState === "hidden" && void autosaver.flushAll();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, []);
+
+  if (status === "error") return <Failed title="Ink can't load your vaults" message={error} retry={() => void useVaults.getState().load()} />;
+  if (status === "loading" || !openId) return <Loading />;
+  // Everything below starts over in another vault
+  return <VaultWorkspace key={openId} />;
+}
+
+/** The open vault: its notes, and the person's own planner in it. */
+function VaultWorkspace() {
   const status = useVault((s) => s.status);
   const loadError = useVault((s) => s.loadError);
   const load = useVault((s) => s.load);
@@ -70,18 +95,6 @@ function Workspace() {
   const switcherOpen = useVault((s) => s.switcherOpen);
 
   useShortcuts();
-
-  useEffect(() => {
-    void load();
-    const flush = () => autosaver.flushOnExit();
-    const onHide = () => document.visibilityState === "hidden" && void autosaver.flushAll();
-    window.addEventListener("pagehide", flush);
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      document.removeEventListener("visibilitychange", onHide);
-    };
-  }, [load]);
 
   const session = useSession((s) => s.info);
   const expired = useSession((s) => s.expired);

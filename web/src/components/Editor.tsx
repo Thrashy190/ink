@@ -31,14 +31,20 @@ export const Editor = memo(function Editor({ noteId }: { noteId: string }) {
   const syncedRef = useRef("");
   const statesRef = useRef(new Map<string, EditorState>());
 
-  const extensions = useMemo(
-    () =>
+  // The workspace mounts again for each vault, so whether it can be changed is known here once
+  const extensions = useMemo(() => {
+    const canWrite = useVault.getState().canWrite;
+    return [
       createExtensions((content) => {
         syncedRef.current = content;
         useVault.getState().updateContent(noteIdRef.current, content);
       }),
-    [],
-  );
+      // A reader's editor takes no typing, and no change from a checkbox or a command either: only text from the API
+      EditorView.editable.of(canWrite),
+      EditorState.readOnly.of(!canWrite),
+      EditorState.changeFilter.of((tr) => canWrite || tr.annotation(remoteChange) === true),
+    ];
+  }, []);
 
   useEffect(() => {
     const view = new EditorView({ parent: hostRef.current! });

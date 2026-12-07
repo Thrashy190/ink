@@ -57,7 +57,7 @@ func validTimes(starts, ends string) error {
 	return nil
 }
 
-func (s *Store) Events(ctx context.Context, from, to string) ([]Event, error) {
+func (s *Store) Events(ctx context.Context, sc Scope, from, to string) ([]Event, error) {
 	if err := validDay(from); err != nil {
 		return nil, err
 	}
@@ -65,14 +65,15 @@ func (s *Store) Events(ctx context.Context, from, to string) ([]Event, error) {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+eventColumns+` FROM events
-		WHERE day BETWEEN $1::date AND $2::date ORDER BY day, starts NULLS FIRST, lower(title)`, from, to)
+		WHERE vault_id = $3 AND owner_id = $4 AND day BETWEEN $1::date AND $2::date
+		ORDER BY day, starts NULLS FIRST, lower(title)`, from, to, sc.VaultID, sc.UserID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Event, error) { return scanEvent(row) })
 }
 
-func (s *Store) CreateEvent(ctx context.Context, in NewEvent) (Event, error) {
+func (s *Store) CreateEvent(ctx context.Context, sc Scope, in NewEvent) (Event, error) {
 	title, err := requireText(in.Title, 300, "the title")
 	if err != nil {
 		return Event{}, err
@@ -88,13 +89,13 @@ func (s *Store) CreateEvent(ctx context.Context, in NewEvent) (Event, error) {
 			return Event{}, err
 		}
 	}
-	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, title, day, starts, ends, area_id, notes)
-		VALUES ($1, $2, $3::date, $4::time, $5::time, $6, $7) RETURNING `+eventColumns,
-		newID(in.ID), title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes))
+	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes)
+		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9) RETURNING `+eventColumns,
+		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes))
 	return e, mapErr(err, "", missingArea)
 }
 
-func (s *Store) UpdateEvent(ctx context.Context, id string, patch EventPatch) (Event, error) {
+func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch EventPatch) (Event, error) {
 	var u update
 	if patch.Title != nil {
 		title, err := requireText(*patch.Title, 300, "the title")
@@ -127,14 +128,14 @@ func (s *Store) UpdateEvent(ctx context.Context, id string, patch EventPatch) (E
 		u.set("notes", *patch.Notes)
 	}
 	if u.empty() {
-		e, err := scanEvent(s.pool.QueryRow(ctx, `SELECT `+eventColumns+` FROM events WHERE id = $1`, id))
+		e, err := scanEvent(s.pool.QueryRow(ctx, selectRow("events", ownRow, eventColumns), id, sc.VaultID, sc.UserID))
 		return e, orNotFound(err, "event")
 	}
 	u.raw("updated_at = now()")
-	e, err := scanEvent(s.pool.QueryRow(ctx, u.sql("events", eventColumns), u.params(id)...))
+	e, err := scanEvent(s.pool.QueryRow(ctx, u.sql("events", ownRow, eventColumns), u.params(id, sc)...))
 	return e, mapErr(orNotFound(err, "event"), "", missingArea)
 }
 
-func (s *Store) DeleteEvent(ctx context.Context, id string) error {
-	return deleteRow(ctx, s, "events", id, "event")
+func (s *Store) DeleteEvent(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "events", ownRow, sc, id, "event")
 }

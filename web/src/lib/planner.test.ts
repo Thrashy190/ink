@@ -107,7 +107,7 @@ describe("hierarchy", () => {
   it("links every folder and note to what holds it, folders before notes", async () => {
     const { buildHierarchy, ROOT_ID } = await import("./graph");
     const { nodes, links } = buildHierarchy(notes, folders);
-    expect(nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Atlas", "Kickoff", "Project Atlas", "Welcome"]);
+    expect(nodes.map((n) => n.label)).toEqual(["Vault", "Projects", "Atlas", "Kickoff", "Project Atlas", "Welcome"]);
     expect(links).toContainEqual({ source: ROOT_ID, target: "p", kind: "folder" });
     expect(links).toContainEqual({ source: "a", target: "1", kind: "folder" });
     expect(links.every((l) => l.kind === "folder")).toBe(true);
@@ -116,9 +116,10 @@ describe("hierarchy", () => {
 
   it("keeps the way to a match, and hides what a folded folder holds", async () => {
     const { buildHierarchy } = await import("./graph");
-    expect(buildHierarchy(notes, folders, { search: "kick" }).nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Atlas", "Kickoff"]);
+    // The root is named after the vault
+    expect(buildHierarchy(notes, folders, { search: "kick", root: "Personal" }).nodes.map((n) => n.label)).toEqual(["Personal", "Projects", "Atlas", "Kickoff"]);
     const folded = buildHierarchy(notes, folders, { collapsed: new Set(["p"]) });
-    expect(folded.nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Welcome"]);
+    expect(folded.nodes.map((n) => n.label)).toEqual(["Vault", "Projects", "Welcome"]);
     expect(folded.nodes.find((n) => n.id === "p")!.collapsed).toBe(3);
   });
 
@@ -143,7 +144,7 @@ describe("hierarchy", () => {
     expect(folded.links.filter((l) => l.kind === "mention")).toEqual([{ source: "p", target: "3", kind: "mention" }]);
     // A search hides notes without folding anything: their links are left out, not given to the folder
     const searched = buildCombined(notes, folders, index, { ...options, search: "atlas" });
-    expect(searched.nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Atlas", "Project Atlas"]);
+    expect(searched.nodes.map((n) => n.label)).toEqual(["Vault", "Projects", "Atlas", "Project Atlas"]);
     expect(searched.links.some((l) => l.kind === "mention")).toBe(false);
   });
 });

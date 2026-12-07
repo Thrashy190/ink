@@ -83,7 +83,7 @@ type areaRequest struct {
 }
 
 func (h *handlers) areas(c *gin.Context) {
-	areas, err := h.store.Areas(c.Request.Context())
+	areas, err := h.store.Areas(c.Request.Context(), scopeOf(c))
 	respond(c, http.StatusOK, emptyIfNil(areas), err)
 }
 
@@ -92,7 +92,7 @@ func (h *handlers) createArea(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID)) {
 		return
 	}
-	area, err := h.store.CreateArea(c.Request.Context(), store.NewArea{ID: req.ID, Name: deref(req.Name), Color: deref(req.Color)})
+	area, err := h.store.CreateArea(c.Request.Context(), scopeOf(c), store.NewArea{ID: req.ID, Name: deref(req.Name), Color: deref(req.Color)})
 	respond(c, http.StatusCreated, area, err)
 }
 
@@ -101,12 +101,12 @@ func (h *handlers) updateArea(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
-	area, err := h.store.UpdateArea(c.Request.Context(), c.Param("id"), store.AreaPatch{Name: req.Name, Color: req.Color, Position: req.Position})
+	area, err := h.store.UpdateArea(c.Request.Context(), scopeOf(c), c.Param("id"), store.AreaPatch{Name: req.Name, Color: req.Color, Position: req.Position})
 	respond(c, http.StatusOK, area, err)
 }
 
 func (h *handlers) deleteArea(c *gin.Context) {
-	deleted(c, h.store.DeleteArea(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteArea(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 // ---- Tasks ----
@@ -128,7 +128,7 @@ type updateTaskRequest struct {
 }
 
 func (h *handlers) tasks(c *gin.Context) {
-	tasks, err := h.store.Tasks(c.Request.Context(), c.Query("from"), c.Query("to"))
+	tasks, err := h.store.Tasks(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"))
 	respond(c, http.StatusOK, emptyIfNil(tasks), err)
 }
 
@@ -137,7 +137,7 @@ func (h *handlers) createTask(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID) {
 		return
 	}
-	task, err := h.store.CreateTask(c.Request.Context(), store.NewTask{
+	task, err := h.store.CreateTask(c.Request.Context(), scopeOf(c), store.NewTask{
 		ID: req.ID, Title: req.Title, AreaID: req.AreaID, Day: req.Day, Repeat: req.Repeat,
 	})
 	respond(c, http.StatusCreated, task, err)
@@ -148,7 +148,7 @@ func (h *handlers) updateTask(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value) {
 		return
 	}
-	task, err := h.store.UpdateTask(c.Request.Context(), c.Param("id"), store.TaskPatch{
+	task, err := h.store.UpdateTask(c.Request.Context(), scopeOf(c), c.Param("id"), store.TaskPatch{
 		Title: req.Title, AreaID: toOptional(req.AreaID), Day: req.Day, Repeat: req.Repeat, Position: req.Position,
 	})
 	respond(c, http.StatusOK, task, err)
@@ -156,13 +156,13 @@ func (h *handlers) updateTask(c *gin.Context) {
 
 func (h *handlers) setTaskDone(done bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		task, err := h.store.SetTaskDone(c.Request.Context(), c.Param("id"), c.Param("day"), done)
+		task, err := h.store.SetTaskDone(c.Request.Context(), scopeOf(c), c.Param("id"), c.Param("day"), done)
 		respond(c, http.StatusOK, task, err)
 	}
 }
 
 func (h *handlers) deleteTask(c *gin.Context) {
-	deleted(c, h.store.DeleteTask(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteTask(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 // ---- Events ----
@@ -187,7 +187,7 @@ type updateEventRequest struct {
 }
 
 func (h *handlers) events(c *gin.Context) {
-	events, err := h.store.Events(c.Request.Context(), c.Query("from"), c.Query("to"))
+	events, err := h.store.Events(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"))
 	respond(c, http.StatusOK, emptyIfNil(events), err)
 }
 
@@ -196,7 +196,7 @@ func (h *handlers) createEvent(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID) {
 		return
 	}
-	event, err := h.store.CreateEvent(c.Request.Context(), store.NewEvent{
+	event, err := h.store.CreateEvent(c.Request.Context(), scopeOf(c), store.NewEvent{
 		ID: req.ID, Title: req.Title, Day: req.Day, Starts: req.Starts, Ends: req.Ends, AreaID: req.AreaID, Notes: req.Notes,
 	})
 	respond(c, http.StatusCreated, event, err)
@@ -220,12 +220,12 @@ func (h *handlers) updateEvent(c *gin.Context) {
 			return
 		}
 	}
-	event, err := h.store.UpdateEvent(c.Request.Context(), c.Param("id"), patch)
+	event, err := h.store.UpdateEvent(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
 	respond(c, http.StatusOK, event, err)
 }
 
 func (h *handlers) deleteEvent(c *gin.Context) {
-	deleted(c, h.store.DeleteEvent(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteEvent(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 // ---- Boards ----
@@ -273,12 +273,12 @@ type updateStoryRequest struct {
 }
 
 func (h *handlers) boards(c *gin.Context) {
-	boards, err := h.store.Boards(c.Request.Context())
+	boards, err := h.store.Boards(c.Request.Context(), scopeOf(c))
 	respond(c, http.StatusOK, emptyIfNil(boards), err)
 }
 
 func (h *handlers) board(c *gin.Context) {
-	d, err := h.store.Board(c.Request.Context(), c.Param("id"))
+	d, err := h.store.Board(c.Request.Context(), scopeOf(c), c.Param("id"))
 	d.Columns, d.Epics, d.Stories = emptyIfNil(d.Columns), emptyIfNil(d.Epics), emptyIfNil(d.Stories)
 	respond(c, http.StatusOK, d, err)
 }
@@ -288,7 +288,7 @@ func (h *handlers) createBoard(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), req.AreaID) {
 		return
 	}
-	board, err := h.store.CreateBoard(c.Request.Context(), store.NewBoard{ID: req.ID, Name: req.Name, AreaID: req.AreaID})
+	board, err := h.store.CreateBoard(c.Request.Context(), scopeOf(c), store.NewBoard{ID: req.ID, Name: req.Name, AreaID: req.AreaID})
 	respond(c, http.StatusCreated, board, err)
 }
 
@@ -297,12 +297,12 @@ func (h *handlers) updateBoard(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value) {
 		return
 	}
-	board, err := h.store.UpdateBoard(c.Request.Context(), c.Param("id"), store.BoardPatch{Name: req.Name, AreaID: toOptional(req.AreaID)})
+	board, err := h.store.UpdateBoard(c.Request.Context(), scopeOf(c), c.Param("id"), store.BoardPatch{Name: req.Name, AreaID: toOptional(req.AreaID)})
 	respond(c, http.StatusOK, board, err)
 }
 
 func (h *handlers) deleteBoard(c *gin.Context) {
-	deleted(c, h.store.DeleteBoard(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteBoard(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 func (h *handlers) createColumn(c *gin.Context) {
@@ -310,7 +310,7 @@ func (h *handlers) createColumn(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID)) {
 		return
 	}
-	column, err := h.store.CreateColumn(c.Request.Context(), c.Param("id"), req.ID, deref(req.Name))
+	column, err := h.store.CreateColumn(c.Request.Context(), scopeOf(c), c.Param("id"), req.ID, deref(req.Name))
 	respond(c, http.StatusCreated, column, err)
 }
 
@@ -319,12 +319,12 @@ func (h *handlers) updateColumn(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
-	column, err := h.store.UpdateColumn(c.Request.Context(), c.Param("id"), req.Name, req.Position)
+	column, err := h.store.UpdateColumn(c.Request.Context(), scopeOf(c), c.Param("id"), req.Name, req.Position)
 	respond(c, http.StatusOK, column, err)
 }
 
 func (h *handlers) deleteColumn(c *gin.Context) {
-	deleted(c, h.store.DeleteColumn(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteColumn(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 func (h *handlers) createEpic(c *gin.Context) {
@@ -332,7 +332,7 @@ func (h *handlers) createEpic(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID)) {
 		return
 	}
-	epic, err := h.store.CreateEpic(c.Request.Context(), c.Param("id"), store.NewEpic{
+	epic, err := h.store.CreateEpic(c.Request.Context(), scopeOf(c), c.Param("id"), store.NewEpic{
 		ID: req.ID, Title: deref(req.Title), Color: deref(req.Color), Description: deref(req.Description),
 	})
 	respond(c, http.StatusCreated, epic, err)
@@ -343,14 +343,14 @@ func (h *handlers) updateEpic(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
-	epic, err := h.store.UpdateEpic(c.Request.Context(), c.Param("id"), store.EpicPatch{
+	epic, err := h.store.UpdateEpic(c.Request.Context(), scopeOf(c), c.Param("id"), store.EpicPatch{
 		Title: req.Title, Color: req.Color, Description: req.Description,
 	})
 	respond(c, http.StatusOK, epic, err)
 }
 
 func (h *handlers) deleteEpic(c *gin.Context) {
-	deleted(c, h.store.DeleteEpic(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteEpic(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 func (h *handlers) createStory(c *gin.Context) {
@@ -358,7 +358,7 @@ func (h *handlers) createStory(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID), &req.ColumnID, req.EpicID) {
 		return
 	}
-	story, err := h.store.CreateStory(c.Request.Context(), c.Param("id"), store.NewStory{
+	story, err := h.store.CreateStory(c.Request.Context(), scopeOf(c), c.Param("id"), store.NewStory{
 		ID: req.ID, ColumnID: req.ColumnID, EpicID: req.EpicID, Title: req.Title, Description: req.Description, DueOn: req.DueOn,
 	})
 	respond(c, http.StatusCreated, story, err)
@@ -369,7 +369,7 @@ func (h *handlers) updateStory(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.ColumnID, req.EpicID.Value) {
 		return
 	}
-	story, err := h.store.UpdateStory(c.Request.Context(), c.Param("id"), store.StoryPatch{
+	story, err := h.store.UpdateStory(c.Request.Context(), scopeOf(c), c.Param("id"), store.StoryPatch{
 		Title: req.Title, Description: req.Description, ColumnID: req.ColumnID,
 		EpicID: toOptional(req.EpicID), DueOn: toOptional(req.DueOn), Position: req.Position,
 	})
@@ -377,11 +377,11 @@ func (h *handlers) updateStory(c *gin.Context) {
 }
 
 func (h *handlers) deleteStory(c *gin.Context) {
-	deleted(c, h.store.DeleteStory(c.Request.Context(), c.Param("id")))
+	deleted(c, h.store.DeleteStory(c.Request.Context(), scopeOf(c), c.Param("id")))
 }
 
 func (h *handlers) dueStories(c *gin.Context) {
-	stories, err := h.store.DueStories(c.Request.Context(), c.Query("from"), c.Query("to"))
+	stories, err := h.store.DueStories(c.Request.Context(), scopeOf(c), c.Query("from"), c.Query("to"))
 	respond(c, http.StatusOK, emptyIfNil(stories), err)
 }
 

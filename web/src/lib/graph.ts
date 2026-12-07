@@ -121,10 +121,12 @@ export interface HierarchyOptions {
   search?: string;
   /** Folders whose contents are hidden. */
   collapsed?: ReadonlySet<string>;
+  /** The root's label: the vault's name. */
+  root?: string;
 }
 
 /**
- * The hierarchy: the workspace at the root, then folders and notes, each linked to the folder that holds it. Folders
+ * The hierarchy: the vault at the root, then folders and notes, each linked to the folder that holds it. Folders
  * come before notes, each sorted by name, as in the sidebar. A search keeps the matches and the folders that lead to
  * them; a collapsed folder hides what it holds and says how many items that is.
  */
@@ -155,7 +157,7 @@ export function buildHierarchy(notes: Note[], folders: Record<string, Folder>, o
   const countItems = (id: string): number =>
     (childNotes.get(id)?.length ?? 0) + (childFolders.get(id) ?? []).reduce((sum, f) => sum + 1 + countItems(f.id), 0);
 
-  const nodes: GraphNode[] = [{ id: ROOT_ID, label: "Ink", kind: "root", group: null, degree: 0 }];
+  const nodes: GraphNode[] = [{ id: ROOT_ID, label: opts.root || "Vault", kind: "root", group: null, degree: 0 }];
   const links: GraphLink[] = [];
   const visit = (parent: string | null, parentNodeId: string, group: string | null) => {
     const subfolders = [...(childFolders.get(parent) ?? [])].sort((a, b) => collator.compare(a.name, b.name));

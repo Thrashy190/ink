@@ -29,7 +29,7 @@ func folderTaken(name string) string {
 	return fmt.Sprintf("a folder named %q already exists there", name)
 }
 
-func (s *Store) CreateFolder(ctx context.Context, in NewFolder) (Folder, error) {
+func (s *Store) CreateFolder(ctx context.Context, sc Scope, in NewFolder) (Folder, error) {
 	name := markdown.CleanFolderName(in.Name)
 	if name == "" {
 		return Folder{}, invalid("the folder name can't be empty")
@@ -39,21 +39,21 @@ func (s *Store) CreateFolder(ctx context.Context, in NewFolder) (Folder, error) 
 		id = uuid.NewString()
 	}
 	f, err := scanFolder(s.pool.QueryRow(ctx,
-		`INSERT INTO folders (id, name, parent_id) VALUES ($1, $2, $3) RETURNING `+folderColumns, id, name, in.ParentID))
+		`INSERT INTO folders (id, vault_id, name, parent_id) VALUES ($1, $2, $3, $4) RETURNING `+folderColumns, id, sc.VaultID, name, in.ParentID))
 	if err != nil {
 		return Folder{}, mapPgError(err, folderTaken(name))
 	}
 	return f, nil
 }
 
-func (s *Store) UpdateFolder(ctx context.Context, id string, patch FolderPatch) (Folder, error) {
+func (s *Store) UpdateFolder(ctx context.Context, sc Scope, id string, patch FolderPatch) (Folder, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Folder{}, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
 
-	current, err := scanFolder(tx.QueryRow(ctx, `SELECT `+folderColumns+` FROM folders WHERE id = $1 FOR UPDATE`, id))
+	current, err := scanFolder(tx.QueryRow(ctx, `SELECT `+folderColumns+` FROM folders WHERE id = $1 AND vault_id = $2 FOR UPDATE`, id, sc.VaultID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Folder{}, notFound("folder not found")
 	}
@@ -61,6 +61,8 @@ func (s *Store) UpdateFolder(ctx context.Context, id string, patch FolderPatch) 
 		return Folder{}, err
 	}
 
+	// The row is locked and known to be in the vault: from here on the id is enough. A new parent must be in the same
+	// vault too, which the folders_parent_fkey key checks.
 	if patch.Move {
 		if patch.ParentID != nil {
 			inside, err := isWithin(ctx, tx, *patch.ParentID, id)
@@ -106,8 +108,8 @@ func isWithin(ctx context.Context, tx pgx.Tx, folder, ancestor string) (bool, er
 }
 
 // DeleteFolder removes a folder with everything inside it.
-func (s *Store) DeleteFolder(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM folders WHERE id = $1`, id)
+func (s *Store) DeleteFolder(ctx context.Context, sc Scope, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM folders WHERE id = $1 AND vault_id = $2`, id, sc.VaultID)
 	if err != nil {
 		return err
 	}

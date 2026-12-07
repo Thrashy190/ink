@@ -1,6 +1,7 @@
 // Package server is Ink's web server:
 //
-//	/api/*        the JSON API over the store: notes and folders, areas, tasks, events and boards; accounts
+//	/api/*        the JSON API over the store: accounts, vaults, and in each vault notes and folders, areas, tasks,
+//	              events and boards
 //	/auth/oidc/*  signing in with an OpenID Connect provider
 //	/             the web app, embedded in the binary (web.Static)
 package server
@@ -21,49 +22,61 @@ import (
 	"github.com/Thrashy190/ink/internal/store"
 )
 
-// Store is what the handlers need from the database layer.
+// Store is what the handlers need from the database layer. Everything in a vault takes a store.Scope, which the
+// inVault middleware makes after checking that the user is a member.
 type Store interface {
 	Ping(ctx context.Context) error
-	Vault(ctx context.Context) (store.Vault, error)
-	CreateNote(ctx context.Context, in store.NewNote) (store.Note, error)
-	UpdateNote(ctx context.Context, id string, patch store.NotePatch) (store.Note, []store.Note, error)
-	DeleteNote(ctx context.Context, id string) error
-	CreateFolder(ctx context.Context, in store.NewFolder) (store.Folder, error)
-	UpdateFolder(ctx context.Context, id string, patch store.FolderPatch) (store.Folder, error)
-	DeleteFolder(ctx context.Context, id string) error
-	Search(ctx context.Context, query string, limit int) ([]store.SearchHit, error)
 
-	Areas(ctx context.Context) ([]store.Area, error)
-	CreateArea(ctx context.Context, in store.NewArea) (store.Area, error)
-	UpdateArea(ctx context.Context, id string, patch store.AreaPatch) (store.Area, error)
-	DeleteArea(ctx context.Context, id string) error
+	Vaults(ctx context.Context, userID string) ([]store.Vault, error)
+	VaultOf(ctx context.Context, sc store.Scope) (store.Vault, error)
+	CreateVault(ctx context.Context, userID, id, name string) (store.Vault, error)
+	RenameVault(ctx context.Context, sc store.Scope, name string) (store.Vault, error)
+	DeleteVault(ctx context.Context, sc store.Scope) error
+	Members(ctx context.Context, vaultID string) ([]store.Member, error)
+	SetMember(ctx context.Context, vaultID, userID string, role store.Role) (store.Member, error)
+	RemoveMember(ctx context.Context, vaultID, userID string) error
+	People(ctx context.Context) ([]store.Person, error)
 
-	Tasks(ctx context.Context, from, to string) ([]store.Task, error)
-	CreateTask(ctx context.Context, in store.NewTask) (store.Task, error)
-	UpdateTask(ctx context.Context, id string, patch store.TaskPatch) (store.Task, error)
-	SetTaskDone(ctx context.Context, id, day string, done bool) (store.Task, error)
-	DeleteTask(ctx context.Context, id string) error
+	Tree(ctx context.Context, sc store.Scope) (store.Tree, error)
+	CreateNote(ctx context.Context, sc store.Scope, in store.NewNote) (store.Note, error)
+	UpdateNote(ctx context.Context, sc store.Scope, id string, patch store.NotePatch) (store.Note, []store.Note, error)
+	DeleteNote(ctx context.Context, sc store.Scope, id string) error
+	CreateFolder(ctx context.Context, sc store.Scope, in store.NewFolder) (store.Folder, error)
+	UpdateFolder(ctx context.Context, sc store.Scope, id string, patch store.FolderPatch) (store.Folder, error)
+	DeleteFolder(ctx context.Context, sc store.Scope, id string) error
+	Search(ctx context.Context, sc store.Scope, query string, limit int) ([]store.SearchHit, error)
 
-	Events(ctx context.Context, from, to string) ([]store.Event, error)
-	CreateEvent(ctx context.Context, in store.NewEvent) (store.Event, error)
-	UpdateEvent(ctx context.Context, id string, patch store.EventPatch) (store.Event, error)
-	DeleteEvent(ctx context.Context, id string) error
+	Areas(ctx context.Context, sc store.Scope) ([]store.Area, error)
+	CreateArea(ctx context.Context, sc store.Scope, in store.NewArea) (store.Area, error)
+	UpdateArea(ctx context.Context, sc store.Scope, id string, patch store.AreaPatch) (store.Area, error)
+	DeleteArea(ctx context.Context, sc store.Scope, id string) error
 
-	Boards(ctx context.Context) ([]store.Board, error)
-	Board(ctx context.Context, id string) (store.BoardDetail, error)
-	CreateBoard(ctx context.Context, in store.NewBoard) (store.Board, error)
-	UpdateBoard(ctx context.Context, id string, patch store.BoardPatch) (store.Board, error)
-	DeleteBoard(ctx context.Context, id string) error
-	CreateColumn(ctx context.Context, boardID, id, name string) (store.Column, error)
-	UpdateColumn(ctx context.Context, id string, name *string, position *float64) (store.Column, error)
-	DeleteColumn(ctx context.Context, id string) error
-	CreateEpic(ctx context.Context, boardID string, in store.NewEpic) (store.Epic, error)
-	UpdateEpic(ctx context.Context, id string, patch store.EpicPatch) (store.Epic, error)
-	DeleteEpic(ctx context.Context, id string) error
-	CreateStory(ctx context.Context, boardID string, in store.NewStory) (store.Story, error)
-	UpdateStory(ctx context.Context, id string, patch store.StoryPatch) (store.Story, error)
-	DeleteStory(ctx context.Context, id string) error
-	DueStories(ctx context.Context, from, to string) ([]store.DueStory, error)
+	Tasks(ctx context.Context, sc store.Scope, from, to string) ([]store.Task, error)
+	CreateTask(ctx context.Context, sc store.Scope, in store.NewTask) (store.Task, error)
+	UpdateTask(ctx context.Context, sc store.Scope, id string, patch store.TaskPatch) (store.Task, error)
+	SetTaskDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Task, error)
+	DeleteTask(ctx context.Context, sc store.Scope, id string) error
+
+	Events(ctx context.Context, sc store.Scope, from, to string) ([]store.Event, error)
+	CreateEvent(ctx context.Context, sc store.Scope, in store.NewEvent) (store.Event, error)
+	UpdateEvent(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, error)
+	DeleteEvent(ctx context.Context, sc store.Scope, id string) error
+
+	Boards(ctx context.Context, sc store.Scope) ([]store.Board, error)
+	Board(ctx context.Context, sc store.Scope, id string) (store.BoardDetail, error)
+	CreateBoard(ctx context.Context, sc store.Scope, in store.NewBoard) (store.Board, error)
+	UpdateBoard(ctx context.Context, sc store.Scope, id string, patch store.BoardPatch) (store.Board, error)
+	DeleteBoard(ctx context.Context, sc store.Scope, id string) error
+	CreateColumn(ctx context.Context, sc store.Scope, boardID, id, name string) (store.Column, error)
+	UpdateColumn(ctx context.Context, sc store.Scope, id string, name *string, position *float64) (store.Column, error)
+	DeleteColumn(ctx context.Context, sc store.Scope, id string) error
+	CreateEpic(ctx context.Context, sc store.Scope, boardID string, in store.NewEpic) (store.Epic, error)
+	UpdateEpic(ctx context.Context, sc store.Scope, id string, patch store.EpicPatch) (store.Epic, error)
+	DeleteEpic(ctx context.Context, sc store.Scope, id string) error
+	CreateStory(ctx context.Context, sc store.Scope, boardID string, in store.NewStory) (store.Story, error)
+	UpdateStory(ctx context.Context, sc store.Scope, id string, patch store.StoryPatch) (store.Story, error)
+	DeleteStory(ctx context.Context, sc store.Scope, id string) error
+	DueStories(ctx context.Context, sc store.Scope, from, to string) ([]store.DueStory, error)
 
 	// Accounts and sessions (users.go)
 	CountUsers(ctx context.Context) (int, error)
@@ -135,18 +148,33 @@ func NewRouter(st Store, a *Auth, web fs.FS) http.Handler {
 	admin.POST("/users/:id/password-link", validID, a.resetLink)
 	admin.DELETE("/users/:id", validID, a.deleteUser)
 
-	api.GET("/vault", h.vault)
-	api.GET("/search", h.search)
+	api.GET("/people", h.people)
+	api.GET("/vaults", h.vaults)
+	api.POST("/vaults", h.createVault)
 
-	api.POST("/notes", h.createNote)
-	api.PATCH("/notes/:id", validID, h.updateNote)
-	api.DELETE("/notes/:id", validID, h.deleteNote)
+	// Everything in a vault. Someone who is not a member gets a 404, as if the vault did not exist.
+	v := api.Group("/vaults/:vault", h.inVault)
+	v.GET("", h.vault)
+	v.PATCH("", requireRole(store.RoleOwner), h.renameVault)
+	v.DELETE("", requireRole(store.RoleOwner), h.deleteVault)
+	v.GET("/members", h.members)
+	v.PUT("/members/:user", requireRole(store.RoleOwner), h.setMember)
+	v.DELETE("/members/:user", h.removeMember)
 
-	api.POST("/folders", h.createFolder)
-	api.PATCH("/folders/:id", validID, h.updateFolder)
-	api.DELETE("/folders/:id", validID, h.deleteFolder)
+	v.GET("/tree", h.tree)
+	v.GET("/search", h.search)
 
-	h.plannerRoutes(api)
+	// Readers read the notes and folders; owners and editors change them
+	w := v.Group("", requireRole(store.RoleEditor))
+	w.POST("/notes", h.createNote)
+	w.PATCH("/notes/:id", validID, h.updateNote)
+	w.DELETE("/notes/:id", validID, h.deleteNote)
+	w.POST("/folders", h.createFolder)
+	w.PATCH("/folders/:id", validID, h.updateFolder)
+	w.DELETE("/folders/:id", validID, h.deleteFolder)
+
+	// Areas, tasks, events and boards are each member's own, whatever their role
+	h.plannerRoutes(v)
 
 	r.NoRoute(serveWeb(web, a))
 

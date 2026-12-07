@@ -23,7 +23,10 @@ export function RailTitle({ children, action }: { children: string; action?: Rea
 
 export function DailyNoteCard({ day }: { day: Day }) {
   const note = useVault((s) => findDailyNote(s.notes, day));
+  const canWrite = useVault((s) => s.canWrite);
   const preview = note ? note.content.split("\n").map(plainLine).filter(Boolean).slice(0, 3).join(" ") : "";
+  // A reader can open the day's note, not start one
+  if (!note && !canWrite) return null;
   return (
     <section>
       <RailTitle>Day's note</RailTitle>

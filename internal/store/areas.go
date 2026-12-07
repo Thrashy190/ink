@@ -38,15 +38,16 @@ func scanArea(row pgx.Row) (Area, error) {
 
 func areaTaken(name string) string { return fmt.Sprintf("an area named %q already exists", name) }
 
-func (s *Store) Areas(ctx context.Context) ([]Area, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+areaColumns+` FROM areas ORDER BY position, lower(name)`)
+func (s *Store) Areas(ctx context.Context, sc Scope) ([]Area, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+areaColumns+` FROM areas WHERE vault_id = $1 AND owner_id = $2
+		ORDER BY position, lower(name)`, sc.VaultID, sc.UserID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Area, error) { return scanArea(row) })
 }
 
-func (s *Store) CreateArea(ctx context.Context, in NewArea) (Area, error) {
+func (s *Store) CreateArea(ctx context.Context, sc Scope, in NewArea) (Area, error) {
 	name, err := requireText(in.Name, 60, "the name")
 	if err != nil {
 		return Area{}, err
@@ -55,13 +56,13 @@ func (s *Store) CreateArea(ctx context.Context, in NewArea) (Area, error) {
 	if err != nil {
 		return Area{}, err
 	}
-	a, err := scanArea(s.pool.QueryRow(ctx, `INSERT INTO areas (id, name, color, position)
-		VALUES ($1, $2, $3, (SELECT COALESCE(max(position), 0) + 1 FROM areas)) RETURNING `+areaColumns,
-		newID(in.ID), name, color))
+	a, err := scanArea(s.pool.QueryRow(ctx, `INSERT INTO areas (id, vault_id, owner_id, name, color, position)
+		VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(max(position), 0) + 1 FROM areas WHERE vault_id = $2 AND owner_id = $3))
+		RETURNING `+areaColumns, newID(in.ID), sc.VaultID, sc.UserID, name, color))
 	return a, mapErr(err, areaTaken(name), "")
 }
 
-func (s *Store) UpdateArea(ctx context.Context, id string, patch AreaPatch) (Area, error) {
+func (s *Store) UpdateArea(ctx context.Context, sc Scope, id string, patch AreaPatch) (Area, error) {
 	var u update
 	var name string
 	if patch.Name != nil {
@@ -82,16 +83,16 @@ func (s *Store) UpdateArea(ctx context.Context, id string, patch AreaPatch) (Are
 		u.set("position", *patch.Position)
 	}
 	if u.empty() {
-		a, err := scanArea(s.pool.QueryRow(ctx, `SELECT `+areaColumns+` FROM areas WHERE id = $1`, id))
+		a, err := scanArea(s.pool.QueryRow(ctx, selectRow("areas", ownRow, areaColumns), id, sc.VaultID, sc.UserID))
 		return a, orNotFound(err, "area")
 	}
-	a, err := scanArea(s.pool.QueryRow(ctx, u.sql("areas", areaColumns), u.params(id)...))
+	a, err := scanArea(s.pool.QueryRow(ctx, u.sql("areas", ownRow, areaColumns), u.params(id, sc)...))
 	return a, mapErr(orNotFound(err, "area"), areaTaken(name), "")
 }
 
 // DeleteArea removes an area. Its tasks, events and boards stay, without an area.
-func (s *Store) DeleteArea(ctx context.Context, id string) error {
-	return deleteRow(ctx, s, "areas", id, "area")
+func (s *Store) DeleteArea(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "areas", ownRow, sc, id, "area")
 }
 
 // orNotFound turns "no rows" into a not-found error naming what was looked for.
@@ -102,8 +103,8 @@ func orNotFound(err error, what string) error {
 	return err
 }
 
-func deleteRow(ctx context.Context, s *Store, table, id, what string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id)
+func deleteRow(ctx context.Context, s *Store, table, scope string, sc Scope, id, what string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1 AND `+scope, id, sc.VaultID, sc.UserID)
 	if err != nil {
 		return err
 	}

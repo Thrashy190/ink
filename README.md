@@ -24,7 +24,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-> **Status:** early and actively developed. Everyone signs in, with a password or your SSO provider; for now everyone with an account sees the same notes.
+> **Status:** early and actively developed. Everyone signs in, with a password or your SSO provider, and keeps their notes in vaults of their own, which they can share.
 
 <p align="center">
   <img src="docs/images/today.png" alt="Ink's Today view: the sidebar with Today, Calendar, Graph, boards and the folder tree; the day's tasks grouped by area, with three carried over from yesterday; beside them the day's note, the schedule and the stories due this week" width="900">
@@ -58,6 +58,11 @@
 - The **calendar** has a month and a week view: tasks, events with a time or all day, stories by due date, and a note for each day. Click a day to see and add everything on it; double-click it to open its note. In the week view, click an hour to add an event there.
 - **Boards** are kanban boards of stories in columns you name and order. Group stories under an **epic**, see each epic's progress, and show one epic at a time. Drag stories between columns; the last column counts as done.
 
+**Share**
+
+- Notes live in **vaults**. Each account starts with one of its own; make more for other parts of your life, and switch between them from the top of the sidebar. Everything you see belongs to the open vault: its notes and graph, and your Today, calendar and boards in it.
+- Share a vault with other people as an **owner** (also chooses who is in it), **editor** or **reader**. They share its notes and folders; areas, tasks, events and boards stay each person's own.
+
 **Sign in**
 
 - Usernames and passwords kept by Ink, or single sign-on with any OpenID Connect provider (Authentik, Keycloak, Authelia, Pocket ID…), restricted to a group, with admins from another.
@@ -90,7 +95,7 @@ curl -fsSL https://raw.githubusercontent.com/Thrashy190/ink/main/.env.example -o
 docker compose up -d
 ```
 
-Open <http://localhost:8080>. The first visit asks for the setup code Ink printed in its log (`docker compose logs ink | grep "setup code"`), then how people will sign in: passwords, with your own admin account, or your SSO provider ([docs/authentication.md](docs/authentication.md)). The first start also adds a few welcome notes that explain the basics. `docker compose down` stops Ink; the notes stay in the `db-data` volume.
+Open <http://localhost:8080>. The first visit asks for the setup code Ink printed in its log (`docker compose logs ink | grep "setup code"`), then how people will sign in: passwords, with your own admin account, or your SSO provider ([docs/authentication.md](docs/authentication.md)). Each new account's vault starts with a few welcome notes that explain the basics. `docker compose down` stops Ink; the notes stay in the `db-data` volume.
 
 To use a Postgres you already run instead of the bundled one, set `DATABASE_URL` in `.env`: see [Using your own Postgres](docs/deployment.md#using-your-own-postgres).
 

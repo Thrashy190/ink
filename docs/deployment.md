@@ -16,7 +16,7 @@ Then open Ink: the first visit asks for the setup code it printed in its log (`d
 
 ## Who can reach it
 
-Everyone needs an account to use Ink, and nobody can sign themselves up: an admin adds people, or your SSO provider decides who gets in ([authentication.md](authentication.md)). For now everyone with an account sees and edits the same notes.
+Everyone needs an account to use Ink, and nobody can sign themselves up: an admin adds people, or your SSO provider decides who gets in ([authentication.md](authentication.md)). Each person keeps their notes in vaults of their own and shares the ones they choose.
 
 - Ink answers only on `127.0.0.1` unless you set `INK_BIND`. The bundled database only answers on `127.0.0.1`.
 - Ink does not do TLS itself. To reach it from other machines, put it behind a reverse proxy with HTTPS and set `INK_PUBLIC_URL` to its `https://` address: the session cookie is then only ever sent over HTTPS. See [Behind a reverse proxy](authentication.md#behind-a-reverse-proxy).

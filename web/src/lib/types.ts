@@ -1,3 +1,33 @@
+/** What a member may do in a vault: owners also choose the members; readers only read the notes. */
+export type VaultRole = "owner" | "editor" | "reader";
+
+/** A vault as one of its members sees it. Its notes and folders are shared by the members; areas, tasks, events and
+ * boards are each member's own. */
+export interface Vault {
+  id: string;
+  name: string;
+  /** The member's own role. */
+  role: VaultRole;
+  members: number;
+  createdAt: string;
+}
+
+export interface Member {
+  userId: string;
+  username: string;
+  displayName: string;
+  disabled: boolean;
+  role: VaultRole;
+  since: string;
+}
+
+/** An account, as anyone signed in sees it: for choosing members. */
+export interface Person {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
 export interface Note {
   id: string;
   title: string;

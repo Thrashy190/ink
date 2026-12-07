@@ -12,32 +12,52 @@ import (
 	"github.com/Thrashy190/ink/internal/store"
 )
 
-// fakeStore records the last note patch and answers everything else with zero values.
+// fakeStore records the last note patch and answers everything else with zero values. The signed-in user is a member
+// of vaultID with role (owner when empty), and of no other vault.
 type fakeStore struct {
 	Store // what a test does not override panics if called
 	patch store.NotePatch
 	err   error
+	role  store.Role
+	scope store.Scope // the last one a note or folder call got
 }
 
-func (f *fakeStore) Ping(context.Context) error                 { return nil }
-func (f *fakeStore) Vault(context.Context) (store.Vault, error) { return store.Vault{}, nil }
-func (f *fakeStore) CreateNote(context.Context, store.NewNote) (store.Note, error) {
+const vaultID = "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a"
+
+func (f *fakeStore) Ping(context.Context) error { return nil }
+func (f *fakeStore) VaultOf(_ context.Context, sc store.Scope) (store.Vault, error) {
+	if sc.VaultID != vaultID {
+		return store.Vault{}, &store.Error{Kind: store.ErrNotFound, Msg: "vault not found"}
+	}
+	role := f.role
+	if role == "" {
+		role = store.RoleOwner
+	}
+	return store.Vault{ID: vaultID, Name: "Personal", Role: role, Members: 1}, nil
+}
+func (f *fakeStore) Tree(context.Context, store.Scope) (store.Tree, error) { return store.Tree{}, nil }
+func (f *fakeStore) CreateNote(_ context.Context, sc store.Scope, _ store.NewNote) (store.Note, error) {
+	f.scope = sc
 	return store.Note{}, f.err
 }
-func (f *fakeStore) UpdateNote(_ context.Context, _ string, p store.NotePatch) (store.Note, []store.Note, error) {
-	f.patch = p
+func (f *fakeStore) UpdateNote(_ context.Context, sc store.Scope, _ string, p store.NotePatch) (store.Note, []store.Note, error) {
+	f.scope, f.patch = sc, p
 	return store.Note{}, nil, f.err
 }
-func (f *fakeStore) DeleteNote(context.Context, string) error { return f.err }
-func (f *fakeStore) CreateFolder(context.Context, store.NewFolder) (store.Folder, error) {
+func (f *fakeStore) DeleteNote(context.Context, store.Scope, string) error { return f.err }
+func (f *fakeStore) CreateFolder(context.Context, store.Scope, store.NewFolder) (store.Folder, error) {
 	return store.Folder{}, f.err
 }
-func (f *fakeStore) UpdateFolder(context.Context, string, store.FolderPatch) (store.Folder, error) {
+func (f *fakeStore) UpdateFolder(context.Context, store.Scope, string, store.FolderPatch) (store.Folder, error) {
 	return store.Folder{}, f.err
 }
-func (f *fakeStore) DeleteFolder(context.Context, string) error { return f.err }
-func (f *fakeStore) Search(context.Context, string, int) ([]store.SearchHit, error) {
+func (f *fakeStore) DeleteFolder(context.Context, store.Scope, string) error { return f.err }
+func (f *fakeStore) Search(context.Context, store.Scope, string, int) ([]store.SearchHit, error) {
 	return nil, f.err
+}
+func (f *fakeStore) CreateTask(_ context.Context, sc store.Scope, _ store.NewTask) (store.Task, error) {
+	f.scope = sc
+	return store.Task{}, f.err
 }
 
 // The fake has one account, signed in on every request that carries a session cookie, whatever its value.
@@ -60,6 +80,9 @@ func fakeAuth(t *testing.T, st Store) *Auth {
 
 const noteID = "6f1c2a3e-8b4d-4c5e-9f60-718293a4b5c6"
 
+// in is the path of something in the fake's vault.
+func in(path string) string { return "/api/vaults/" + vaultID + path }
+
 func do(t *testing.T, st Store, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -73,17 +96,17 @@ func do(t *testing.T, st Store, method, path, body string) *httptest.ResponseRec
 func TestPatchNoteTellsNullFromMissing(t *testing.T) {
 	st := &fakeStore{}
 
-	do(t, st, http.MethodPatch, "/api/notes/"+noteID, `{"content":"hi"}`)
+	do(t, st, http.MethodPatch, in("/notes/"+noteID), `{"content":"hi"}`)
 	if st.patch.Move {
 		t.Error("a patch without folderId moved the note")
 	}
 
-	do(t, st, http.MethodPatch, "/api/notes/"+noteID, `{"folderId":null}`)
+	do(t, st, http.MethodPatch, in("/notes/"+noteID), `{"folderId":null}`)
 	if !st.patch.Move || st.patch.FolderID != nil {
 		t.Errorf("folderId null: move = %v, folder = %v; want a move to the root", st.patch.Move, st.patch.FolderID)
 	}
 
-	do(t, st, http.MethodPatch, "/api/notes/"+noteID, `{"folderId":"`+noteID+`"}`)
+	do(t, st, http.MethodPatch, in("/notes/"+noteID), `{"folderId":"`+noteID+`"}`)
 	if !st.patch.Move || st.patch.FolderID == nil || *st.patch.FolderID != noteID {
 		t.Errorf("folderId set: move = %v, folder = %v", st.patch.Move, st.patch.FolderID)
 	}
@@ -97,13 +120,13 @@ func TestStatusCodes(t *testing.T) {
 		body         string
 		want         int
 	}{
-		{"bad id", nil, http.MethodDelete, "/api/notes/nope", "", http.StatusNotFound},
-		{"bad folder id", nil, http.MethodPost, "/api/notes", `{"title":"a","folderId":"x"}`, http.StatusBadRequest},
-		{"bad json", nil, http.MethodPost, "/api/notes", `{`, http.StatusBadRequest},
-		{"conflict", &store.Error{Kind: store.ErrConflict, Msg: "taken"}, http.MethodPost, "/api/notes", `{"title":"a"}`, http.StatusConflict},
-		{"not found", &store.Error{Kind: store.ErrNotFound, Msg: "gone"}, http.MethodDelete, "/api/notes/" + noteID, "", http.StatusNotFound},
-		{"deleted", nil, http.MethodDelete, "/api/notes/" + noteID, "", http.StatusNoContent},
-		{"created", nil, http.MethodPost, "/api/folders", `{"name":"a"}`, http.StatusCreated},
+		{"bad id", nil, http.MethodDelete, in("/notes/nope"), "", http.StatusNotFound},
+		{"bad folder id", nil, http.MethodPost, in("/notes"), `{"title":"a","folderId":"x"}`, http.StatusBadRequest},
+		{"bad json", nil, http.MethodPost, in("/notes"), `{`, http.StatusBadRequest},
+		{"conflict", &store.Error{Kind: store.ErrConflict, Msg: "taken"}, http.MethodPost, in("/notes"), `{"title":"a"}`, http.StatusConflict},
+		{"not found", &store.Error{Kind: store.ErrNotFound, Msg: "gone"}, http.MethodDelete, in("/notes/" + noteID), "", http.StatusNotFound},
+		{"deleted", nil, http.MethodDelete, in("/notes/" + noteID), "", http.StatusNoContent},
+		{"created", nil, http.MethodPost, in("/folders"), `{"name":"a"}`, http.StatusCreated},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -112,5 +135,47 @@ func TestStatusCodes(t *testing.T) {
 				t.Errorf("status = %d, want %d (body %s)", rec.Code, tt.want, rec.Body)
 			}
 		})
+	}
+}
+
+// Readers read a vault's notes and folders and change none of them; their own tasks they still keep. Someone who is not
+// a member finds no vault at all.
+func TestVaultRoles(t *testing.T) {
+	reader := &fakeStore{role: store.RoleReader}
+	if rec := do(t, reader, http.MethodGet, in("/tree"), ""); rec.Code != http.StatusOK {
+		t.Errorf("a reader reading the tree: %d", rec.Code)
+	}
+	for _, r := range []struct{ method, path, body string }{
+		{http.MethodPost, in("/notes"), `{"title":"a"}`},
+		{http.MethodPatch, in("/notes/" + noteID), `{"content":"x"}`},
+		{http.MethodDelete, in("/folders/" + noteID), ""},
+		{http.MethodPatch, in(""), `{"name":"Mine now"}`},
+		{http.MethodPut, in("/members/" + noteID), `{"role":"owner"}`},
+		{http.MethodDelete, in("/members/" + noteID), ""},
+	} {
+		if rec := do(t, reader, r.method, r.path, r.body); rec.Code != http.StatusForbidden {
+			t.Errorf("a reader: %s %s answered %d, want 403", r.method, r.path, rec.Code)
+		}
+	}
+	if rec := do(t, reader, http.MethodPost, in("/tasks"), `{"title":"Read it","day":"2026-12-07"}`); rec.Code != http.StatusCreated {
+		t.Errorf("a reader's own task: %d", rec.Code)
+	}
+	if reader.scope != (store.Scope{VaultID: vaultID, UserID: testUser.ID}) {
+		t.Errorf("the task was scoped to %+v", reader.scope)
+	}
+
+	editor := &fakeStore{role: store.RoleEditor}
+	if rec := do(t, editor, http.MethodPost, in("/notes"), `{"title":"a"}`); rec.Code != http.StatusCreated {
+		t.Errorf("an editor creating a note: %d", rec.Code)
+	}
+	if rec := do(t, editor, http.MethodPatch, in(""), `{"name":"x"}`); rec.Code != http.StatusForbidden {
+		t.Errorf("an editor renaming the vault: %d, want 403", rec.Code)
+	}
+
+	other := "/api/vaults/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	for _, path := range []string{other + "/tree", other + "/notes/" + noteID, "/api/vaults/not-a-uuid/tree"} {
+		if rec := do(t, &fakeStore{}, http.MethodGet, path, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s, not a member: %d, want 404", path, rec.Code)
+		}
 	}
 }

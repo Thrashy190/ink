@@ -27,7 +27,7 @@ These are read by `ink serve`. The Docker image sets `INK_ADDR`, and Docker Comp
 |---|---|---|
 | `DATABASE_URL` | `postgres://ink:ink@localhost:5433/ink?sslmode=disable` | The Postgres connection string. Ink waits up to 30 seconds for the database when it starts, then creates its tables |
 | `INK_ADDR` | `127.0.0.1:8080` | Where Ink listens. `127.0.0.1` keeps it to this computer; `:8080` listens on every network interface, as the Docker image does |
-| `INK_SEED` | `true` | Adds a few welcome notes the first time Ink starts on an empty database. `false` starts with none. Deleting the welcome notes later does not bring them back |
+| `INK_SEED` | `true` | Puts a few welcome notes in the vault each new account starts with. `false` starts it empty. Deleting the welcome notes later does not bring them back |
 
 ## Signing in
 

@@ -1,4 +1,25 @@
-import type { Area, AuthInfo, Board, BoardColumn, BoardDetail, CalendarEvent, Day, DueStory, Epic, Folder, Note, SearchHit, SessionInfo, Story, Task, User } from "./types";
+import type {
+  Area,
+  AuthInfo,
+  Board,
+  BoardColumn,
+  BoardDetail,
+  CalendarEvent,
+  Day,
+  DueStory,
+  Epic,
+  Folder,
+  Member,
+  Note,
+  Person,
+  SearchHit,
+  SessionInfo,
+  Story,
+  Task,
+  User,
+  Vault,
+  VaultRole,
+} from "./types";
 
 const BASE = "/api";
 
@@ -87,56 +108,76 @@ export const auth = {
   deleteUser: (id: string) => request<void>(`/admin/users/${id}`, { method: "DELETE" }),
 };
 
+/** The vault every call in `api` goes to: the one open (stores/vaults.ts sets it). */
+let openVault = "";
+export const setOpenVault = (id: string) => {
+  openVault = id;
+};
+const v = (path: string) => `/vaults/${openVault}${path}`;
+
+/** Vaults and who is in them. */
+export const vaults = {
+  list: () => request<Vault[]>("/vaults"),
+  create: (body: { id: string; name: string }) => request<Vault>("/vaults", json("POST", body)),
+  rename: (id: string, name: string) => request<Vault>(`/vaults/${id}`, json("PATCH", { name })),
+  remove: (id: string) => request<void>(`/vaults/${id}`, { method: "DELETE" }),
+  members: (id: string) => request<Member[]>(`/vaults/${id}/members`),
+  setMember: (id: string, userId: string, role: VaultRole) => request<Member>(`/vaults/${id}/members/${userId}`, json("PUT", { role })),
+  removeMember: (id: string, userId: string) => request<void>(`/vaults/${id}/members/${userId}`, { method: "DELETE" }),
+  people: () => request<Person[]>("/people"),
+};
+
+/** Everything in the open vault. */
 export const api = {
-  vault: () => request<{ folders: Folder[]; notes: Note[] }>("/vault"),
+  tree: () => request<{ folders: Folder[]; notes: Note[] }>(v("/tree")),
 
   createNote: (body: { id: string; title: string; folderId: string | null; content: string }) =>
-    request<Note>("/notes", json("POST", body)),
+    request<Note>(v("/notes"), json("POST", body)),
   /** `updated` lists other notes whose links were rewritten because this one was renamed. */
   updateNote: (id: string, patch: NotePatch, init?: RequestInit) =>
-    request<{ note: Note; updated: Note[] }>(`/notes/${id}`, json("PATCH", patch, init)),
-  deleteNote: (id: string) => request<void>(`/notes/${id}`, { method: "DELETE" }),
+    request<{ note: Note; updated: Note[] }>(v(`/notes/${id}`), json("PATCH", patch, init)),
+  deleteNote: (id: string) => request<void>(v(`/notes/${id}`), { method: "DELETE" }),
 
-  createFolder: (body: { id: string; name: string; parentId: string | null }) => request<Folder>("/folders", json("POST", body)),
-  updateFolder: (id: string, patch: FolderPatch) => request<Folder>(`/folders/${id}`, json("PATCH", patch)),
-  deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
+  createFolder: (body: { id: string; name: string; parentId: string | null }) => request<Folder>(v("/folders"), json("POST", body)),
+  updateFolder: (id: string, patch: FolderPatch) => request<Folder>(v(`/folders/${id}`), json("PATCH", patch)),
+  deleteFolder: (id: string) => request<void>(v(`/folders/${id}`), { method: "DELETE" }),
 
-  search: (q: string, signal?: AbortSignal) => request<SearchHit[]>(`/search?q=${encodeURIComponent(q)}`, { signal }),
+  search: (q: string, signal?: AbortSignal) => request<SearchHit[]>(v(`/search?q=${encodeURIComponent(q)}`), { signal }),
 
-  areas: () => request<Area[]>("/areas"),
-  createArea: (body: { id: string; name: string; color: string }) => request<Area>("/areas", json("POST", body)),
-  updateArea: (id: string, patch: Partial<Pick<Area, "name" | "color" | "position">>) => request<Area>(`/areas/${id}`, json("PATCH", patch)),
-  deleteArea: (id: string) => request<void>(`/areas/${id}`, { method: "DELETE" }),
+  areas: () => request<Area[]>(v("/areas")),
+  createArea: (body: { id: string; name: string; color: string }) => request<Area>(v("/areas"), json("POST", body)),
+  updateArea: (id: string, patch: Partial<Pick<Area, "name" | "color" | "position">>) => request<Area>(v(`/areas/${id}`), json("PATCH", patch)),
+  deleteArea: (id: string) => request<void>(v(`/areas/${id}`), { method: "DELETE" }),
 
   /** One-off tasks planned or done from..to, the ones still due from before, and every repeating task. */
-  tasks: (from: Day, to: Day) => request<Task[]>(`/tasks?from=${from}&to=${to}`),
-  createTask: (body: Pick<Task, "id" | "title" | "areaId" | "day" | "repeat">) => request<Task>("/tasks", json("POST", body)),
-  updateTask: (id: string, patch: TaskPatch) => request<Task>(`/tasks/${id}`, json("PATCH", patch)),
-  setTaskDone: (id: string, day: Day, done: boolean) => request<Task>(`/tasks/${id}/done/${day}`, { method: done ? "PUT" : "DELETE" }),
-  deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
+  tasks: (from: Day, to: Day) => request<Task[]>(v(`/tasks?from=${from}&to=${to}`)),
+  createTask: (body: Pick<Task, "id" | "title" | "areaId" | "day" | "repeat">) => request<Task>(v("/tasks"), json("POST", body)),
+  updateTask: (id: string, patch: TaskPatch) => request<Task>(v(`/tasks/${id}`), json("PATCH", patch)),
+  setTaskDone: (id: string, day: Day, done: boolean) => request<Task>(v(`/tasks/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
+  deleteTask: (id: string) => request<void>(v(`/tasks/${id}`), { method: "DELETE" }),
 
-  events: (from: Day, to: Day) => request<CalendarEvent[]>(`/events?from=${from}&to=${to}`),
-  createEvent: (body: Omit<CalendarEvent, "notes"> & { notes?: string }) => request<CalendarEvent>("/events", json("POST", body)),
-  updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id">>) => request<CalendarEvent>(`/events/${id}`, json("PATCH", patch)),
-  deleteEvent: (id: string) => request<void>(`/events/${id}`, { method: "DELETE" }),
+  events: (from: Day, to: Day) => request<CalendarEvent[]>(v(`/events?from=${from}&to=${to}`)),
+  createEvent: (body: Omit<CalendarEvent, "notes"> & { notes?: string }) => request<CalendarEvent>(v("/events"), json("POST", body)),
+  updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
+  deleteEvent: (id: string) => request<void>(v(`/events/${id}`), { method: "DELETE" }),
 
-  boards: () => request<Board[]>("/boards"),
-  board: (id: string) => request<BoardDetail>(`/boards/${id}`),
-  createBoard: (body: { id: string; name: string; areaId: string | null }) => request<Board>("/boards", json("POST", body)),
-  updateBoard: (id: string, patch: { name?: string; areaId?: string | null }) => request<Board>(`/boards/${id}`, json("PATCH", patch)),
-  deleteBoard: (id: string) => request<void>(`/boards/${id}`, { method: "DELETE" }),
-  createColumn: (boardId: string, body: { id: string; name: string }) => request<BoardColumn>(`/boards/${boardId}/columns`, json("POST", body)),
-  updateColumn: (id: string, patch: { name?: string; position?: number }) => request<BoardColumn>(`/columns/${id}`, json("PATCH", patch)),
-  deleteColumn: (id: string) => request<void>(`/columns/${id}`, { method: "DELETE" }),
+  boards: () => request<Board[]>(v("/boards")),
+  board: (id: string) => request<BoardDetail>(v(`/boards/${id}`)),
+  createBoard: (body: { id: string; name: string; areaId: string | null }) => request<Board>(v("/boards"), json("POST", body)),
+  updateBoard: (id: string, patch: { name?: string; areaId?: string | null }) => request<Board>(v(`/boards/${id}`), json("PATCH", patch)),
+  deleteBoard: (id: string) => request<void>(v(`/boards/${id}`), { method: "DELETE" }),
+  createColumn: (boardId: string, body: { id: string; name: string }) => request<BoardColumn>(v(`/boards/${boardId}/columns`), json("POST", body)),
+  updateColumn: (id: string, patch: { name?: string; position?: number }) => request<BoardColumn>(v(`/columns/${id}`), json("PATCH", patch)),
+  deleteColumn: (id: string) => request<void>(v(`/columns/${id}`), { method: "DELETE" }),
   createEpic: (boardId: string, body: { id: string; title: string; color: string; description?: string }) =>
-    request<Epic>(`/boards/${boardId}/epics`, json("POST", body)),
-  updateEpic: (id: string, patch: { title?: string; color?: string; description?: string }) => request<Epic>(`/epics/${id}`, json("PATCH", patch)),
-  deleteEpic: (id: string) => request<void>(`/epics/${id}`, { method: "DELETE" }),
+    request<Epic>(v(`/boards/${boardId}/epics`), json("POST", body)),
+  updateEpic: (id: string, patch: { title?: string; color?: string; description?: string }) => request<Epic>(v(`/epics/${id}`), json("PATCH", patch)),
+  deleteEpic: (id: string) => request<void>(v(`/epics/${id}`), { method: "DELETE" }),
   createStory: (boardId: string, body: Pick<Story, "id" | "columnId" | "title"> & Partial<Pick<Story, "epicId" | "description" | "dueOn">>) =>
-    request<Story>(`/boards/${boardId}/stories`, json("POST", body)),
-  updateStory: (id: string, patch: StoryPatch) => request<Story>(`/stories/${id}`, json("PATCH", patch)),
-  deleteStory: (id: string) => request<void>(`/stories/${id}`, { method: "DELETE" }),
-  dueStories: (from: Day, to: Day) => request<DueStory[]>(`/stories/due?from=${from}&to=${to}`),
+    request<Story>(v(`/boards/${boardId}/stories`), json("POST", body)),
+  updateStory: (id: string, patch: StoryPatch) => request<Story>(v(`/stories/${id}`), json("PATCH", patch)),
+  deleteStory: (id: string) => request<void>(v(`/stories/${id}`), { method: "DELETE" }),
+  dueStories: (from: Day, to: Day) => request<DueStory[]>(v(`/stories/due?from=${from}&to=${to}`)),
 };
 
 export interface TaskPatch {

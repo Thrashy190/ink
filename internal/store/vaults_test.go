@@ -1,0 +1,185 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+)
+
+func TestNewAccountsGetAVault(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	st.SeedNewAccounts(true)
+	ada := newScope(t, st, "ada")
+	v := must[Vault](t)(st.VaultOf(ctx, ada))
+	if v.Name != PersonalVault || v.Role != RoleOwner || v.Members != 1 {
+		t.Errorf("ada's vault: %+v", v)
+	}
+	if tree := must[Tree](t)(st.Tree(ctx, ada)); len(tree.Notes) != len(seedNotes) {
+		t.Errorf("seeded %d notes, want %d", len(tree.Notes), len(seedNotes))
+	}
+
+	st.SeedNewAccounts(false)
+	grace := newScope(t, st, "grace")
+	if tree := must[Tree](t)(st.Tree(ctx, grace)); len(tree.Notes) != 0 {
+		t.Errorf("INK_SEED=false: %d notes", len(tree.Notes))
+	}
+	// The same titles live in different vaults
+	must[Note](t)(st.CreateNote(ctx, grace, NewNote{Title: "Welcome to Ink"}))
+}
+
+// Nothing in one vault can be read or changed through another, and nobody else's areas, tasks or boards through the
+// same one.
+func TestVaultsKeepToThemselves(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	ada, grace := newScope(t, st, "ada"), newScope(t, st, "grace")
+
+	folder := must[Folder](t)(st.CreateFolder(ctx, ada, NewFolder{Name: "Private"}))
+	note := must[Note](t)(st.CreateNote(ctx, ada, NewNote{Title: "Secret", FolderID: &folder.ID, Content: "[[Secret]]"}))
+	other := must[Note](t)(st.CreateNote(ctx, grace, NewNote{Title: "Mine", Content: "[[Secret]]"}))
+
+	text := "changed"
+	if _, _, err := st.UpdateNote(ctx, grace, note.ID, NotePatch{Content: &text}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("editing another vault's note: %v, want not found", err)
+	}
+	if err := st.DeleteFolder(ctx, grace, folder.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleting another vault's folder: %v, want not found", err)
+	}
+	if _, _, err := st.UpdateNote(ctx, grace, other.ID, NotePatch{Move: true, FolderID: &folder.ID}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("moving a note into another vault's folder: %v, want invalid", err)
+	}
+	if _, err := st.CreateFolder(ctx, grace, NewFolder{Name: "Inside", ParentID: &folder.ID}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a folder inside another vault's folder: %v, want invalid", err)
+	}
+	if hits := must[[]SearchHit](t)(st.Search(ctx, grace, "secret", 10)); len(hits) != 1 || hits[0].ID != other.ID {
+		t.Errorf("grace's search found %+v, want only her own note", hits)
+	}
+	// Renaming rewrites links in the note's own vault only
+	title := "Classified"
+	_, changed := must2(t)(st.UpdateNote(ctx, ada, note.ID, NotePatch{Title: &title}))
+	if len(changed) != 0 {
+		t.Errorf("the rename changed %d notes elsewhere", len(changed))
+	}
+	if tree := must[Tree](t)(st.Tree(ctx, grace)); tree.Notes[0].Content != "[[Secret]]" {
+		t.Errorf("grace's note was rewritten: %q", tree.Notes[0].Content)
+	}
+
+	// In one shared vault, areas, tasks, events and boards stay each member's own
+	must[Member](t)(st.SetMember(ctx, ada.VaultID, grace.UserID, RoleEditor))
+	inAdas := Scope{VaultID: ada.VaultID, UserID: grace.UserID}
+	area := must[Area](t)(st.CreateArea(ctx, ada, NewArea{Name: "Work", Color: "#05696b"}))
+	task := must[Task](t)(st.CreateTask(ctx, ada, NewTask{Title: "Ada's", Day: "2026-12-07", AreaID: &area.ID}))
+	board := must[Board](t)(st.CreateBoard(ctx, ada, NewBoard{Name: "Roadmap"}))
+	if tasks := must[[]Task](t)(st.Tasks(ctx, inAdas, "2026-12-07", "2026-12-07")); len(tasks) != 0 {
+		t.Errorf("grace sees %d of ada's tasks", len(tasks))
+	}
+	if _, err := st.SetTaskDone(ctx, inAdas, task.ID, "2026-12-07", true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("checking ada's task: %v, want not found", err)
+	}
+	if _, err := st.CreateTask(ctx, inAdas, NewTask{Title: "x", Day: "2026-12-07", AreaID: &area.ID}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a task in ada's area: %v, want invalid", err)
+	}
+	if _, err := st.Board(ctx, inAdas, board.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("opening ada's board: %v, want not found", err)
+	}
+	cols := must[BoardDetail](t)(st.Board(ctx, ada, board.ID)).Columns
+	name := "Mine"
+	if _, err := st.UpdateColumn(ctx, inAdas, cols[0].ID, &name, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("renaming a column of ada's board: %v, want not found", err)
+	}
+	if _, err := st.CreateStory(ctx, inAdas, board.ID, NewStory{ColumnID: cols[0].ID, Title: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a story on ada's board: %v, want not found", err)
+	}
+	// grace's own board may have the same name: names are unique per person
+	must[Board](t)(st.CreateBoard(ctx, inAdas, NewBoard{Name: "Roadmap"}))
+}
+
+func TestVaultOwners(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	must[User](t)(st.CreateUser(ctx, NewUser{ID: newID(""), Username: "root", IsAdmin: true}))
+	ada, grace, alan := newScope(t, st, "ada"), newScope(t, st, "grace"), newScope(t, st, "alan")
+
+	team := must[Vault](t)(st.CreateVault(ctx, ada.UserID, "", "  Team  "))
+	if team.Name != "Team" || team.Role != RoleOwner {
+		t.Errorf("new vault: %+v", team)
+	}
+	if _, err := st.SetMember(ctx, team.ID, ada.UserID, RoleEditor); !errors.Is(err, errNoOwner) {
+		t.Errorf("demoting the only owner: %v", err)
+	}
+	if err := st.RemoveMember(ctx, team.ID, ada.UserID); !errors.Is(err, errNoOwner) {
+		t.Errorf("the only owner leaving: %v", err)
+	}
+	if _, err := st.SetMember(ctx, team.ID, grace.UserID, "admin"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an unknown role: %v", err)
+	}
+	must[Member](t)(st.SetMember(ctx, team.ID, grace.UserID, RoleReader))
+	must[Member](t)(st.SetMember(ctx, team.ID, alan.UserID, RoleEditor))
+	members := must[[]Member](t)(st.Members(ctx, team.ID))
+	if got := []string{members[0].Username, members[1].Username, members[2].Username}; !slices.Equal(got, []string{"ada", "alan", "grace"}) {
+		t.Errorf("members in order %v, want owners, editors, then readers", got)
+	}
+
+	edsger := newScope(t, st, "edsger")
+	if err := st.DeleteVault(ctx, edsger); !errors.Is(err, ErrConflict) {
+		t.Errorf("deleting your only vault: %v", err)
+	}
+	if err := st.DeleteVault(ctx, grace); err != nil {
+		t.Errorf("deleting your own vault while in another: %v", err)
+	}
+
+	// Deleting ada hands Team to its editor, and her personal vault goes with her
+	if err := st.DeleteUser(ctx, ada.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if v := must[Vault](t)(st.VaultOf(ctx, Scope{VaultID: team.ID, UserID: alan.UserID})); v.Role != RoleOwner {
+		t.Errorf("after the owner left, alan is %s, want owner", v.Role)
+	}
+	var left bool
+	if err := st.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM vaults WHERE id = $1)`, ada.VaultID).Scan(&left); err != nil || left {
+		t.Errorf("ada's own vault is still there (%v)", err)
+	}
+}
+
+// What Ink held before it had accounts goes to the first account created, not into a new vault beside it.
+func TestFirstAccountTakesWhatWasThere(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	old := newID("")
+	for _, sql := range []string{
+		`INSERT INTO vaults (id, name) VALUES ($1, 'Personal')`,
+		`INSERT INTO notes (id, vault_id, title) VALUES (gen_random_uuid(), $1, 'From before')`,
+		`INSERT INTO tasks (id, vault_id, title, day) VALUES (gen_random_uuid(), $1, 'Still to do', '2026-12-01')`,
+	} {
+		if _, err := st.pool.Exec(ctx, sql, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.SeedNewAccounts(true)
+	ada := newScope(t, st, "ada")
+	if ada.VaultID != old {
+		t.Fatalf("the first account got vault %s, want the one from before", ada.VaultID)
+	}
+	if tree := must[Tree](t)(st.Tree(ctx, ada)); len(tree.Notes) != 1 {
+		t.Errorf("%d notes, want only the one from before", len(tree.Notes))
+	}
+	if tasks := must[[]Task](t)(st.Tasks(ctx, ada, "2026-12-07", "2026-12-07")); len(tasks) != 1 {
+		t.Errorf("%d tasks carried over, want the one from before", len(tasks))
+	}
+	if grace := newScope(t, st, "grace"); grace.VaultID == old {
+		t.Error("the second account got the vault from before too")
+	}
+}
+
+func must2(t *testing.T) func(Note, []Note, error) (Note, []Note) {
+	return func(n Note, changed []Note, err error) (Note, []Note) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, changed
+	}
+}

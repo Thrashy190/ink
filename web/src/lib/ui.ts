@@ -28,6 +28,9 @@ export const ui = {
   /** A boxed field in a form or dialog. */
   textField:
     "h-8 w-full min-w-0 rounded-md border border-line bg-bg px-2.5 text-[14px] text-fg outline-none transition-colors placeholder:text-faint focus:border-line-strong",
+  /** A drop-down that is only as wide as its choices, beside other things in a row. */
+  select:
+    "h-8 shrink-0 rounded-md border border-line bg-bg px-2 text-[14px] text-fg outline-none transition-colors focus:border-line-strong disabled:opacity-50",
   textarea:
     "min-h-24 w-full resize-y rounded-md border border-line bg-bg px-2.5 py-2 text-[14px] leading-relaxed text-fg outline-none transition-colors placeholder:text-faint focus:border-line-strong",
   label: "grid gap-1.5 text-[13px] text-muted",

@@ -8,7 +8,7 @@ import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
 import { currentFolderId, useVault } from "../stores/vault";
 import { AccountButton } from "./Account";
 import { FileTree } from "./FileTree";
-import { Logo } from "./Logo";
+import { VaultMenu } from "./VaultMenu";
 import { SearchPanel } from "./SearchPanel";
 import { QuickAdd } from "./forms";
 import { IconButton, Kbd } from "./ui";
@@ -19,17 +19,15 @@ export function Sidebar() {
   const width = useVault((s) => s.sidebarWidth);
   const tab = useVault((s) => s.sidebarTab);
   const view = useVault((s) => s.view);
+  const canWrite = useVault((s) => s.canWrite);
   if (!open) return null;
   const s = useVault.getState();
 
   return (
     <aside style={{ width }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar" aria-label="Sidebar">
       <div className={ui.bar}>
-        <div className="flex min-w-0 flex-1 items-center gap-2 pl-1">
-          <Logo size={20} />
-          <span className="font-serif text-[18px] leading-none font-medium tracking-[-0.01em] text-fg">Ink</span>
-        </div>
-        <IconButton icon={NotePencil} label={`New note (${keys("Alt N")})`} onClick={() => void s.createNote({ folderId: currentFolderId() })} />
+        <VaultMenu />
+        {canWrite && <IconButton icon={NotePencil} label={`New note (${keys("Alt N")})`} onClick={() => void s.createNote({ folderId: currentFolderId() })} />}
         <IconButton icon={SidebarSimple} label={`Hide sidebar (${keys("Ctrl \\")})`} onClick={() => s.setSidebarOpen(false)} />
       </div>
 

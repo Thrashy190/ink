@@ -1,4 +1,4 @@
-// Package store keeps notes, folders, tasks, events and boards in Postgres.
+// Package store keeps vaults, with their notes, folders, tasks, events and boards, and accounts in Postgres.
 package store
 
 import (
@@ -31,8 +31,8 @@ type Folder struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Vault is everything the web app loads at start: the folder tree and every note.
-type Vault struct {
+// Tree is what the web app loads when it opens a vault: its folders and every note.
+type Tree struct {
 	Folders []Folder `json:"folders"`
 	Notes   []Note   `json:"notes"`
 }
@@ -87,6 +87,7 @@ func isPgCode(err error, code string) bool {
 
 type Store struct {
 	pool *pgxpool.Pool
+	seed bool
 }
 
 // Open connects to Postgres, waiting up to 30 seconds for it to accept connections.
@@ -139,22 +140,22 @@ func scanFolder(row pgx.Row) (Folder, error) {
 func collectNote(row pgx.CollectableRow) (Note, error)     { return scanNote(row) }
 func collectFolder(row pgx.CollectableRow) (Folder, error) { return scanFolder(row) }
 
-func (s *Store) Vault(ctx context.Context) (Vault, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+folderColumns+` FROM folders ORDER BY lower(name)`)
+func (s *Store) Tree(ctx context.Context, sc Scope) (Tree, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+folderColumns+` FROM folders WHERE vault_id = $1 ORDER BY lower(name)`, sc.VaultID)
 	if err != nil {
-		return Vault{}, err
+		return Tree{}, err
 	}
 	folders, err := pgx.CollectRows(rows, collectFolder)
 	if err != nil {
-		return Vault{}, err
+		return Tree{}, err
 	}
-	rows, err = s.pool.Query(ctx, `SELECT `+noteColumns+` FROM notes ORDER BY lower(title)`)
+	rows, err = s.pool.Query(ctx, `SELECT `+noteColumns+` FROM notes WHERE vault_id = $1 ORDER BY lower(title)`, sc.VaultID)
 	if err != nil {
-		return Vault{}, err
+		return Tree{}, err
 	}
 	notes, err := pgx.CollectRows(rows, collectNote)
 	if err != nil {
-		return Vault{}, err
+		return Tree{}, err
 	}
 	if folders == nil {
 		folders = []Folder{}
@@ -162,5 +163,5 @@ func (s *Store) Vault(ctx context.Context) (Vault, error) {
 	if notes == nil {
 		notes = []Note{}
 	}
-	return Vault{Folders: folders, Notes: notes}, nil
+	return Tree{Folders: folders, Notes: notes}, nil
 }

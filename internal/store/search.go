@@ -29,7 +29,7 @@ var headlineOptions = "StartSel=" + MarkStart + ", StopSel=" + MarkEnd +
 
 // Search looks for query in titles and content. Full-text search ranks the results; a substring
 // match catches what it splits apart, such as "#tags" or code.
-func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+func (s *Store) Search(ctx context.Context, sc Scope, query string, limit int) ([]SearchHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return []SearchHit{}, nil
@@ -39,10 +39,10 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchHi
 		SELECT n.id::text, n.title, n.folder_id::text, n.content,
 		       COALESCE(ts_headline('simple', n.content, q.query, $3), '')
 		FROM notes n, q
-		WHERE (q.query IS NOT NULL AND n.search @@ q.query) OR n.title ILIKE $2 OR n.content ILIKE $2
+		WHERE n.vault_id = $5 AND ((q.query IS NOT NULL AND n.search @@ q.query) OR n.title ILIKE $2 OR n.content ILIKE $2)
 		ORDER BY (n.title ILIKE $2) DESC, COALESCE(ts_rank(n.search, q.query), 0) DESC, n.updated_at DESC
 		LIMIT $4`,
-		prefixQuery(query), "%"+escapeLike(query)+"%", headlineOptions, limit)
+		prefixQuery(query), "%"+escapeLike(query)+"%", headlineOptions, limit, sc.VaultID)
 	if err != nil {
 		return nil, err
 	}

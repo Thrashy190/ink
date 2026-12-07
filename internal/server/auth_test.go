@@ -108,7 +108,7 @@ func TestSetupWithLocalSignIn(t *testing.T) {
 	if info.State != "setup" || info.SetupStep != "choose" {
 		t.Fatalf("a new Ink: %+v, want the setup screen", info)
 	}
-	if code := k.call(k.web, "GET", "/api/vault", nil, nil); code != http.StatusUnauthorized {
+	if code := k.call(k.web, "GET", "/api/vaults", nil, nil); code != http.StatusUnauthorized {
 		t.Errorf("notes before setup: status %d, want 401", code)
 	}
 
@@ -123,8 +123,9 @@ func TestSetupWithLocalSignIn(t *testing.T) {
 	if info.State != "signedIn" || info.User == nil || info.User.Username != "ada" || !info.User.IsAdmin {
 		t.Fatalf("after setup: %+v, want ada signed in as admin", info)
 	}
-	if status := k.call(k.web, "GET", "/api/vault", nil, nil); status != http.StatusOK {
-		t.Errorf("notes after setup: status %d", status)
+	var vaults []store.Vault
+	if status := k.call(k.web, "GET", "/api/vaults", nil, &vaults); status != http.StatusOK || len(vaults) != 1 || vaults[0].Role != store.RoleOwner {
+		t.Errorf("vaults after setup: status %d, %+v; want the admin's own vault", status, vaults)
 	}
 	if status := k.call(newBrowser(t), "POST", "/api/setup", map[string]any{"code": code, "mode": "local", "admin": admin}, nil); status != http.StatusConflict {
 		t.Errorf("setting up twice: status %d, want 409", status)
@@ -185,7 +186,7 @@ func TestCrossSiteRequestsAreRefused(t *testing.T) {
 	k.addUser("ada", "correct horse battery", true)
 	k.login(k.web, "ada", "correct horse battery")
 
-	req, _ := http.NewRequest("POST", k.srv.URL+"/api/notes", strings.NewReader(`{"title":"forged"}`))
+	req, _ := http.NewRequest("POST", k.srv.URL+"/api/vaults", strings.NewReader(`{"name":"forged"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	req.Header.Set("Origin", "https://evil.example")

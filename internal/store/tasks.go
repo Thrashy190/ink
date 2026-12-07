@@ -52,7 +52,7 @@ const missingArea = "the area doesn't exist"
 
 // Tasks returns what the days from..to need: one-off tasks planned or done in those days, the ones still due from
 // before them (they carry over), and every repeating task that has started by the last day.
-func (s *Store) Tasks(ctx context.Context, from, to string) ([]Task, error) {
+func (s *Store) Tasks(ctx context.Context, sc Scope, from, to string) ([]Task, error) {
 	if err := validDay(from); err != nil {
 		return nil, err
 	}
@@ -60,18 +60,19 @@ func (s *Store) Tasks(ctx context.Context, from, to string) ([]Task, error) {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+taskColumns+` FROM tasks
-		WHERE (repeat <> '' AND day <= $2::date)
-		   OR (repeat = '' AND (day BETWEEN $1::date AND $2::date
-		                        OR done_on BETWEEN $1::date AND $2::date
-		                        OR (done_on IS NULL AND day < $1::date)))
-		ORDER BY position, created_at`, from, to)
+		WHERE vault_id = $3 AND owner_id = $4
+		  AND ((repeat <> '' AND day <= $2::date)
+		    OR (repeat = '' AND (day BETWEEN $1::date AND $2::date
+		                         OR done_on BETWEEN $1::date AND $2::date
+		                         OR (done_on IS NULL AND day < $1::date))))
+		ORDER BY position, created_at`, from, to, sc.VaultID, sc.UserID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Task, error) { return scanTask(row) })
 }
 
-func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
+func (s *Store) CreateTask(ctx context.Context, sc Scope, in NewTask) (Task, error) {
 	title, err := requireText(in.Title, 300, "the task")
 	if err != nil {
 		return Task{}, err
@@ -83,13 +84,13 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	t, err := scanTask(s.pool.QueryRow(ctx, `INSERT INTO tasks (id, title, area_id, day, repeat, position)
-		VALUES ($1, $2, $3, $4::date, $5, (SELECT COALESCE(max(position), 0) + 1 FROM tasks)) RETURNING `+taskColumns,
-		newID(in.ID), title, in.AreaID, in.Day, repeat))
+	t, err := scanTask(s.pool.QueryRow(ctx, `INSERT INTO tasks (id, vault_id, owner_id, title, area_id, day, repeat, position)
+		VALUES ($1, $2, $3, $4, $5, $6::date, $7, (SELECT COALESCE(max(position), 0) + 1 FROM tasks WHERE vault_id = $2 AND owner_id = $3))
+		RETURNING `+taskColumns, newID(in.ID), sc.VaultID, sc.UserID, title, in.AreaID, in.Day, repeat))
 	return t, mapErr(err, "", missingArea)
 }
 
-func (s *Store) UpdateTask(ctx context.Context, id string, patch TaskPatch) (Task, error) {
+func (s *Store) UpdateTask(ctx context.Context, sc Scope, id string, patch TaskPatch) (Task, error) {
 	var u update
 	if patch.Title != nil {
 		title, err := requireText(*patch.Title, 300, "the task")
@@ -124,32 +125,32 @@ func (s *Store) UpdateTask(ctx context.Context, id string, patch TaskPatch) (Tas
 		u.set("position", *patch.Position)
 	}
 	if u.empty() {
-		t, err := scanTask(s.pool.QueryRow(ctx, `SELECT `+taskColumns+` FROM tasks WHERE id = $1`, id))
+		t, err := scanTask(s.pool.QueryRow(ctx, selectRow("tasks", ownRow, taskColumns), id, sc.VaultID, sc.UserID))
 		return t, orNotFound(err, "task")
 	}
 	u.raw("updated_at = now()")
-	t, err := scanTask(s.pool.QueryRow(ctx, u.sql("tasks", taskColumns), u.params(id)...))
+	t, err := scanTask(s.pool.QueryRow(ctx, u.sql("tasks", ownRow, taskColumns), u.params(id, sc)...))
 	return t, mapErr(orNotFound(err, "task"), "", missingArea)
 }
 
 // SetTaskDone marks a task done on day, or not. A one-off task remembers the day it was done; a repeating one adds
 // or removes day from its checks.
-func (s *Store) SetTaskDone(ctx context.Context, id, day string, done bool) (Task, error) {
+func (s *Store) SetTaskDone(ctx context.Context, sc Scope, id, day string, done bool) (Task, error) {
 	if err := validDay(day); err != nil {
 		return Task{}, err
 	}
 	t, err := scanTask(s.pool.QueryRow(ctx, `UPDATE tasks SET
-		done_on = CASE WHEN repeat = '' AND $3 THEN $2::date END,
+		done_on = CASE WHEN repeat = '' AND $5 THEN $4::date END,
 		checks = CASE
 			WHEN repeat = '' THEN checks
-			WHEN $3 THEN (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(array_append(checks, $2::date)) AS d)
-			ELSE array_remove(checks, $2::date)
+			WHEN $5 THEN (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(array_append(checks, $4::date)) AS d)
+			ELSE array_remove(checks, $4::date)
 		END,
 		updated_at = now()
-		WHERE id = $1 RETURNING `+taskColumns, id, day, done))
+		WHERE id = $1 AND `+ownRow+` RETURNING `+taskColumns, id, sc.VaultID, sc.UserID, day, done))
 	return t, orNotFound(err, "task")
 }
 
-func (s *Store) DeleteTask(ctx context.Context, id string) error {
-	return deleteRow(ctx, s, "tasks", id, "task")
+func (s *Store) DeleteTask(ctx context.Context, sc Scope, id string) error {
+	return deleteRow(ctx, s, "tasks", ownRow, sc, id, "task")
 }

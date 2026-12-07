@@ -1,7 +1,7 @@
 import { ArrowsInLineVertical, CaretRight, FilePlus, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, PencilSimple, Trash } from "@phosphor-icons/react";
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Folder, Note } from "../lib/types";
-import { useVault } from "../stores/vault";
+import { currentFolderId, useVault } from "../stores/vault";
 import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
 import { cx, ui } from "../lib/ui";
 import { IconButton } from "./ui";
@@ -9,8 +9,6 @@ import { IconButton } from "./ui";
 type Row =
   | { kind: "folder"; id: string; name: string; depth: number; open: boolean; parentId: string | null }
   | { kind: "note"; id: string; name: string; depth: number; parentId: string | null };
-
-type Selection = { kind: "folder" | "note"; id: string } | null;
 
 const DRAG_TYPE = "application/x-ink-item";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -46,7 +44,8 @@ export function FileTree() {
   const expanded = useVault((s) => s.expanded);
   // The open note is marked only while it is on screen
   const activeNoteId = useVault((s) => (s.view === "editor" ? s.activeNoteId : null));
-  const [selected, setSelected] = useState<Selection>(null);
+  const selected = useVault((s) => s.treeSelection);
+  const canWrite = useVault((s) => s.canWrite);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null); // folder id, or "root"
@@ -59,13 +58,7 @@ export function FileTree() {
   }, [structureVersion, expanded]);
 
   const s = useVault.getState();
-
-  /** Where new items go: the selected folder, or the folder of the selected note. */
-  const targetFolder = (): string | null => {
-    if (!selected) return null;
-    if (selected.kind === "folder") return s.folders[selected.id] ? selected.id : null;
-    return s.notes[selected.id]?.folderId ?? null;
-  };
+  const setSelected = s.select;
 
   const newNote = (folderId: string | null) => void s.createNote({ folderId });
   const newFolder = async (parentId: string | null) => {
@@ -76,6 +69,7 @@ export function FileTree() {
     }
   };
   const remove = (row: Row) => {
+    if (!canWrite) return;
     if (row.kind === "note") {
       if (confirm(`Delete “${row.name}”? This can't be undone.`)) void s.deleteNote(row.id);
     } else if (confirm(`Delete the folder “${row.name}” and everything in it? This can't be undone.`)) {
@@ -86,6 +80,9 @@ export function FileTree() {
   const openMenu = (e: MouseEvent, row: Row | null) => {
     e.preventDefault();
     e.stopPropagation();
+    if (row) setSelected({ kind: row.kind, id: row.id });
+    // A reader has nothing to change here
+    if (!canWrite) return;
     let items: MenuItem[];
     if (!row) {
       items = [
@@ -93,7 +90,6 @@ export function FileTree() {
         { label: "New folder", icon: FolderPlus, onSelect: () => void newFolder(null) },
       ];
     } else {
-      setSelected({ kind: row.kind, id: row.id });
       items =
         row.kind === "folder"
           ? [
@@ -112,7 +108,7 @@ export function FileTree() {
   };
 
   const onDragStart = (e: DragEvent, row: Row) => {
-    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
+    if (canWrite) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
     // Dropping a note into the editor inserts a link to it.
     if (row.kind === "note") e.dataTransfer.setData("text/plain", `[[${row.name}]]`);
     e.dataTransfer.effectAllowed = "copyMove";
@@ -140,8 +136,12 @@ export function FileTree() {
       <div className="group/head flex h-7 shrink-0 items-center gap-0.5 pr-2 pl-4">
         <span className={cx(ui.sectionTitle, "flex-1")}>Notes</span>
         <div className="flex opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100">
-          <IconButton icon={FilePlus} label="New note" onClick={() => newNote(targetFolder())} />
-          <IconButton icon={FolderPlus} label="New folder" onClick={() => void newFolder(targetFolder())} />
+          {canWrite && (
+            <>
+              <IconButton icon={FilePlus} label="New note" onClick={() => newNote(currentFolderId())} />
+              <IconButton icon={FolderPlus} label="New folder" onClick={() => void newFolder(currentFolderId())} />
+            </>
+          )}
           <IconButton icon={ArrowsInLineVertical} label="Collapse all" onClick={() => s.collapseAll()} />
         </div>
       </div>
@@ -178,9 +178,9 @@ export function FileTree() {
                 if (row.kind === "folder") s.toggleFolder(row.id);
                 else s.openNote(row.id);
               }}
-              onDoubleClick={() => setRenaming(row.id)}
+              onDoubleClick={() => canWrite && setRenaming(row.id)}
               onKeyDown={(e) => {
-                if (e.key === "F2") setRenaming(row.id);
+                if (e.key === "F2" && canWrite) setRenaming(row.id);
                 if (e.key === "Delete") remove(row);
               }}
               tabIndex={0}
@@ -218,9 +218,11 @@ export function FileTree() {
         {rows.length === 0 && (
           <div className="px-2 py-6 text-[14px] text-muted">
             No notes yet.
-            <button className="mt-1 block text-accent hover:underline" onClick={() => newNote(null)}>
-              Create your first note
-            </button>
+            {canWrite && (
+              <button className="mt-1 block text-accent hover:underline" onClick={() => newNote(null)}>
+                Create your first note
+              </button>
+            )}
           </div>
         )}
       </div>

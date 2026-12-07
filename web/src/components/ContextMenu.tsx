@@ -1,9 +1,10 @@
-import type { Icon } from "@phosphor-icons/react";
+import { Check, type Icon } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx, ui } from "../lib/ui";
 
-export type MenuItem = { label: string; icon?: Icon; danger?: boolean; onSelect: () => void } | "separator";
+/** checked marks one of several choices (false keeps the space for the mark); hint is quiet text at the end. */
+export type MenuItem = { label: string; icon?: Icon; danger?: boolean; checked?: boolean; hint?: string; onSelect: () => void } | "separator";
 
 export interface MenuState {
   x: number;
@@ -53,9 +54,10 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
         ) : (
           <button
             key={i}
-            role="menuitem"
+            role={item.checked !== undefined ? "menuitemradio" : "menuitem"}
+            aria-checked={item.checked}
             className={cx(
-              "flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors",
+              "flex h-7 w-full max-w-80 items-center gap-2.5 rounded-md px-2 text-left transition-colors",
               item.danger ? "text-danger hover:bg-danger/10" : "text-soft hover:bg-hover hover:text-fg",
             )}
             onClick={() => {
@@ -63,8 +65,10 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
               item.onSelect();
             }}
           >
+            {item.checked !== undefined && <Check weight="bold" className={cx("size-3.5 shrink-0 text-accent", !item.checked && "invisible")} />}
             {item.icon && <item.icon className="size-4 shrink-0 opacity-80" />}
-            {item.label}
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.hint && <span className="shrink-0 pl-3 text-[12.5px] text-muted">{item.hint}</span>}
           </button>
         ),
       )}

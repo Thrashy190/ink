@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { buildCombined, buildGraphData, buildHierarchy, type GraphNode } from "../lib/graph";
 import { useLinkIndex } from "../stores/selectors";
 import { useVault } from "../stores/vault";
+import { useOpenVault } from "../stores/vaults";
 import type { GraphSettings } from "../lib/types";
 import { GraphCanvas } from "../components/GraphCanvas";
 import { Segmented } from "../components/forms";
@@ -28,18 +29,19 @@ export function GraphView() {
   const [fitSignal, setFitSignal] = useState(0);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const structureVersion = useVault((s) => s.structureVersion);
+  const root = useOpenVault()?.name;
   const { mode } = settings;
 
   const linked = useMemo(() => {
     if (mode === "mentions") return buildGraphData(Object.values(notes), folders, index, { ...settings, search: filter });
-    if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, search: filter, collapsed });
+    if (mode === "both") return buildCombined(Object.values(notes), folders, index, { ...settings, search: filter, collapsed, root });
     return null;
-  }, [mode, notes, folders, index, settings, filter, collapsed]);
+  }, [mode, notes, folders, index, settings, filter, collapsed, root]);
   // The hierarchy alone only changes with titles and folders, not with typing
   const tree = useMemo(
-    () => (mode === "hierarchy" ? buildHierarchy(Object.values(useVault.getState().notes), folders, { search: filter, collapsed }) : null),
+    () => (mode === "hierarchy" ? buildHierarchy(Object.values(useVault.getState().notes), folders, { search: filter, collapsed, root }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, structureVersion, folders, filter, collapsed],
+    [mode, structureVersion, folders, filter, collapsed, root],
   );
   const data = (linked ?? tree)!;
   const count = (kind: string) => data.nodes.filter((n) => n.kind === kind).length;

@@ -59,6 +59,7 @@ function NoteView({ note }: { note: Note }) {
 }
 
 function TitleInput({ note, inputRef }: { note: Note; inputRef: RefObject<HTMLTextAreaElement | null> }) {
+  const canWrite = useVault((s) => s.canWrite);
   const [value, setValue] = useState(note.title);
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -93,10 +94,11 @@ function TitleInput({ note, inputRef }: { note: Note; inputRef: RefObject<HTMLTe
         spellCheck={false}
         placeholder="Untitled"
         aria-label="Note title"
+        readOnly={!canWrite}
         onChange={(e) => setValue(e.target.value.replace(/\n/g, ""))}
         onBlur={() => {
           if (cancelled.current) cancelled.current = false;
-          else void commit();
+          else if (canWrite) void commit();
         }}
         onKeyDown={(e) => {
           const el = e.currentTarget;
@@ -119,6 +121,7 @@ function TitleInput({ note, inputRef }: { note: Note; inputRef: RefObject<HTMLTe
 /** The line under the title: where the note is, how long it is, how many notes link to it, and when it last changed. */
 function Details({ note }: { note: Note }) {
   const content = useDeferredValue(note.content);
+  const canWrite = useVault((s) => s.canWrite);
   const folders = useVault((s) => s.folders);
   const { index } = useLinkIndex();
   const backlinks = index.backlinks.get(note.id)?.size ?? 0;
@@ -129,6 +132,7 @@ function Details({ note }: { note: Note }) {
     `${words} ${words === 1 ? "word" : "words"}`,
     backlinks > 0 && `${backlinks} ${backlinks === 1 ? "backlink" : "backlinks"}`,
     `edited ${sinceNow(note.updatedAt)}`,
+    !canWrite && "read only",
   ].filter(Boolean);
   return <p className="mt-3 mb-8 border-b border-line pb-5 text-[13.5px] text-muted">{parts.join("  ·  ")}</p>;
 }
@@ -158,9 +162,11 @@ function EmptyState() {
         <h2 className="font-serif text-[1.6rem] leading-tight font-medium tracking-[-0.01em] text-fg">Nothing open</h2>
         <p className="mt-1.5 mb-6">Pick a note on the left, or start a new one.</p>
         <div className="mb-6 flex gap-2">
-          <button className={ui.primary} onClick={() => void s.createNote({ folderId: currentFolderId() })}>
-            <NotePencil className="size-4" /> New note
-          </button>
+          {s.canWrite && (
+            <button className={ui.primary} onClick={() => void s.createNote({ folderId: currentFolderId() })}>
+              <NotePencil className="size-4" /> New note
+            </button>
+          )}
           <button className={ui.quiet} onClick={() => s.setSwitcherOpen(true)}>
             <Command className="size-4" /> Open
           </button>

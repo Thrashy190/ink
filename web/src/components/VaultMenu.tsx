@@ -1,0 +1,268 @@
+import { CaretUpDown, GearSix, Plus, Trash, UserMinus, UserPlus } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { errorMessage, vaults as vaultsApi } from "../lib/api";
+import type { Member, Vault, VaultRole } from "../lib/types";
+import { cx, ui } from "../lib/ui";
+import { useUser } from "../stores/session";
+import { useOpenVault, useVaults } from "../stores/vaults";
+import { Avatar } from "../views/People";
+import { ContextMenu, type MenuItem, type MenuState } from "./ContextMenu";
+import { Field, Modal } from "./forms";
+import { Logo } from "./Logo";
+import { IconButton } from "./ui";
+
+const people = (n: number) => (n === 1 ? "only you" : `${n} people`);
+
+/** The top of the sidebar: the open vault, and a menu to open another, make one, or change this one. */
+export function VaultMenu() {
+  const vault = useOpenVault();
+  const list = useVaults((s) => s.list);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [dialog, setDialog] = useState<"new" | "settings" | null>(null);
+  if (!vault) return null;
+
+  const items: MenuItem[] = [
+    ...list.map(
+      (v): MenuItem => ({
+        label: v.name,
+        checked: v.id === vault.id,
+        hint: v.members > 1 ? people(v.members) : undefined,
+        onSelect: () => void useVaults.getState().open(v.id),
+      }),
+    ),
+    "separator",
+    { label: "New vault", icon: Plus, onSelect: () => setDialog("new") },
+    { label: "Vault settings", icon: GearSix, onSelect: () => setDialog("settings") },
+  ];
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-label={`${vault.name}: switch vault`}
+        title="Switch vault"
+        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-1.5 pl-1 text-left transition-colors hover:bg-hover"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu({ x: r.left, y: r.bottom + 4, items });
+        }}
+      >
+        <Logo size={20} />
+        <span className="min-w-0 truncate font-serif text-[18px] leading-none font-medium tracking-[-0.01em] text-fg">{vault.name}</span>
+        <CaretUpDown className="size-3.5 shrink-0 text-muted" />
+      </button>
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+      {dialog === "new" && <NewVault onClose={() => setDialog(null)} />}
+      {dialog === "settings" && <VaultSettings vault={vault} onClose={() => setDialog(null)} />}
+    </>
+  );
+}
+
+function NewVault({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const create = async () => {
+    const err = await useVaults.getState().create(name.trim());
+    if (err) setError(err);
+    else onClose();
+  };
+  return (
+    <Modal
+      title="New vault"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="flex-1" />
+          <button type="button" className={ui.quiet} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={ui.primary} disabled={!name.trim()} onClick={() => void create()}>
+            Create
+          </button>
+        </>
+      }
+    >
+      <Field label="Name">
+        <input autoFocus className={ui.textField} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && void create()} />
+      </Field>
+      <p className="text-[13.5px] text-muted">A vault has its own notes, folders and graph, and its own Today, calendar and boards. You can share it with other people from its settings.</p>
+      {error && <p className="text-[13.5px] text-danger">{error}</p>}
+    </Modal>
+  );
+}
+
+const roles: { value: VaultRole; label: string; help: string }[] = [
+  { value: "owner", label: "Owner", help: "edits the notes and chooses who is in the vault" },
+  { value: "editor", label: "Editor", help: "reads and edits the notes and folders" },
+  { value: "reader", label: "Reader", help: "reads the notes and folders" },
+];
+
+function RoleSelect({ value, onChange, label }: { value: VaultRole; onChange: (r: VaultRole) => void; label: string }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as VaultRole)} className={ui.select}>
+      {roles.map((r) => (
+        <option key={r.value} value={r.value}>
+          {r.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** A vault's name and members, and leaving or deleting it. */
+function VaultSettings({ vault, onClose }: { vault: Vault; onClose: () => void }) {
+  const me = useUser()!;
+  const owner = vault.role === "owner";
+  const membersKey = ["vault-members", vault.id];
+  const members = useQuery({ queryKey: membersKey, queryFn: () => vaultsApi.members(vault.id) });
+  const everyone = useQuery({ queryKey: ["people"], queryFn: vaultsApi.people, enabled: owner });
+  const [name, setName] = useState(vault.name);
+  const [adding, setAdding] = useState<{ userId: string; role: VaultRole }>({ userId: "", role: "editor" });
+  const [confirmDelete, setConfirmDelete] = useState("");
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+
+  const attempt = async (work: () => Promise<unknown>, done?: string) => {
+    setNote(null);
+    try {
+      await work();
+      if (done) setNote({ text: done });
+    } catch (err) {
+      setNote({ text: errorMessage(err), error: true });
+    }
+    await members.refetch();
+    void useVaults.getState().refresh();
+  };
+
+  const rename = async () => {
+    const err = await useVaults.getState().rename(vault.id, name.trim());
+    setNote(err ? { text: err, error: true } : { text: "Name saved." });
+  };
+  const leaveOrDelete = async (how: "delete" | "leave") => {
+    const err = await useVaults.getState().remove(vault.id, how);
+    if (err) setNote({ text: err, error: true });
+    else onClose();
+  };
+
+  const inVault = new Set((members.data ?? []).map((m) => m.userId));
+  const candidates = (everyone.data ?? []).filter((p) => !inVault.has(p.id));
+
+  return (
+    <Modal title="Vault settings" onClose={onClose} width={520}>
+      <Field label="Name">
+        {owner ? (
+          <div className="flex gap-2">
+            <input className={ui.textField} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void rename()} />
+            <button type="button" className={cx(ui.quiet, "h-8 shrink-0 border border-line")} disabled={!name.trim() || name.trim() === vault.name} onClick={() => void rename()}>
+              Save
+            </button>
+          </div>
+        ) : (
+          <span className="text-[14px] text-fg">{vault.name}</span>
+        )}
+      </Field>
+
+      <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Members">
+        <h3 className="text-[13px] text-muted">Members</h3>
+        <p className="text-[13px] text-muted">Everyone here shares the vault's notes and folders. Areas, tasks, events and boards stay each person's own.</p>
+        <ul className="grid gap-1">
+          {(members.data ?? []).map((m) => (
+            <MemberRow
+              key={m.userId}
+              member={m}
+              me={m.userId === me.id}
+              canChange={owner}
+              onRole={(role) => void attempt(() => vaultsApi.setMember(vault.id, m.userId, role))}
+              onRemove={() => void attempt(() => vaultsApi.removeMember(vault.id, m.userId), `${m.displayName || m.username} is no longer in this vault.`)}
+            />
+          ))}
+        </ul>
+        {owner && (
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Someone to add"
+              value={adding.userId}
+              onChange={(e) => setAdding({ ...adding, userId: e.target.value })}
+              className={cx(ui.select, "min-w-0 flex-1 shrink")}
+              disabled={candidates.length === 0}
+            >
+              <option value="">{candidates.length ? "Add someone…" : "Everyone with an account is in this vault"}</option>
+              {candidates.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.displayName ? `${p.displayName} (@${p.username})` : `@${p.username}`}
+                </option>
+              ))}
+            </select>
+            <RoleSelect label="Their role" value={adding.role} onChange={(role) => setAdding({ ...adding, role })} />
+            <button
+              type="button"
+              className={cx(ui.quiet, "h-8 shrink-0 border border-line")}
+              disabled={!adding.userId}
+              onClick={() =>
+                void attempt(async () => {
+                  await vaultsApi.setMember(vault.id, adding.userId, adding.role);
+                  setAdding({ userId: "", role: adding.role });
+                })
+              }
+            >
+              <UserPlus className="size-4" /> Add
+            </button>
+          </div>
+        )}
+        {owner && <p className="text-[12.5px] text-muted">{roles.map((r) => `${r.label}: ${r.help}.`).join(" ")}</p>}
+      </section>
+
+      <section className="grid gap-2 border-t border-line pt-3.5" aria-label="Leave or delete">
+        <div className="flex items-center gap-2">
+          <span className="flex-1 text-[13px] text-muted">Leaving takes the vault out of your list. Your own tasks and boards in it stay, in case you come back.</span>
+          <button type="button" className={cx(ui.quiet, "shrink-0 border border-line")} onClick={() => confirm(`Leave “${vault.name}”?`) && void leaveOrDelete("leave")}>
+            <UserMinus className="size-4" /> Leave
+          </button>
+        </div>
+        {owner && (
+          <div className="grid gap-2">
+            <span className="text-[13px] text-muted">
+              Deleting removes every note, folder, task, event and board in the vault, everyone's. Type <span className="text-soft">{vault.name}</span> to confirm.
+            </span>
+            <div className="flex gap-2">
+              <input className={ui.textField} aria-label="The vault's name, to confirm" value={confirmDelete} onChange={(e) => setConfirmDelete(e.target.value)} />
+              <button type="button" className={cx(ui.danger, "shrink-0 border border-danger/40")} disabled={confirmDelete !== vault.name} onClick={() => void leaveOrDelete("delete")}>
+                <Trash className="size-4" /> Delete vault
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+      {note && (
+        <p role="status" className={cx("text-[13.5px]", note.error ? "text-danger" : "text-accent")}>
+          {note.text}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+function MemberRow({ member, me, canChange, onRole, onRemove }: { member: Member; me: boolean; canChange: boolean; onRole: (r: VaultRole) => void; onRemove: () => void }) {
+  const name = member.displayName || member.username;
+  return (
+    <li className="flex h-9 items-center gap-2.5">
+      <Avatar user={member} size={24} />
+      <span className="min-w-0 flex-1 truncate text-[14px] text-soft">
+        {name}
+        {me && <span className="text-muted"> (you)</span>}
+        <span className="ml-1.5 font-mono text-[12.5px] text-muted">@{member.username}</span>
+        {member.disabled && <span className="ml-1.5 text-[12.5px] text-muted">· can't sign in</span>}
+      </span>
+      {canChange ? (
+        <>
+          <RoleSelect label={`${name}'s role`} value={member.role} onChange={onRole} />
+          {!me && <IconButton icon={UserMinus} label={`Remove ${name} from the vault`} onClick={() => confirm(`Remove ${name} from this vault?`) && onRemove()} />}
+          {me && <span className="size-7" />}
+        </>
+      ) : (
+        <span className="text-[13px] text-muted">{roles.find((r) => r.value === member.role)?.label}</span>
+      )}
+    </li>
+  );
+}

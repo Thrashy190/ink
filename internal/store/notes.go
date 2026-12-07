@@ -30,7 +30,7 @@ type NotePatch struct {
 
 func titleTaken(title string) string { return fmt.Sprintf("a note named %q already exists", title) }
 
-func (s *Store) CreateNote(ctx context.Context, in NewNote) (Note, error) {
+func (s *Store) CreateNote(ctx context.Context, sc Scope, in NewNote) (Note, error) {
 	title := markdown.CleanTitle(in.Title)
 	if title == "" {
 		return Note{}, invalid("the title can't be empty")
@@ -40,8 +40,8 @@ func (s *Store) CreateNote(ctx context.Context, in NewNote) (Note, error) {
 		id = uuid.NewString()
 	}
 	n, err := scanNote(s.pool.QueryRow(ctx,
-		`INSERT INTO notes (id, title, folder_id, content) VALUES ($1, $2, $3, $4) RETURNING `+noteColumns,
-		id, title, in.FolderID, in.Content))
+		`INSERT INTO notes (id, vault_id, title, folder_id, content) VALUES ($1, $2, $3, $4, $5) RETURNING `+noteColumns,
+		id, sc.VaultID, title, in.FolderID, in.Content))
 	if err != nil {
 		return Note{}, mapPgError(err, titleTaken(title))
 	}
@@ -50,11 +50,11 @@ func (s *Store) CreateNote(ctx context.Context, in NewNote) (Note, error) {
 
 // UpdateNote applies patch in one transaction. Renaming a note also rewrites the [[links]] that point
 // to it; the notes changed that way are returned alongside the updated note.
-func (s *Store) UpdateNote(ctx context.Context, id string, patch NotePatch) (Note, []Note, error) {
+func (s *Store) UpdateNote(ctx context.Context, sc Scope, id string, patch NotePatch) (Note, []Note, error) {
 	// Autosave sends only the content: one statement is enough.
 	if patch.Title == nil && !patch.Move && patch.Content != nil {
 		n, err := scanNote(s.pool.QueryRow(ctx,
-			`UPDATE notes SET content = $2, updated_at = now() WHERE id = $1 RETURNING `+noteColumns, id, *patch.Content))
+			`UPDATE notes SET content = $3, updated_at = now() WHERE id = $1 AND vault_id = $2 RETURNING `+noteColumns, id, sc.VaultID, *patch.Content))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Note{}, nil, notFound("note not found")
 		}
@@ -67,7 +67,7 @@ func (s *Store) UpdateNote(ctx context.Context, id string, patch NotePatch) (Not
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
 
-	current, err := scanNote(tx.QueryRow(ctx, `SELECT `+noteColumns+` FROM notes WHERE id = $1 FOR UPDATE`, id))
+	current, err := scanNote(tx.QueryRow(ctx, `SELECT `+noteColumns+` FROM notes WHERE id = $1 AND vault_id = $2 FOR UPDATE`, id, sc.VaultID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Note{}, nil, notFound("note not found")
 	}
@@ -75,6 +75,7 @@ func (s *Store) UpdateNote(ctx context.Context, id string, patch NotePatch) (Not
 		return Note{}, nil, err
 	}
 
+	// The row is locked and known to be in the vault: from here on the id is enough
 	if patch.Content != nil {
 		if _, err := tx.Exec(ctx, `UPDATE notes SET content = $2, updated_at = now() WHERE id = $1`, id, *patch.Content); err != nil {
 			return Note{}, nil, err
@@ -96,7 +97,7 @@ func (s *Store) UpdateNote(ctx context.Context, id string, patch NotePatch) (Not
 			if _, err := tx.Exec(ctx, `UPDATE notes SET title = $2, updated_at = now() WHERE id = $1`, id, title); err != nil {
 				return Note{}, nil, mapPgError(err, titleTaken(title))
 			}
-			if changed, err = rewriteLinks(ctx, tx, id, current.Title, title); err != nil {
+			if changed, err = rewriteLinks(ctx, tx, sc, id, current.Title, title); err != nil {
 				return Note{}, nil, err
 			}
 		}
@@ -112,10 +113,10 @@ func (s *Store) UpdateNote(ctx context.Context, id string, patch NotePatch) (Not
 	return note, changed, nil
 }
 
-// rewriteLinks points [[oldTitle]] links at newTitle in every note and returns the other notes it changed.
-func rewriteLinks(ctx context.Context, tx pgx.Tx, renamedID, oldTitle, newTitle string) ([]Note, error) {
+// rewriteLinks points [[oldTitle]] links at newTitle in every note of the vault and returns the other notes it changed.
+func rewriteLinks(ctx context.Context, tx pgx.Tx, sc Scope, renamedID, oldTitle, newTitle string) ([]Note, error) {
 	rows, err := tx.Query(ctx,
-		`SELECT `+noteColumns+` FROM notes WHERE strpos(lower(content), lower($1)) > 0 FOR UPDATE`, oldTitle)
+		`SELECT `+noteColumns+` FROM notes WHERE vault_id = $2 AND strpos(lower(content), lower($1)) > 0 FOR UPDATE`, oldTitle, sc.VaultID)
 	if err != nil {
 		return nil, err
 	}
@@ -141,8 +142,8 @@ func rewriteLinks(ctx context.Context, tx pgx.Tx, renamedID, oldTitle, newTitle 
 	return changed, nil
 }
 
-func (s *Store) DeleteNote(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM notes WHERE id = $1`, id)
+func (s *Store) DeleteNote(ctx context.Context, sc Scope, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM notes WHERE id = $1 AND vault_id = $2`, id, sc.VaultID)
 	if err != nil {
 		return err
 	}

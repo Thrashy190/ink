@@ -103,7 +103,14 @@ func CleanRepeat(rule string) (string, error) {
 	return "", invalid(fmt.Sprintf("%q is not a repeat rule", rule))
 }
 
-// update builds "SET a = $2, b = $3" for the fields a patch changes; $1 is always the row's id.
+// Personal rows (areas, tasks, events, boards) belong to one member in one vault; a board's columns, epics and
+// stories go with their board. In the queries built below, $1 is the row's id, $2 the vault and $3 the member.
+const (
+	ownRow   = `vault_id = $2 AND owner_id = $3`
+	boardRow = `board_id IN (SELECT id FROM boards WHERE vault_id = $2 AND owner_id = $3)`
+)
+
+// update builds "SET a = $4, b = $5" for the fields a patch changes; $1 to $3 are the row's id and its scope.
 type update struct {
 	sets []string
 	args []any
@@ -111,15 +118,22 @@ type update struct {
 
 func (u *update) set(column string, value any) {
 	u.args = append(u.args, value)
-	u.sets = append(u.sets, fmt.Sprintf("%s = $%d", column, len(u.args)+1))
+	u.sets = append(u.sets, fmt.Sprintf("%s = $%d", column, len(u.args)+3))
 }
 
 func (u *update) raw(expr string) { u.sets = append(u.sets, expr) }
 
 func (u *update) empty() bool { return len(u.sets) == 0 }
 
-func (u *update) sql(table, returning string) string {
-	return "UPDATE " + table + " SET " + strings.Join(u.sets, ", ") + " WHERE id = $1 RETURNING " + returning
+func (u *update) sql(table, scope, returning string) string {
+	return "UPDATE " + table + " SET " + strings.Join(u.sets, ", ") + " WHERE id = $1 AND " + scope + " RETURNING " + returning
 }
 
-func (u *update) params(id string) []any { return append([]any{id}, u.args...) }
+func (u *update) params(id string, sc Scope) []any {
+	return append([]any{id, sc.VaultID, sc.UserID}, u.args...)
+}
+
+// selectRow is the query for one row in scope, with the same parameters as update.
+func selectRow(table, scope, columns string) string {
+	return "SELECT " + columns + " FROM " + table + " WHERE id = $1 AND " + scope
+}

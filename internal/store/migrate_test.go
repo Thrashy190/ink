@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -24,5 +25,53 @@ func TestCheckServerVersion(t *testing.T) {
 		if !c.ok && (err == nil || !strings.Contains(err.Error(), "Postgres 15 or later") || !strings.Contains(err.Error(), c.version)) {
 			t.Errorf("Postgres %s: got %v, want an error naming 15 and %s", c.version, err, c.version)
 		}
+	}
+}
+
+// Ink 0.3 had accounts but one space for everything. Moving to vaults keeps all of it, in the first admin's vault.
+func TestVaultsKeepWhatWasThere(t *testing.T) {
+	st := openTestStoreAt(t, "0003_accounts")
+	ctx := context.Background()
+	for _, sql := range []string{
+		`INSERT INTO users (id, username, created_at) VALUES ('00000000-0000-4000-8000-000000000001', 'early', now() - interval '2 days')`,
+		`INSERT INTO users (id, username, is_admin, created_at) VALUES ('00000000-0000-4000-8000-000000000002', 'admin', true, now())`,
+		`INSERT INTO folders (id, name) VALUES ('00000000-0000-4000-8000-0000000000f1', 'Projects')`,
+		`INSERT INTO notes (id, title, folder_id) VALUES ('00000000-0000-4000-8000-0000000000a1', 'Atlas', '00000000-0000-4000-8000-0000000000f1')`,
+		`INSERT INTO areas (id, name, color) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Work', '#05696b')`,
+		`INSERT INTO tasks (id, title, day, area_id) VALUES ('00000000-0000-4000-8000-0000000000b1', 'Ship it', '2026-12-01', '00000000-0000-4000-8000-0000000000c1')`,
+		`INSERT INTO boards (id, name) VALUES ('00000000-0000-4000-8000-0000000000d1', 'Roadmap')`,
+	} {
+		if _, err := st.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := Scope{UserID: "00000000-0000-4000-8000-000000000002"}
+	vaults := must[[]Vault](t)(st.Vaults(ctx, admin.UserID))
+	if len(vaults) != 1 || vaults[0].Role != RoleOwner {
+		t.Fatalf("the admin's vaults: %+v", vaults)
+	}
+	admin.VaultID = vaults[0].ID
+	tree := must[Tree](t)(st.Tree(ctx, admin))
+	if len(tree.Notes) != 1 || len(tree.Folders) != 1 || *tree.Notes[0].FolderID != tree.Folders[0].ID {
+		t.Errorf("the admin's tree: %+v", tree)
+	}
+	tasks := must[[]Task](t)(st.Tasks(ctx, admin, "2026-12-07", "2026-12-07"))
+	if len(tasks) != 1 || tasks[0].AreaID == nil {
+		t.Errorf("the admin's tasks: %+v", tasks)
+	}
+	if boards := must[[]Board](t)(st.Boards(ctx, admin)); len(boards) != 1 {
+		t.Errorf("the admin's boards: %+v", boards)
+	}
+
+	early := must[[]Vault](t)(st.Vaults(ctx, "00000000-0000-4000-8000-000000000001"))
+	if len(early) != 1 || early[0].ID == admin.VaultID {
+		t.Fatalf("the other account's vaults: %+v, want one of its own", early)
+	}
+	if tree := must[Tree](t)(st.Tree(ctx, Scope{VaultID: early[0].ID})); len(tree.Notes) != 0 {
+		t.Errorf("the other account's vault has %d notes, want none", len(tree.Notes))
 	}
 }

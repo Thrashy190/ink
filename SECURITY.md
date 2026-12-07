@@ -8,11 +8,12 @@ This is a project maintained in spare time, so an answer can take some days. The
 
 ## What Ink protects, and what it does not
 
-Everyone needs an account to use Ink, with a password kept by Ink or through an OpenID Connect provider ([docs/authentication.md](docs/authentication.md)). Worth reporting, among others: reading or changing anything without a session, signing in as someone else, getting admin rights without being given them, getting a signed-in browser to change something from another site, and finding out passwords or tokens from what Ink stores or logs.
+Everyone needs an account to use Ink, with a password kept by Ink or through an OpenID Connect provider ([docs/authentication.md](docs/authentication.md)). Worth reporting, among others: reading or changing anything without a session, signing in as someone else, getting admin rights without being given them, reading or changing a vault you are not a member of (or more than your role there allows), seeing someone else's tasks, events or boards, getting a signed-in browser to change something from another site, and finding out passwords or tokens from what Ink stores or logs.
 
 What Ink does not protect against:
 
-- **People with an account seeing each other's notes.** For now every account sees and edits the same notes.
+- **What the members of a vault do with it.** A vault's editors can change or delete any note in it; there is no history of versions yet.
+- **Knowing who else has an account.** Anyone signed in can list the accounts (username and name), to choose who to share a vault with. An admin manages accounts but sees only the vaults they are a member of.
 - **Someone who controls the server or the database.** They can read every note; the database keeps passwords and tokens only as hashes, but an SSO client secret set on the setup screen is stored as it is.
 - **Traffic without HTTPS.** Ink does not do TLS itself: put it behind a reverse proxy with HTTPS before others reach it ([docs/deployment.md](docs/deployment.md)).
 - **Whoever reads the setup code from the log before the setup is done.**

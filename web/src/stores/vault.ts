@@ -16,6 +16,9 @@ export interface Toast {
 
 export type FocusTarget = "title" | "editor";
 
+/** What is chosen in the file tree: new notes and folders go there. */
+export type TreeSelection = { kind: "folder" | "note"; id: string } | null;
+
 interface VaultState {
   // Data, loaded from the API
   status: Status;
@@ -25,8 +28,10 @@ interface VaultState {
   /** Goes up whenever notes or folders are created, renamed, moved or deleted (not on typing). */
   structureVersion: number;
   saveState: SaveState;
+  /** Whether the open vault's notes and folders can be changed: not by its readers. */
+  canWrite: boolean;
 
-  // Layout and navigation, kept in localStorage
+  // Layout and navigation, kept in localStorage for each person and vault
   activeNoteId: string | null;
   activeBoardId: string | null;
   view: MainView;
@@ -39,6 +44,7 @@ interface VaultState {
   graph: GraphSettings;
 
   // Session only
+  treeSelection: TreeSelection;
   history: Place[];
   historyIndex: number;
   searchQuery: string;
@@ -51,6 +57,8 @@ interface VaultState {
   toasts: Toast[];
 
   load(): Promise<void>;
+  /** Forgets the vault that was open, before another one opens. */
+  reset(canWrite: boolean): void;
   createNote(opts?: { title?: string; folderId?: string | null; content?: string; focus?: FocusTarget }): Promise<Note | null>;
   updateContent(id: string, content: string): void;
   /** Resolves to an error message, or null when the rename worked. */
@@ -75,6 +83,7 @@ interface VaultState {
   /** Drops a deleted board from the history, and leaves it if it is open. */
   forgetBoard(id: string): void;
 
+  select(selection: TreeSelection): void;
   setView(view: MainView): void;
   toggleFolder(id: string, open?: boolean): void;
   collapseAll(): void;
@@ -101,6 +110,38 @@ const defaultGraph: GraphSettings = {
   repel: 180,
   linkDistance: 70,
 };
+
+/** What a vault starts with before its notes load, and what switching vaults goes back to. */
+const initialData = {
+  status: "loading" as Status,
+  loadError: null,
+  notes: {},
+  folders: {},
+  saveState: "saved" as SaveState,
+  treeSelection: null,
+  history: [],
+  historyIndex: -1,
+  searchQuery: "",
+  pendingFocus: null,
+  switcherOpen: false,
+  focusStoryId: null,
+  editingTaskId: null,
+};
+
+const defaultLayout = {
+  activeNoteId: null,
+  activeBoardId: null,
+  view: "today" as MainView,
+  expanded: {},
+  sidebarOpen: true,
+  sidebarWidth: 270,
+  sidebarTab: "files" as SidebarTab,
+  rightPanelOpen: true,
+  rightPanelTab: "links" as PanelTab,
+  graph: defaultGraph,
+};
+
+export const readOnly = "You can read this vault, not change it";
 
 /** A place in the back/forward history: "note:<id>", "board:<id>", "today", "calendar" or "graph". */
 export type Place = string;
@@ -143,6 +184,32 @@ function uniqueFolderName(folders: Record<string, Folder>, parentId: string | nu
 
 let loading: Promise<void> | null = null;
 let toastSeq = 0;
+/** Goes up each time another vault opens: an answer about the vault before is then dropped. */
+let generation = 0;
+/** Whether the vault open when this is called is still the open one, after an await. */
+const sameVault = () => {
+  const g = generation;
+  return () => g === generation;
+};
+
+/** The person and vault whose layout is kept (in localStorage, as ink-layout:<user>:<vault>). */
+let layoutScope = "";
+const scopedStorage: Storage = {
+  get length() {
+    return localStorage.length;
+  },
+  key: (i) => localStorage.key(i),
+  clear: () => {},
+  getItem: (name) => (layoutScope ? localStorage.getItem(`${name}:${layoutScope}`) : null),
+  setItem: (name, value) => layoutScope && localStorage.setItem(`${name}:${layoutScope}`, value),
+  removeItem: (name) => layoutScope && localStorage.removeItem(`${name}:${layoutScope}`),
+};
+
+/** Loads the layout kept for this person in this vault (after reset, which leaves the defaults). */
+export async function openLayout(userId: string, vaultId: string) {
+  layoutScope = `${userId}:${vaultId}`;
+  await useVault.persist.rehydrate();
+}
 
 export const autosaver = new Autosaver(
   (saveState) => useVault.setState({ saveState }),
@@ -177,6 +244,7 @@ export const useVault = create<VaultState>()(
         folders: {},
         structureVersion: 0,
         saveState: "saved",
+        canWrite: true,
 
         activeNoteId: null,
         activeBoardId: null,
@@ -189,6 +257,7 @@ export const useVault = create<VaultState>()(
         rightPanelTab: "links",
         graph: defaultGraph,
 
+        treeSelection: null,
         history: [],
         historyIndex: -1,
         searchQuery: "",
@@ -200,9 +269,11 @@ export const useVault = create<VaultState>()(
 
         load() {
           loading ??= (async () => {
+            const still = sameVault();
             set({ status: "loading", loadError: null });
             try {
-              const vault = await api.vault();
+              const vault = await api.tree();
+              if (!still()) return;
               const notes = byId(vault.notes);
               const folders = byId(vault.folders);
               let active = get().activeNoteId;
@@ -217,20 +288,36 @@ export const useVault = create<VaultState>()(
                 activeNoteId: active,
                 ...startingPlace(s.view, active, s.activeBoardId),
               }));
-              if (active) expandTo(notes[active].folderId);
+              if (active) {
+                expandTo(notes[active].folderId);
+                set({ treeSelection: { kind: "note", id: active } });
+              }
             } catch (err) {
-              set({ status: "error", loadError: errorMessage(err) });
+              if (still()) set({ status: "error", loadError: errorMessage(err) });
             } finally {
-              loading = null;
+              if (still()) loading = null;
             }
           })();
           return loading;
         },
 
+        reset(canWrite) {
+          generation++;
+          loading = null;
+          layoutScope = "";
+          set({ ...initialData, ...defaultLayout, canWrite });
+        },
+
         async createNote({ title, folderId = null, content = "", focus = "title" } = {}) {
+          if (!get().canWrite) {
+            get().toast(readOnly);
+            return null;
+          }
           const finalTitle = uniqueTitle(get().notes, sanitizeTitle(title ?? "") || "Untitled");
+          const still = sameVault();
           try {
             const note = await api.createNote({ id: newId(), title: finalTitle, folderId, content });
+            if (!still()) return null;
             set((s) => ({ notes: { ...s.notes, [note.id]: note }, structureVersion: s.structureVersion + 1 }));
             expandTo(folderId);
             get().openNote(note.id);
@@ -244,12 +331,13 @@ export const useVault = create<VaultState>()(
 
         updateContent(id, content) {
           const note = get().notes[id];
-          if (!note || note.content === content) return;
+          if (!note || note.content === content || !get().canWrite) return;
           set((s) => ({ notes: { ...s.notes, [id]: { ...note, content } } }));
           autosaver.schedule(id, content);
         },
 
         async renameNote(id, raw) {
+          if (!get().canWrite) return readOnly;
           const title = sanitizeTitle(raw);
           const note = get().notes[id];
           if (!note) return null;
@@ -259,9 +347,10 @@ export const useVault = create<VaultState>()(
           if (clash) return `A note named “${clash.title}” already exists`;
           // Renaming rewrites links in other notes on the server, so it has to see their latest text.
           await autosaver.flushAll();
+          const still = sameVault();
           try {
             const res = await api.updateNote(id, { title });
-            mergeNotes([res.note, ...res.updated]);
+            if (still()) mergeNotes([res.note, ...res.updated]);
             return null;
           } catch (err) {
             return errorMessage(err);
@@ -269,10 +358,13 @@ export const useVault = create<VaultState>()(
         },
 
         async moveNote(id, folderId) {
+          if (!get().canWrite) return get().toast(readOnly);
           const note = get().notes[id];
           if (!note || note.folderId === folderId) return;
+          const still = sameVault();
           try {
             const res = await api.updateNote(id, { folderId });
+            if (!still()) return;
             mergeNotes([res.note]);
             expandTo(folderId);
           } catch (err) {
@@ -281,13 +373,16 @@ export const useVault = create<VaultState>()(
         },
 
         async deleteNote(id) {
+          if (!get().canWrite) return get().toast(readOnly);
           autosaver.discard(id);
+          const still = sameVault();
           try {
             await api.deleteNote(id);
           } catch (err) {
             fail(err);
             return;
           }
+          if (!still()) return;
           set((s) => {
             const notes = { ...s.notes };
             delete notes[id];
@@ -298,9 +393,15 @@ export const useVault = create<VaultState>()(
         },
 
         async createFolder(rawName, parentId) {
+          if (!get().canWrite) {
+            get().toast(readOnly);
+            return null;
+          }
           const name = uniqueFolderName(get().folders, parentId, sanitizeFolderName(rawName) || "New folder");
+          const still = sameVault();
           try {
             const folder = await api.createFolder({ id: newId(), name, parentId });
+            if (!still()) return null;
             set((s) => ({ folders: { ...s.folders, [folder.id]: folder }, structureVersion: s.structureVersion + 1 }));
             expandTo(parentId);
             return folder;
@@ -311,15 +412,17 @@ export const useVault = create<VaultState>()(
         },
 
         async renameFolder(id, raw) {
+          if (!get().canWrite) return readOnly;
           const name = sanitizeFolderName(raw);
           const folder = get().folders[id];
           if (!folder) return null;
           if (!name) return "The name can't be empty";
           if (name === folder.name) return null;
           if (uniqueFolderName(get().folders, folder.parentId, name, id) !== name) return `There's already a folder named “${name}” here`;
+          const still = sameVault();
           try {
             const updated = await api.updateFolder(id, { name });
-            set((s) => ({ folders: { ...s.folders, [id]: updated }, structureVersion: s.structureVersion + 1 }));
+            if (still()) set((s) => ({ folders: { ...s.folders, [id]: updated }, structureVersion: s.structureVersion + 1 }));
             return null;
           } catch (err) {
             return errorMessage(err);
@@ -327,6 +430,7 @@ export const useVault = create<VaultState>()(
         },
 
         async moveFolder(id, parentId) {
+          if (!get().canWrite) return get().toast(readOnly);
           const { folders } = get();
           const folder = folders[id];
           if (!folder || folder.parentId === parentId) return;
@@ -334,8 +438,10 @@ export const useVault = create<VaultState>()(
             get().toast("A folder can't go inside itself");
             return;
           }
+          const still = sameVault();
           try {
             const updated = await api.updateFolder(id, { parentId });
+            if (!still()) return;
             set((s) => ({ folders: { ...s.folders, [id]: updated }, structureVersion: s.structureVersion + 1 }));
             expandTo(parentId);
           } catch (err) {
@@ -344,15 +450,18 @@ export const useVault = create<VaultState>()(
         },
 
         async deleteFolder(id) {
+          if (!get().canWrite) return get().toast(readOnly);
           const removed = folderWithDescendants(id, get().folders);
           const notesInside = Object.values(get().notes).filter((n) => n.folderId && removed.has(n.folderId));
           notesInside.forEach((n) => autosaver.discard(n.id));
+          const still = sameVault();
           try {
             await api.deleteFolder(id);
           } catch (err) {
             fail(err);
             return;
           }
+          if (!still()) return;
           set((s) => {
             const folders = { ...s.folders };
             const notes = { ...s.notes };
@@ -369,6 +478,7 @@ export const useVault = create<VaultState>()(
           if (!s.notes[id]) return;
           get().go(notePlace(id));
           expandTo(s.notes[id].folderId);
+          set({ treeSelection: { kind: "note", id } });
         },
 
         go(place) {
@@ -403,6 +513,7 @@ export const useVault = create<VaultState>()(
         async openByTitle(title, fromNoteId) {
           const existing = buildTitleIndex(Object.values(get().notes)).get(titleKey(title));
           if (existing) return get().openNote(existing.id);
+          if (!get().canWrite) return get().toast(`There is no note named “${title}” in this vault yet`);
           const folderId = fromNoteId ? (get().notes[fromNoteId]?.folderId ?? null) : null;
           await get().createNote({ title, folderId, focus: "editor" });
         },
@@ -427,6 +538,7 @@ export const useVault = create<VaultState>()(
           if (view === "board") return s.activeBoardId ? s.go(boardPlace(s.activeBoardId)) : set({ view: "today" });
           s.go(view);
         },
+        select: (treeSelection) => set({ treeSelection }),
         toggleFolder: (id, open) => set((s) => ({ expanded: { ...s.expanded, [id]: open ?? !s.expanded[id] } })),
         collapseAll: () => set({ expanded: {} }),
         setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
@@ -451,7 +563,9 @@ export const useVault = create<VaultState>()(
     {
       name: "ink-layout",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      // Each person has a layout in each vault: openLayout loads it once both are known
+      skipHydration: true,
+      storage: createJSONStorage(() => scopedStorage),
       partialize: (s) => ({
         activeNoteId: s.activeNoteId,
         activeBoardId: s.activeBoardId,
@@ -479,8 +593,13 @@ function startingPlace(view: MainView, noteId: string | null, boardId: string | 
   return { view, history: [place], historyIndex: 0 };
 }
 
-/** The folder new notes go into: the one holding the open note. */
+/**
+ * The folder new notes and folders go into, as in a code editor: the folder chosen in the tree, or the folder of the
+ * note chosen there (opening a note chooses it). With nothing chosen, the root of the vault.
+ */
 export function currentFolderId(): string | null {
-  const s = useVault.getState();
-  return s.activeNoteId ? (s.notes[s.activeNoteId]?.folderId ?? null) : null;
+  const { treeSelection: sel, folders, notes } = useVault.getState();
+  if (!sel) return null;
+  if (sel.kind === "folder") return folders[sel.id] ? sel.id : null;
+  return notes[sel.id]?.folderId ?? null;
 }

@@ -5,7 +5,7 @@ Everyone needs an account to use Ink. There are two ways to sign in, and an Ink 
 - **Passwords kept by Ink.** The first account is the admin, who adds everyone else. Nobody can sign themselves up.
 - **Single sign-on (SSO)** with any OpenID Connect provider: Authentik, Keycloak, Authelia, Pocket ID and others. The provider keeps the accounts and decides who gets in; Ink creates an account the first time someone signs in through it. There is no password screen in Ink.
 
-For now everyone with an account sees and edits the same notes.
+Each account has vaults of its own and the ones others share with it ([what a vault is](../README.md#what-it-does)). Being an admin is about accounts, not notes: an admin sees only the vaults they are a member of.
 
 ## The first start
 
@@ -115,9 +115,11 @@ docker compose exec ink /ink user password NAME        # sets it, and signs the 
 docker compose exec ink /ink user admin NAME on        # or off
 docker compose exec ink /ink user disable NAME         # or enable
 docker compose exec ink /ink auth show                 # how people sign in, and where that is set
+docker compose exec ink /ink vault list                # every vault, its owners and members
+docker compose exec ink /ink vault owner VAULT NAME    # make someone an owner of a vault again
 ```
 
-None of them can remove the last admin who can sign in.
+None of them can remove the last admin who can sign in. `ink vault owner` is for a vault whose only owner can no longer sign in: someone disabled, or gone from the SSO provider. Deleting an account does that by itself, handing its vaults to another member.
 
 ## When something goes wrong
 
