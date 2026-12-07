@@ -46,6 +46,7 @@ import {
   deleteLabel,
 } from "../stores/planner";
 import { useSession } from "../stores/session";
+import { Avatar } from "./People";
 import { mayCreateIn, useVault } from "../stores/vault";
 
 const DRAG_STORY = "application/x-ink-story";
@@ -63,11 +64,15 @@ export function BoardView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [openEpicId, setOpenEpicId] = useState<string | null>(null);
   const [epicFilter, setEpicFilter] = useState<string | null>(null);
+  // On a board of the tree: only the stories given to the person
+  const [mine, setMine] = useState(false);
+  const me = useSession((s) => s.info?.user?.id);
 
   // Another board starts with nothing open. Before the next effect: with the board already loaded, both run at once,
   // and the story asked for must win
   useEffect(() => {
     setEpicFilter(null);
+    setMine(false);
     setOpenId(null);
     setOpenEpicId(null);
   }, [boardId]);
@@ -99,8 +104,14 @@ export function BoardView() {
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <BoardHeader detail={data} areas={areas} />
-          <EpicBar detail={data} filter={epicFilter} onFilter={setEpicFilter} onOpenEpic={showEpic} />
-          <Columns detail={data} filter={epicFilter} onOpen={showStory} openId={openId} />
+          <EpicBar detail={data} filter={epicFilter} onFilter={setEpicFilter} onOpenEpic={showEpic} mine={mine} onMine={setMine} />
+          <Columns
+            detail={data}
+            filter={epicFilter}
+            shows={(s) => (!epicFilter || s.epicId === epicFilter) && (!mine || s.assigneeId === me)}
+            onOpen={showStory}
+            openId={openId}
+          />
         </div>
         {open && <StoryPanel key={open.id} story={open} detail={data} onClose={() => setOpenId(null)} />}
         {openEpic && <EpicPanel key={openEpic.id} epic={openEpic} detail={data} onOpenStory={showStory} onClose={() => setOpenEpicId(null)} />}
@@ -248,7 +259,15 @@ function MoveBoardDialog({ board, onClose }: { board: Board; onClose: () => void
 }
 
 /** Each epic's progress counts the stories in done columns. */
-function EpicBar({ detail, filter, onFilter, onOpenEpic }: { detail: BoardDetail; filter: string | null; onFilter: (id: string | null) => void; onOpenEpic: (id: string) => void }) {
+function EpicBar(props: {
+  detail: BoardDetail;
+  filter: string | null;
+  onFilter: (id: string | null) => void;
+  onOpenEpic: (id: string) => void;
+  mine: boolean;
+  onMine: (on: boolean) => void;
+}) {
+  const { detail, filter, onFilter, onOpenEpic, mine, onMine } = props;
   const [dialog, setDialog] = useState<"new" | null>(null);
   const editable = useEditable();
   return (
@@ -297,6 +316,14 @@ function EpicBar({ detail, filter, onFilter, onOpenEpic }: { detail: BoardDetail
           </button>
         </>
       )}
+      {detail.board.place === "tree" && (
+        <>
+          <span className="flex-1" />
+          <button type="button" aria-pressed={mine} className={cx(ui.quiet, "h-7 py-0 text-muted aria-pressed:bg-hover aria-pressed:text-fg")} onClick={() => onMine(!mine)}>
+            <User className="size-3.5" /> Mine
+          </button>
+        </>
+      )}
       {dialog && <EpicDialog boardId={detail.board.id} used={detail.epics.map((e) => e.color)} onClose={() => setDialog(null)} />}
     </div>
   );
@@ -335,7 +362,9 @@ function EpicDialog({ boardId, used, onClose }: { boardId: string; used: string[
   );
 }
 
-function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filter: string | null; onOpen: (id: string) => void; openId: string | null }) {
+/** filter is the epic new stories go into; shows, which stories are on screen. */
+function Columns(props: { detail: BoardDetail; filter: string | null; shows: (s: Story) => boolean; onOpen: (id: string) => void; openId: string | null }) {
+  const { detail, filter, shows, onOpen, openId } = props;
   const [addingColumn, setAddingColumn] = useState(false);
   const [drop, setDrop] = useState<{ columnId: string; index: number } | null>(null);
   const editable = useEditable();
@@ -363,7 +392,7 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
     if (!story) return;
     e.preventDefault();
     const others = (byColumn.get(column.id) ?? []).filter((s) => s.id !== id);
-    const shown = filter ? others.filter((s) => s.epicId === filter) : others;
+    const shown = others.filter(shows);
     const index = indexAt(e);
     // Neighbours among the cards on screen, so a drop between two cards lands between them
     const before = shown[index - 1];
@@ -377,7 +406,7 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
     <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-8 pt-4 pb-6">
       {detail.columns.map((column, ci) => {
         const all = byColumn.get(column.id) ?? [];
-        const stories = filter ? all.filter((s) => s.epicId === filter) : all;
+        const stories = all.filter(shows);
         const doneColumn = column.category === "done";
         return (
           <section
@@ -502,6 +531,7 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
   const labels = story.labelIds.map((id) => detail.labels.find((l) => l.id === id)).filter((l) => !!l);
   const waits = done ? [] : waitingFor(story, detail);
   const editable = useEditable();
+  const assignee = story.assigneeId ? detail.people.find((p) => p.id === story.assigneeId) : undefined;
   return (
     <button
       type="button"
@@ -520,6 +550,11 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
       <span className="flex items-start gap-2">
         <kind.icon className={cx("mt-0.5 size-3.5 shrink-0", kind.className)} aria-label={kind.label} />
         <span className={cx("text-[14px] leading-snug", done ? "text-muted line-through decoration-faint" : "text-fg")}>{story.title}</span>
+        {assignee && (
+          <span className="ml-auto" title={`For ${assignee.displayName || assignee.username}`} aria-label={`For ${assignee.displayName || assignee.username}`}>
+            <Avatar user={assignee} size={20} />
+          </span>
+        )}
       </span>
       {labels.length > 0 && (
         <span className="flex flex-wrap gap-1">
@@ -641,6 +676,19 @@ function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDet
                 </option>
               ))}
             </select>
+            {detail.board.place === "tree" && (
+              <>
+                <span className="text-muted">For</span>
+                <select aria-label="Who it is for" className={ui.textField} value={story.assigneeId ?? ""} onChange={(e) => void updateStory(story, { assigneeId: e.target.value || null })}>
+                  <option value="">Nobody</option>
+                  {detail.people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.displayName || p.username}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             <span className="text-muted">Due</span>
             <div className="flex items-center gap-1">
               <input type="date" className={ui.textField} value={story.dueOn ?? ""} onChange={(e) => void updateStory(story, { dueOn: e.target.value || null })} />

@@ -365,6 +365,7 @@ type updateStoryRequest struct {
 	EpicID      optional[*string] `json:"epicId"`
 	DueOn       optional[*string] `json:"dueOn"`
 	Position    *float64          `json:"position"`
+	AssigneeID  optional[*string] `json:"assigneeId"`
 }
 
 func (h *handlers) boards(c *gin.Context) {
@@ -509,7 +510,7 @@ func (h *handlers) createStory(c *gin.Context) {
 
 func (h *handlers) updateStory(c *gin.Context) {
 	var req updateStoryRequest
-	if !bind(c, &req) || !validOptionalID(c, req.ColumnID, req.EpicID.Value) {
+	if !bind(c, &req) || !validOptionalID(c, req.ColumnID, req.EpicID.Value, req.AssigneeID.Value) {
 		return
 	}
 	for _, list := range []*[]string{req.LabelIDs, req.BlockedBy} {
@@ -524,8 +525,15 @@ func (h *handlers) updateStory(c *gin.Context) {
 	story, err := h.store.UpdateStory(c.Request.Context(), scopeOf(c), c.Param("id"), store.StoryPatch{
 		Title: req.Title, Description: req.Description, ColumnID: req.ColumnID, Today: req.Today,
 		EpicID: toOptional(req.EpicID), DueOn: toOptional(req.DueOn), Position: req.Position,
-		Kind: req.Kind, LabelIDs: req.LabelIDs, BlockedBy: req.BlockedBy,
+		Kind: req.Kind, LabelIDs: req.LabelIDs, BlockedBy: req.BlockedBy, AssigneeID: toOptional(req.AssigneeID),
 	})
+	// Whoever is given a story hears of it, unless they gave it to themselves
+	if who := req.AssigneeID.Value; err == nil && who != nil && *who != userOf(c).ID {
+		h.notify(c.Request.Context(), store.NewNotification{
+			UserID: *who, Kind: "assign", VaultID: scopeOf(c).VaultID, ActorID: userOf(c).ID,
+			Title: story.Title, Detail: pageOf(c).Name, Target: "story:" + story.BoardID + ":" + story.ID,
+		})
+	}
 	respond(c, http.StatusOK, story, err)
 }
 

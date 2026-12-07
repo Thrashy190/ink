@@ -91,7 +91,7 @@ function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }
             </button>
           </li>
         ))}
-        {list.length === 0 && <li className="px-3 py-6 text-center text-[13.5px] text-muted">Nothing yet. You hear here when someone mentions you, adds you to a vault or shares something with you.</li>}
+        {list.length === 0 && <li className="px-3 py-6 text-center text-[13.5px] text-muted">Nothing yet. You hear here when someone mentions you, adds you to a vault, shares something with you or gives you a story.</li>}
       </ul>
     </div>,
     document.body,

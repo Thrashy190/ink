@@ -47,6 +47,9 @@ export const useNotifications = create<NotificationsState>()((set, get) => ({
       if (!useVaults.getState().list.some((v) => v.id === n.vaultId)) return useVault.getState().toast("You are no longer in that vault");
       await useVaults.getState().open(n.vaultId);
     }
+    // A story given to the person: its board, with the story open
+    const [kind, boardId, storyId] = n.target.split(":");
+    if (kind === "story" && boardId && storyId) return useVault.getState().openStory(boardId, storyId);
     if (!n.noteId) return;
     const vault = useVault.getState();
     if (vault.notes[n.noteId]) vault.openNote(n.noteId);
@@ -67,6 +70,8 @@ export function describe(n: Notification): string {
       return `${who} made you ${role} of ${n.vaultName}`;
     case "share":
       return `${who} shared “${n.title}” with you to ${n.detail === "editor" ? "edit" : "read"}`;
+    case "assign":
+      return `${who} gave you “${n.title}” on ${n.detail}`;
   }
 }
 

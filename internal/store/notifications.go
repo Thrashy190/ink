@@ -18,6 +18,7 @@ type Notification struct {
 	NoteID    *string    `json:"noteId"`
 	Title     string     `json:"title"`
 	Detail    string     `json:"detail"`
+	Target    string     `json:"target"`
 	Actor     *Person    `json:"actor"`
 	CreatedAt time.Time  `json:"createdAt"`
 	ReadAt    *time.Time `json:"readAt"`
@@ -31,18 +32,20 @@ type NewNotification struct {
 	ActorID string
 	Title   string
 	Detail  string
+	// Target is what opening it shows besides a note: "story:<board>:<story>"
+	Target string
 }
 
 // keepNotifications is how many a person keeps: older ones go when new ones come.
 const keepNotifications = 200
 
 const notificationColumns = `n.id::text, n.kind, n.vault_id::text, COALESCE(v.name, ''), n.note_id::text, n.title, n.detail,
-	a.id::text, a.username, a.display_name, n.created_at, n.read_at`
+	a.id::text, a.username, a.display_name, n.created_at, n.read_at, n.target`
 
 func scanNotification(row pgx.Row) (Notification, error) {
 	var n Notification
 	var actorID, username, displayName *string
-	err := row.Scan(&n.ID, &n.Kind, &n.VaultID, &n.VaultName, &n.NoteID, &n.Title, &n.Detail, &actorID, &username, &displayName, &n.CreatedAt, &n.ReadAt)
+	err := row.Scan(&n.ID, &n.Kind, &n.VaultID, &n.VaultName, &n.NoteID, &n.Title, &n.Detail, &actorID, &username, &displayName, &n.CreatedAt, &n.ReadAt, &n.Target)
 	if actorID != nil {
 		n.Actor = &Person{ID: *actorID, Username: *username, DisplayName: *displayName}
 	}
@@ -63,8 +66,8 @@ func (s *Store) Notify(ctx context.Context, in NewNotification) (Notification, e
 	if in.ActorID != "" {
 		actor = &in.ActorID
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO notifications (id, user_id, kind, vault_id, note_id, actor_id, title, detail)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, in.UserID, in.Kind, in.VaultID, in.NoteID, actor, truncate(in.Title, 200), in.Detail); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO notifications (id, user_id, kind, vault_id, note_id, actor_id, title, detail, target)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, in.UserID, in.Kind, in.VaultID, in.NoteID, actor, truncate(in.Title, 200), in.Detail, in.Target); err != nil {
 		return Notification{}, mapErr(err, "", "")
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM notifications WHERE user_id = $1 AND id NOT IN

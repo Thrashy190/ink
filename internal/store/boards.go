@@ -54,11 +54,13 @@ type Story struct {
 	// Kind is "story", "task" or "bug"
 	Kind string `json:"kind"`
 	// LabelIDs are the board's labels on the story; BlockedBy, the stories of the board it waits for
-	LabelIDs  []string  `json:"labelIds"`
-	BlockedBy []string  `json:"blockedBy"`
-	Items     []Item    `json:"items"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	LabelIDs  []string `json:"labelIds"`
+	BlockedBy []string `json:"blockedBy"`
+	Items     []Item   `json:"items"`
+	// AssigneeID is who the story is for, on a board of the tree
+	AssigneeID *string   `json:"assigneeId"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 // BoardDetail is everything a board's page shows.
@@ -68,6 +70,8 @@ type BoardDetail struct {
 	Epics   []Epic   `json:"epics"`
 	Labels  []Label  `json:"labels"`
 	Stories []Story  `json:"stories"`
+	// People are those a story of a board of the tree can be assigned to (BoardPeople); none for one's own board
+	People []Person `json:"people"`
 }
 
 // Label tells some of a board's cards apart: frontend, backend, home…
@@ -129,6 +133,8 @@ type StoryPatch struct {
 	// LabelIDs and BlockedBy replace the story's labels and what it waits for, when set
 	LabelIDs  *[]string
 	BlockedBy *[]string
+	// AssigneeID gives the story to someone who reaches its board of the tree, or to nobody
+	AssigneeID Optional[string]
 }
 
 type NewEpic struct {
@@ -158,7 +164,7 @@ const (
 	boardColumns  = `id::text, name, area_id::text, place, folder_id::text, owner_id::text, created_at, updated_at`
 	columnColumns = `id::text, board_id::text, name, position, category`
 	epicColumns   = `id::text, board_id::text, title, color, description`
-	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, kind, created_at, updated_at`
+	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, kind, created_at, updated_at, assignee_id::text`
 	labelColumns  = `id::text, board_id::text, name, color`
 )
 
@@ -182,7 +188,7 @@ func scanEpic(row pgx.Row) (Epic, error) {
 
 func scanStory(row pgx.Row) (Story, error) {
 	var s Story
-	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.Kind, &s.CreatedAt, &s.UpdatedAt)
+	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.Kind, &s.CreatedAt, &s.UpdatedAt, &s.AssigneeID)
 	s.Items, s.LabelIDs, s.BlockedBy = []Item{}, []string{}, []string{}
 	return s, err
 }
@@ -206,6 +212,9 @@ func (s *Store) Board(ctx context.Context, sc Scope, id string) (BoardDetail, er
 	var err error
 	if d.Board, err = scanBoard(s.pool.QueryRow(ctx, selectRow("boards", pageBoard, boardColumns), id, sc.VaultID, sc.UserID)); err != nil {
 		return d, orNotFound(err, "board")
+	}
+	if d.People, err = s.BoardPeople(ctx, sc, d.Board); err != nil {
+		return d, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+columnColumns+` FROM board_columns WHERE board_id = $1 ORDER BY position`, id)
 	if err != nil {
@@ -530,6 +539,20 @@ func (s *Store) UpdateStory(ctx context.Context, sc Scope, id string, patch Stor
 		return Story{}, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if patch.AssigneeID.Set {
+		if who := patch.AssigneeID.Value; who != nil {
+			// Only to someone who reaches the story's board of the tree
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT b.place = 'tree' AND EXISTS (`+reachesBoard+`)
+				FROM stories st JOIN boards b ON b.id = st.board_id WHERE st.id = $1 AND b.vault_id = $2`, id, sc.VaultID, *who).Scan(&ok); err != nil {
+				return Story{}, orNotFound(err, "story")
+			}
+			if !ok {
+				return Story{}, invalid("only someone who can see the board, on a board of the notes tree, can be given a story")
+			}
+		}
+		u.set("assignee_id", patch.AssigneeID.Value)
+	}
 	var st Story
 	if u.empty() {
 		st, err = scanStory(tx.QueryRow(ctx, selectRow("stories", boardRow, storyColumns)+" FOR UPDATE", id, sc.VaultID, sc.UserID))
@@ -687,9 +710,11 @@ func (s *Store) TodayStories(ctx context.Context, sc Scope, day string) ([]DueSt
 	}
 	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.column_id::text, s.epic_id::text, s.title,
 			s.description, s.due_on::text, s.position, s.done_on::text, s.kind, s.created_at, s.updated_at, b.name,
-			(SELECT d.id::text FROM board_columns d WHERE d.board_id = b.id AND d.category = 'done' ORDER BY d.position LIMIT 1)
+			(SELECT d.id::text FROM board_columns d WHERE d.board_id = b.id AND d.category = 'done' ORDER BY d.position LIMIT 1),
+			s.assignee_id::text
 		FROM stories s JOIN boards b ON b.id = s.board_id JOIN board_columns c ON c.id = s.column_id
-		WHERE b.vault_id = $1 AND b.owner_id = $2 AND c.category <> 'done'
+		WHERE b.vault_id = $1 AND c.category <> 'done'
+		  AND ((b.place = 'personal' AND b.owner_id = $2) OR (b.place = 'tree' AND s.assignee_id = $2))
 		  AND (c.category = 'doing' OR s.due_on <= $3::date)
 		ORDER BY s.due_on NULLS LAST, b.name, s.position`, sc.VaultID, sc.UserID, day)
 	if err != nil {
@@ -698,7 +723,7 @@ func (s *Store) TodayStories(ctx context.Context, sc Scope, day string) ([]DueSt
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (DueStory, error) {
 		var d DueStory
 		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
-			&d.DoneOn, &d.Kind, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.DoneColumnID)
+			&d.DoneOn, &d.Kind, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.DoneColumnID, &d.AssigneeID)
 		d.Items, d.LabelIDs, d.BlockedBy = []Item{}, []string{}, []string{}
 		return d, err
 	})
@@ -733,7 +758,7 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string, folde
 	}
 	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.column_id::text, s.epic_id::text, s.title,
 			s.description, s.due_on::text, s.position, s.done_on::text, s.created_at, s.updated_at, b.name,
-			(SELECT c.category = 'done' FROM board_columns c WHERE c.id = s.column_id)
+			(SELECT c.category = 'done' FROM board_columns c WHERE c.id = s.column_id), s.assignee_id::text
 		FROM stories s JOIN boards b ON b.id = s.board_id
 		WHERE b.vault_id = $3 AND s.due_on BETWEEN $1::date AND $2::date
 		  AND ((b.place = 'personal' AND b.owner_id = $4) OR (b.place = 'tree' AND ($5::uuid[] IS NULL OR b.folder_id = ANY($5::uuid[]))))
@@ -744,8 +769,40 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string, folde
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (DueStory, error) {
 		var d DueStory
 		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
-			&d.DoneOn, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.Done)
+			&d.DoneOn, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.Done, &d.AssigneeID)
 		d.Items, d.LabelIDs, d.BlockedBy, d.Kind = []Item{}, []string{}, []string{}, "story"
 		return d, err
+	})
+}
+
+// reachesBoard is true when the person $3 reaches the board b, a page of the tree: a member of its vault, or someone
+// it was shared with through its folder or one above it.
+const reachesBoard = `SELECT 1 FROM users u WHERE u.id = $3 AND NOT u.disabled AND (
+	EXISTS (SELECT 1 FROM vault_members m WHERE m.vault_id = b.vault_id AND m.user_id = u.id)
+	OR EXISTS (WITH RECURSIVE up AS (
+			SELECT f.id, f.parent_id FROM folders f WHERE f.id = b.folder_id
+			UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+		SELECT 1 FROM shares sh WHERE sh.vault_id = b.vault_id AND sh.user_id = u.id AND sh.folder_id IN (SELECT id FROM up)))`
+
+// BoardPeople lists who can be given the stories of a board of the tree: the vault's members, and those it was
+// shared with through its folder or one above it. One's own board has nobody else.
+func (s *Store) BoardPeople(ctx context.Context, sc Scope, b Board) ([]Person, error) {
+	if b.Place != "tree" {
+		return []Person{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `WITH RECURSIVE up AS (
+			SELECT f.id, f.parent_id FROM folders f WHERE f.id = $2 AND f.vault_id = $1
+			UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+		SELECT u.id::text, u.username, u.display_name FROM users u WHERE NOT u.disabled AND (
+			u.id IN (SELECT user_id FROM vault_members WHERE vault_id = $1)
+			OR u.id IN (SELECT user_id FROM shares WHERE vault_id = $1 AND folder_id IN (SELECT id FROM up)))
+		ORDER BY lower(COALESCE(NULLIF(u.display_name, ''), u.username))`, sc.VaultID, b.FolderID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Person, error) {
+		var p Person
+		err := r.Scan(&p.ID, &p.Username, &p.DisplayName)
+		return p, err
 	})
 }

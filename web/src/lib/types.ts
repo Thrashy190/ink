@@ -16,12 +16,14 @@ export interface GuestAccess {
  * the role), or a folder or note shared with them (detail: the role). title is the note's or folder's, as it was then. */
 export interface Notification {
   id: string;
-  kind: "mention" | "member" | "role" | "share";
+  kind: "mention" | "member" | "role" | "share" | "assign";
   vaultId: string | null;
   vaultName: string;
   noteId: string | null;
   title: string;
   detail: string;
+  /** What opening it shows besides a note: "story:<board>:<story>". */
+  target: string;
   actor: Person | null;
   createdAt: string;
   readAt: string | null;
@@ -328,6 +330,8 @@ export interface Story {
   /** The stories of the board it waits for. */
   blockedBy: string[];
   items: ChecklistItem[];
+  /** Who it is for, on a board of the tree. */
+  assigneeId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -348,6 +352,8 @@ export interface BoardDetail {
   epics: Epic[];
   labels: Label[];
   stories: Story[];
+  /** Who its stories can be given to: on a board of the tree, everyone who reaches it. */
+  people: Person[];
 }
 
 /** What each person chooses for themselves, in every vault. */

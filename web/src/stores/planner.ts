@@ -257,6 +257,7 @@ export function addStory(boardId: string, input: Pick<Story, "columnId" | "title
     labelIds: [],
     blockedBy: [],
     items: [],
+    assigneeId: null,
     position: Date.now(),
     createdAt: now,
     updatedAt: now,

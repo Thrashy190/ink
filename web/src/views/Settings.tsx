@@ -36,7 +36,7 @@ export function SettingsView() {
 
         <Section title="Just for you" note="Kept with your account, in every vault.">
           <Check
-            label="Show in Today the stories in progress or due on your boards"
+            label="Show in Today the stories in progress or due on your boards, and those given to you"
             checked={storiesInToday}
             onChange={(v) => void useMe.getState().set({ storiesInToday: v })}
           />

@@ -69,6 +69,44 @@ func TestPages(t *testing.T) {
 		}
 	}
 
+	// A story of the page is given to someone who reaches it, who hears of it and sees it in Today
+	stranger := k.addUser("zed", "a stranger's battery", false)
+	today := "2026-12-07"
+	var story store.Story
+	k.call(ada, "POST", v+"/boards/"+page.ID+"/stories", map[string]any{"columnId": detail.Columns[0].ID, "title": "Write the guide", "dueOn": today}, &story)
+	if code := k.call(ada, "PATCH", v+"/stories/"+story.ID, map[string]any{"assigneeId": guest.ID}, &story); code != http.StatusOK || story.AssigneeID == nil {
+		t.Fatalf("giving the story to the guest: %d %+v", code, story)
+	}
+	var heard notificationList
+	k.call(gb, "GET", "/api/notifications", nil, &heard)
+	if len(heard.Notifications) == 0 || heard.Notifications[0].Kind != "assign" || heard.Notifications[0].Target != "story:"+page.ID+":"+story.ID {
+		t.Errorf("the guest's notifications: %+v", heard.Notifications)
+	}
+	var due []store.DueStory
+	k.call(gb, "GET", v+"/stories/today?day="+today, nil, &due)
+	if len(due) != 1 || due[0].ID != story.ID {
+		t.Errorf("the guest's stories in Today: %+v", due)
+	}
+	k.call(ada, "GET", v+"/stories/today?day="+today, nil, &due)
+	if len(due) != 0 {
+		t.Errorf("ada's stories in Today: %d, want none of the page's but hers", len(due))
+	}
+	if code := k.call(ada, "PATCH", v+"/stories/"+story.ID, map[string]any{"assigneeId": stranger.ID}, nil); code != http.StatusBadRequest {
+		t.Errorf("giving the story to someone outside the vault: %d, want 400", code)
+	}
+	var people store.BoardDetail
+	k.call(rb, "GET", v+"/boards/"+page.ID, nil, &people)
+	if len(people.People) != 3 {
+		t.Errorf("the people of the page: %+v, want ada, ralph and gus", people.People)
+	}
+	var own store.BoardDetail
+	k.call(ada, "GET", v+"/boards/"+mine.ID, nil, &own)
+	var mineStory store.Story
+	k.call(ada, "POST", v+"/boards/"+mine.ID+"/stories", map[string]any{"columnId": own.Columns[0].ID, "title": "Groceries"}, &mineStory)
+	if code := k.call(ada, "PATCH", v+"/stories/"+mineStory.ID, map[string]any{"assigneeId": reader.ID}, nil); code != http.StatusBadRequest {
+		t.Errorf("giving a story of one's own board to someone: %d, want 400", code)
+	}
+
 	// A calendar page: its events are for everyone who reaches it, beside each person's own
 	var cal store.Calendar
 	if code := k.call(ada, "POST", v+"/calendars", map[string]any{"name": "Team days", "color": "#4aaeaf", "folderId": shared.ID}, &cal); code != http.StatusCreated {

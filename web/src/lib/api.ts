@@ -292,6 +292,8 @@ export interface StoryPatch {
   epicId?: string | null;
   dueOn?: Day | null;
   position?: number;
+  /** Who it is for, on a board of the tree; null: nobody. */
+  assigneeId?: string | null;
 }
 
 /** Search snippets mark matches with these private-use characters (see internal/store/search.go). */

@@ -5,11 +5,11 @@ import type { Day, DueStory } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { completeStory, useTodayStories } from "../stores/planner";
 import { useMe } from "../stores/me";
-import { useVault } from "../stores/vault";
+import { mayChangePage, useVault } from "../stores/vault";
 import { Checklist, stepCount } from "./Checklist";
 
-/** The stories in progress or due on the person's boards, when they want them in Today (Settings). Checking one off
- * moves it to its board's done column. */
+/** The stories in progress or due on the person's boards and those given to them on boards of the tree, when they
+ * want them in Today (Settings). Checking one off moves it to its board's done column. */
 export function TodayStories({ day, now }: { day: Day; now: Day }) {
   const wanted = useMe((s) => s.settings.storiesInToday);
   const stories = useTodayStories(day, wanted && day === now).data ?? [];
@@ -32,10 +32,12 @@ function StoryRow({ story, day }: { story: DueStory; day: Day }) {
   const [open, setOpen] = useState(false);
   const steps = stepCount(story.items, false, day);
   const late = story.dueOn !== null && story.dueOn < day;
+  // A board of the tree the person may only read: the story is theirs to see, not to move
+  const canMove = useVault((s) => !s.boardPages[story.boardId] || mayChangePage("board", story.boardId, s));
   return (
     <div>
       <div className="group flex min-h-8 items-center gap-2.5 rounded-md px-2 transition-colors hover:bg-hover">
-        <button type="button" role="checkbox" aria-checked={false} aria-label={`Mark “${story.title}” as done`} className={ui.check} disabled={!story.doneColumnId} onClick={() => void completeStory(story)}>
+        <button type="button" role="checkbox" aria-checked={false} aria-label={`Mark “${story.title}” as done`} className={ui.check} disabled={!story.doneColumnId || !canMove} onClick={() => void completeStory(story)}>
           <Check weight="bold" className="size-2.5 opacity-0" />
         </button>
         <button type="button" className="min-w-0 flex-1 truncate py-1 text-left text-[14.5px] text-fg" onClick={() => useVault.getState().openStory(story.boardId, story.id)}>
