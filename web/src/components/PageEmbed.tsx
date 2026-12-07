@@ -8,7 +8,7 @@ import { cx, ui } from "../lib/ui";
 import { useClock } from "../stores/me";
 import { isDone, useBoard, useEvents } from "../stores/planner";
 import { mayChangePage, useVault } from "../stores/vault";
-import { KINDS } from "../views/Board";
+import { KINDS } from "../views/boardParts";
 import { DiagramCanvas, DiagramEditorDialog, diagramQuery } from "../views/Diagram";
 import { eventsOn } from "./Agenda";
 

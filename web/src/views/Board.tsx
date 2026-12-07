@@ -1,27 +1,12 @@
-import {
-  BookmarkSimple,
-  Bug,
-  CalendarBlank,
-  CheckSquare,
-  CheckSquareOffset,
-  DotsThree,
-  FolderSimple,
-  HourglassMedium,
-  type Icon,
-  Plus,
-  Rows,
-  Trash,
-  User,
-  X,
-} from "@phosphor-icons/react";
-import { createContext, type DragEvent, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { CalendarBlank, CheckSquare, DotsThree, FolderSimple, HourglassMedium, Plus, Rows, Trash, User, X } from "@phosphor-icons/react";
+import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ContextMenu, type MenuState } from "../components/ContextMenu";
-import { Checklist, stepCount } from "../components/Checklist";
+import { stepCount } from "../components/Checklist";
 import { ColorPicker, EditableText, Field, Modal, QuickAdd } from "../components/forms";
 import { IconButton } from "../components/ui";
 import { relativeDay, today as todayOf } from "../lib/dates";
 import { folderPath } from "../lib/folders";
-import type { Area, Board, BoardColumn, BoardDetail, ColumnCategory, Epic, Story, StoryKind } from "../lib/types";
+import type { Area, Board, BoardColumn, BoardDetail, ColumnCategory, Story } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import {
   addColumn,
@@ -29,41 +14,35 @@ import {
   addStory,
   AREA_COLORS,
   between,
+  cardKey,
   deleteBoard,
   deleteColumn,
-  deleteEpic,
-  deleteStory,
+  isDone,
   moveColumn,
   renameColumn,
+  setColumnCategory,
   updateBoard,
-  updateEpic,
   updateStory,
-  cardKey,
   useAreas,
   useBoard,
-  isDone,
-  setColumnCategory,
-  addLabel,
-  deleteLabel,
 } from "../stores/planner";
 import { useSession } from "../stores/session";
 import { Avatar } from "./People";
 import { mayCreateIn, useVault } from "../stores/vault";
+import { CardDialog, type OpenCard } from "./BoardCard";
+import { Editable, KINDS, useEditable, waitingFor } from "./boardParts";
 
 const DRAG_STORY = "application/x-ink-story";
 
-/** Whether the open board can be changed: always one's own; a page of the tree, by whoever may edit its folder. */
-const Editable = createContext(true);
-const useEditable = () => useContext(Editable);
-
-/** A kanban board: epics on top, columns of stories below, and the open story on the right. */
+/** A kanban board: epics on top, columns of stories below, and the card opened over them. */
 export function BoardView() {
   const boardId = useVault((s) => s.activeBoardId);
   const { data, isLoading, error } = useBoard(boardId);
   const areas = useAreas().data ?? [];
   const focusStoryId = useVault((s) => s.focusStoryId);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [openEpicId, setOpenEpicId] = useState<string | null>(null);
+  // The card open over the board: a story, or an epic's page
+  const [card, setCard] = useState<OpenCard | null>(null);
+  const close = useCallback(() => setCard(null), []);
   const [epicFilter, setEpicFilter] = useState<string | null>(null);
   // On a board of the tree: only the stories given to the person
   const [mine, setMine] = useState(false);
@@ -74,13 +53,12 @@ export function BoardView() {
   useEffect(() => {
     setEpicFilter(null);
     setMine(false);
-    setOpenId(null);
-    setOpenEpicId(null);
+    setCard(null);
   }, [boardId]);
   // Arriving from Today, the calendar or a note with a story to show
   useEffect(() => {
     if (focusStoryId && data?.stories.some((s) => s.id === focusStoryId)) {
-      setOpenId(focusStoryId);
+      setCard({ story: focusStoryId });
       useVault.setState({ focusStoryId: null });
     }
   }, [focusStoryId, data]);
@@ -88,34 +66,24 @@ export function BoardView() {
   const editable = useVault((s) => !data || data.board.place !== "tree" || mayCreateIn(data.board.folderId, s));
   if (isLoading) return <div className="flex-1" />;
   if (error || !data) return <p className="p-8 text-[14px] text-muted">This board can't be loaded. It may have been deleted.</p>;
-  const open = data.stories.find((s) => s.id === openId);
-  const openEpic = data.epics.find((e) => e.id === openEpicId);
-  // One panel at a time: a story, or an epic's page
-  const showStory = (id: string | null) => {
-    setOpenEpicId(null);
-    setOpenId(id);
-  };
-  const showEpic = (id: string | null) => {
-    setOpenId(null);
-    setOpenEpicId(id);
-  };
+  const openId = card && "story" in card ? card.story : null;
 
   return (
     <Editable.Provider value={editable}>
-      <div className="flex min-h-0 flex-1">
+      {/* relative: a card shown as large as the board covers this */}
+      <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <BoardHeader detail={data} areas={areas} />
-          <EpicBar detail={data} filter={epicFilter} onFilter={setEpicFilter} onOpenEpic={showEpic} mine={mine} onMine={setMine} />
+          <EpicBar detail={data} filter={epicFilter} onFilter={setEpicFilter} onOpenEpic={(id) => setCard({ epic: id })} mine={mine} onMine={setMine} />
           <Columns
             detail={data}
             filter={epicFilter}
             shows={(s) => (!epicFilter || s.epicId === epicFilter) && (!mine || s.assigneeId === me)}
-            onOpen={showStory}
+            onOpen={(id) => setCard({ story: id })}
             openId={openId}
           />
         </div>
-        {open && <StoryPanel key={open.id} story={open} detail={data} onClose={() => setOpenId(null)} />}
-        {openEpic && <EpicPanel key={openEpic.id} epic={openEpic} detail={data} onOpenStory={showStory} onClose={() => setOpenEpicId(null)} />}
+        {card && <CardDialog card={card} detail={data} onOpen={setCard} onClose={close} />}
       </div>
     </Editable.Provider>
   );
@@ -565,16 +533,6 @@ function ColumnHeader({ detail, column, index, count }: { detail: BoardDetail; c
   );
 }
 
-export const KINDS: Record<StoryKind, { label: string; icon: Icon; className: string }> = {
-  story: { label: "Story", icon: BookmarkSimple, className: "text-accent" },
-  task: { label: "Task", icon: CheckSquareOffset, className: "text-soft" },
-  bug: { label: "Bug", icon: Bug, className: "text-danger" },
-};
-
-/** The stories a story waits for that are not done yet. */
-const waitingFor = (story: Story, detail: BoardDetail) =>
-  story.blockedBy.map((id) => detail.stories.find((s) => s.id === id)).filter((s): s is Story => !!s && !isDone(s, detail));
-
 function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail: BoardDetail; done: boolean; open: boolean; onOpen: () => void }) {
   const now = todayOf();
   const epic = detail.epics.find((e) => e.id === story.epicId);
@@ -652,296 +610,5 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
         </span>
       }
     </button>
-  );
-}
-
-/** The open story: everything about it, saved as you change it. */
-function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDetail; onClose: () => void }) {
-  const [description, setDescription] = useState(story.description);
-  const editable = useEditable();
-  return (
-    <aside className="flex w-[360px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label="Story">
-      <div className={cx(ui.bar, "border-b border-line pl-4")}>
-        <span className="flex-1 font-mono text-[12.5px] text-muted">{cardKey(detail.board.key, story.number)}</span>
-        {editable && (
-          <IconButton
-            icon={Trash}
-            label="Delete story"
-            onClick={() => {
-              if (!confirm(`Delete “${story.title}”?`)) return;
-              onClose();
-              void deleteStory(story);
-            }}
-          />
-        )}
-        <IconButton icon={X} label="Close" onClick={onClose} />
-      </div>
-      {/* Someone who may only read the board reads the story. The fieldset scrolls inside a div: as the scrolling flex
-          box itself, Chrome squeezed its children, the title down to nothing */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-        <fieldset disabled={!editable} className="flex min-w-0 flex-col gap-4">
-          <textarea
-            defaultValue={story.title}
-            aria-label="Title"
-            rows={1}
-            ref={(el) => {
-              if (el) {
-                el.style.height = "auto";
-                el.style.height = `${el.scrollHeight}px`;
-              }
-            }}
-            onInput={(e) => {
-              e.currentTarget.style.height = "auto";
-              e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
-            }}
-            className="w-full resize-none overflow-hidden bg-transparent font-serif text-[1.45rem] leading-tight font-medium tracking-[-0.01em] text-fg outline-none"
-            onBlur={(e) => {
-              const title = e.target.value.replace(/\s+/g, " ").trim();
-              if (title && title !== story.title) void updateStory(story, { title });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-          />
-          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-[14px]">
-            <span className="text-muted">Type</span>
-            <select className={ui.textField} value={story.kind} onChange={(e) => void updateStory(story, { kind: e.target.value as StoryKind })}>
-              {(Object.keys(KINDS) as StoryKind[]).map((k) => (
-                <option key={k} value={k}>
-                  {KINDS[k].label}
-                </option>
-              ))}
-            </select>
-            <span className="text-muted">Status</span>
-            <select className={ui.textField} value={story.columnId} onChange={(e) => void updateStory(story, { columnId: e.target.value, position: Date.now() })}>
-              {detail.columns.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <span className="text-muted">Epic</span>
-            <select className={ui.textField} value={story.epicId ?? ""} onChange={(e) => void updateStory(story, { epicId: e.target.value || null })}>
-              <option value="">None</option>
-              {detail.epics.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title}
-                </option>
-              ))}
-            </select>
-            {detail.board.place === "tree" && (
-              <>
-                <span className="text-muted">For</span>
-                <select aria-label="Who it is for" className={ui.textField} value={story.assigneeId ?? ""} onChange={(e) => void updateStory(story, { assigneeId: e.target.value || null })}>
-                  <option value="">Nobody</option>
-                  {detail.people.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.displayName || p.username}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-            <span className="text-muted">Due</span>
-            <div className="flex items-center gap-1">
-              <input type="date" className={ui.textField} value={story.dueOn ?? ""} onChange={(e) => void updateStory(story, { dueOn: e.target.value || null })} />
-              {story.dueOn && <IconButton icon={X} label="No due date" onClick={() => void updateStory(story, { dueOn: null })} />}
-            </div>
-          </div>
-          <StoryLabels story={story} detail={detail} />
-          <StoryWaits story={story} detail={detail} />
-          <div className="grid gap-1.5">
-            <span className="text-[13px] text-muted">Steps</span>
-            <Checklist items={story.items} parent={{ storyId: story.id }} day={todayOf()} />
-          </div>
-          <label className={ui.label}>
-            Description
-            <textarea
-              className={cx(ui.textarea, "min-h-48")}
-              value={description}
-              placeholder="What it takes for this story to be done…"
-              onChange={(e) => setDescription(e.target.value)}
-              onBlur={() => description !== story.description && void updateStory(story, { description })}
-            />
-          </label>
-          <p className="text-[13px] text-muted">Created {new Date(story.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}</p>
-        </fieldset>
-      </div>
-    </aside>
-  );
-}
-
-/** The board's labels, each on or off for the story; and a new one. */
-function StoryLabels({ story, detail }: { story: Story; detail: BoardDetail }) {
-  const [adding, setAdding] = useState(false);
-  const boardId = detail.board.id;
-  const toggle = (id: string) => {
-    const on = story.labelIds.includes(id);
-    void updateStory(story, { labelIds: on ? story.labelIds.filter((l) => l !== id) : [...story.labelIds, id] });
-  };
-  return (
-    <div className="grid gap-1.5">
-      <span className="text-[13px] text-muted">Labels</span>
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Labels">
-        {detail.labels.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            aria-pressed={story.labelIds.includes(l.id)}
-            onClick={() => toggle(l.id)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              if (confirm(`Delete the label “${l.name}” from the board?`)) void deleteLabel(boardId, l.id);
-            }}
-            className="flex h-6 items-center gap-1.5 rounded border border-line px-2 text-[12.5px] text-muted transition-colors hover:text-fg aria-pressed:border-line-strong aria-pressed:bg-hover aria-pressed:text-fg"
-          >
-            <span className={ui.dot} style={{ background: l.color }} />
-            {l.name}
-          </button>
-        ))}
-        {adding ? (
-          <QuickAdd
-            autoFocus
-            placeholder="Label name"
-            className="h-6 w-32 text-[13px]"
-            onAdd={async (name) => {
-              setAdding(false);
-              const used = detail.labels.map((l) => l.color);
-              await addLabel(boardId, name, AREA_COLORS.find((c) => !used.includes(c)) ?? AREA_COLORS[detail.labels.length % AREA_COLORS.length]);
-            }}
-            onCancel={() => setAdding(false)}
-          />
-        ) : (
-          <button type="button" className={cx(ui.quiet, "h-6 px-1.5 py-0 text-[12.5px] text-muted")} onClick={() => setAdding(true)}>
-            <Plus className="size-3" /> Label
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** What the story waits for, and what waits for it. */
-function StoryWaits({ story, detail }: { story: Story; detail: BoardDetail }) {
-  const others = detail.stories.filter((s) => s.id !== story.id && !story.blockedBy.includes(s.id));
-  const holdsUp = detail.stories.filter((s) => s.blockedBy.includes(story.id));
-  const titleOf = (id: string) => detail.stories.find((s) => s.id === id)?.title ?? "…";
-  return (
-    <div className="grid gap-1.5">
-      <span className="text-[13px] text-muted">Waits for</span>
-      {story.blockedBy.map((id) => {
-        const s = detail.stories.find((x) => x.id === id);
-        return (
-          <div key={id} className="flex items-center gap-2 text-[14px]">
-            <HourglassMedium className="size-3.5 shrink-0 text-muted" />
-            <span className={cx("min-w-0 flex-1 truncate", s && isDone(s, detail) ? "text-muted line-through" : "text-soft")}>{titleOf(id)}</span>
-            <IconButton icon={X} label={`Stop waiting for “${titleOf(id)}”`} onClick={() => void updateStory(story, { blockedBy: story.blockedBy.filter((b) => b !== id) })} />
-          </div>
-        );
-      })}
-      {others.length > 0 && (
-        <select
-          aria-label="Wait for another story"
-          className={ui.select}
-          value=""
-          onChange={(e) => e.target.value && void updateStory(story, { blockedBy: [...story.blockedBy, e.target.value] })}
-        >
-          <option value="">Wait for a story…</option>
-          {others.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.title}
-            </option>
-          ))}
-        </select>
-      )}
-      {holdsUp.length > 0 && <p className="text-[13px] text-muted">Holds up: {holdsUp.map((s) => s.title).join(", ")}</p>}
-    </div>
-  );
-}
-
-/** An epic's page: what the whole piece of work is about, how far along it is, and its stories, which can be added
- * to from here. */
-function EpicPanel({ epic, detail, onOpenStory, onClose }: { epic: Epic; detail: BoardDetail; onOpenStory: (id: string) => void; onClose: () => void }) {
-  const boardId = detail.board.id;
-  const [description, setDescription] = useState(epic.description);
-  const stories = detail.stories.filter((s) => s.epicId === epic.id).sort((a, b) => a.position - b.position);
-  const done = stories.filter((s) => isDone(s, detail)).length;
-  const first = detail.columns.find((c) => c.category === "todo") ?? detail.columns[0];
-  const columnOf = (s: Story) => detail.columns.find((c) => c.id === s.columnId);
-  const editable = useEditable();
-  return (
-    <aside className="flex w-[400px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label="Epic">
-      <div className={cx(ui.bar, "border-b border-line pl-4")}>
-        <span className={ui.dot} style={{ background: epic.color }} />
-        <span className="flex-1 font-mono text-[12.5px] text-muted">{cardKey(detail.board.key, epic.number)} · Epic</span>
-        {editable && (
-          <IconButton
-            icon={Trash}
-            label="Delete epic"
-            onClick={() => {
-              if (!confirm(`Delete the epic “${epic.title}”? Its stories stay, outside any epic.`)) return;
-              onClose();
-              void deleteEpic(boardId, epic.id);
-            }}
-          />
-        )}
-        <IconButton icon={X} label="Close" onClick={onClose} />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        {editable ? (
-          <>
-            <EditableText value={epic.title} label="the epic" className="font-serif text-[1.45rem] leading-tight font-medium text-fg" onSave={(title) => void updateEpic(boardId, epic.id, { title })} />
-            <ColorPicker colors={AREA_COLORS} value={epic.color} onChange={(color) => void updateEpic(boardId, epic.id, { color })} />
-          </>
-        ) : (
-          <h2 className="font-serif text-[1.45rem] leading-tight font-medium text-fg">{epic.title}</h2>
-        )}
-        <div>
-          <div className="mb-1.5 flex items-center justify-between text-[13px] text-muted">
-            <span>
-              {done} of {stories.length} {stories.length === 1 ? "story" : "stories"} done
-            </span>
-            <span className="font-mono tabular-nums">{stories.length ? Math.round((done / stories.length) * 100) : 0}%</span>
-          </div>
-          <div className="h-1 overflow-hidden rounded-full bg-line-strong" role="progressbar" aria-valuemin={0} aria-valuemax={stories.length} aria-valuenow={done} aria-label="Done">
-            <div className="h-full transition-[width]" style={{ width: stories.length ? `${(done / stories.length) * 100}%` : 0, background: epic.color }} />
-          </div>
-        </div>
-        <label className={ui.label}>
-          What it is about
-          <textarea
-            className={cx(ui.textarea, "min-h-40")}
-            value={description}
-            placeholder="The goal, what is in and out, how it will be known to be done…"
-            readOnly={!editable}
-            onChange={(e) => setDescription(e.target.value)}
-            onBlur={() => description !== epic.description && void updateEpic(boardId, epic.id, { description })}
-          />
-        </label>
-        <div className="grid gap-1" aria-label="Its stories" role="list">
-          <span className="text-[13px] text-muted">Stories</span>
-          {stories.map((s) => {
-            const kind = KINDS[s.kind] ?? KINDS.story;
-            const finished = isDone(s, detail);
-            return (
-              <button key={s.id} type="button" role="listitem" onClick={() => onOpenStory(s.id)} className="flex items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hover">
-                <kind.icon className={cx("size-3.5 shrink-0", kind.className)} aria-label={kind.label} />
-                <span className={cx("min-w-0 flex-1 truncate text-[14px]", finished ? "text-muted line-through decoration-faint" : "text-fg")}>{s.title}</span>
-                <span className="shrink-0 text-[12.5px] text-muted">{columnOf(s)?.name}</span>
-              </button>
-            );
-          })}
-          {first && editable && (
-            <div className="flex items-center gap-2 px-1.5 text-muted">
-              <Plus className="size-3.5 shrink-0" />
-              <QuickAdd placeholder={`Add a story to ${first.name}`} className="text-[14px]" onAdd={(title) => void addStory(boardId, { columnId: first.id, title, epicId: epic.id })} />
-            </div>
-          )}
-        </div>
-      </div>
-    </aside>
   );
 }
