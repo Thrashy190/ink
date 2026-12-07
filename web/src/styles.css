@@ -1,9 +1,10 @@
 /* Ink's styles are Tailwind utilities in the components (shared ones in lib/ui.ts). This file holds only what utilities
    cannot express: the design tokens, the fonts and a few base rules. Colours must go through the tokens.
 
-   The look: cool near-black surfaces, one colour (dark aqua) used sparingly for what is active or can be acted on,
-   hairline borders instead of shadows, a serif for what you write as a title and a sans for everything else.
-   Text contrast on every surface is at least 4.5:1 except --ink-faint, which is only for decoration and hints. */
+   The look: cool near-black surfaces (or near-white ones, in the light theme), one colour (dark aqua) used sparingly
+   for what is active or can be acted on, hairline borders instead of shadows, a serif for what you write as a title
+   and a sans for everything else. Text contrast on every surface is at least 4.5:1 except --ink-faint, which is only
+   for decoration and hints; lib/theme.test.ts checks it in both themes. */
 @import "tailwindcss";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
@@ -18,11 +19,12 @@
   --ink-press: rgb(230 245 245 / 0.08);
   --ink-line: #1f2626;
   --ink-line-strong: #2d3637;
+  --ink-shadow: rgb(0 0 0 / 0.6);
 
-  /* Text: 15.3, 9.9, 5.7 and 2.9 to 1 on the page */
+  /* Text: 15.3, 9.9, 6.1 and 2.9 to 1 on the page, and muted text 4.6 to 1 on a pressed menu row */
   --ink-fg: #e4ebea;
   --ink-soft: #b4c0bf;
-  --ink-muted: #83918f;
+  --ink-muted: #899795;
   --ink-faint: #56625f;
 
   /* Dark aqua. --ink-brand is a fill (white on it is 6.5:1); --ink-accent is the same hue light enough for text (7:1) */
@@ -34,8 +36,93 @@
 
   --ink-danger: #ef8a7a;
   --ink-highlight: rgb(232 182 96 / 0.22);
+  --ink-highlight-strong: rgb(232 182 96 / 0.45);
   --ink-code-bg: rgb(230 245 245 / 0.045);
+
+  /* Code in fenced blocks: muted tones that sit beside the aqua without competing with it */
+  --ink-code-keyword: #d4889a;
+  --ink-code-string: #a9b48c;
+  --ink-code-number: #d6a56c;
+  --ink-code-function: #94aac4;
+  --ink-code-type: #d4b98a;
+  --ink-code-property: #d99482;
+  --ink-code-operator: #8fb5a8;
+
+  /* Callouts, as "r g b": their title is this colour, their background a wash of it */
+  --ink-callout-blue: 143 163 184;
+  --ink-callout-teal: 127 169 155;
+  --ink-callout-cyan: 128 172 184;
+  --ink-callout-green: 160 172 140;
+  --ink-callout-yellow: 214 175 110;
+  --ink-callout-orange: 214 148 124;
+  --ink-callout-red: 212 112 127;
+  --ink-callout-purple: 184 146 172;
+  --ink-callout-gray: 148 158 157;
+
+  /* The graph's canvas reads these when the theme changes (with --ink-bg, --ink-fg, --ink-soft, --ink-muted, --ink-accent) */
+  --ink-graph-note: #9aa6a5;
+  --ink-graph-folder: #b4c0bf;
+  --ink-graph-unresolved: #46504f;
+  --ink-graph-tag: #a7a283;
+  --ink-graph-link: rgb(230 245 245 / 0.17);
+  --ink-graph-link-faded: rgb(230 245 245 / 0.045);
+  --ink-graph-folder-link: rgb(230 245 245 / 0.2);
   color-scheme: dark;
+}
+
+/* The light theme: the same aqua on cool near-white surfaces. Text: 16.9, 9.6, 6.2 and 2.5 to 1 on the page. */
+:root[data-theme="light"] {
+  --ink-sidebar: #f1f4f4;
+  --ink-bg: #fafbfb;
+  --ink-raised: #ffffff;
+  --ink-hover: rgb(10 40 40 / 0.05);
+  --ink-press: rgb(10 40 40 / 0.08);
+  --ink-line: #e0e6e5;
+  --ink-line-strong: #c9d2d1;
+  --ink-shadow: rgb(20 40 40 / 0.16);
+
+  --ink-fg: #141b1b;
+  --ink-soft: #384545;
+  --ink-muted: #536160;
+  --ink-faint: #97a3a2;
+
+  --ink-brand: #05696b;
+  --ink-brand-hover: #045a5c;
+  --ink-accent: #05676a;
+  --ink-accent-soft: rgb(5 105 107 / 0.11);
+  --ink-selection: rgb(10 140 142 / 0.2);
+
+  --ink-danger: #ad3a29;
+  --ink-highlight: rgb(232 182 96 / 0.38);
+  --ink-highlight-strong: rgb(232 182 96 / 0.65);
+  --ink-code-bg: rgb(10 40 40 / 0.045);
+
+  --ink-code-keyword: #a8385a;
+  --ink-code-string: #5e6d36;
+  --ink-code-number: #995608;
+  --ink-code-function: #3b6aa1;
+  --ink-code-type: #895e14;
+  --ink-code-property: #a8452a;
+  --ink-code-operator: #3a725f;
+
+  --ink-callout-blue: 71 105 142;
+  --ink-callout-teal: 62 113 96;
+  --ink-callout-cyan: 51 110 127;
+  --ink-callout-green: 93 109 66;
+  --ink-callout-yellow: 140 92 12;
+  --ink-callout-orange: 168 72 38;
+  --ink-callout-red: 176 52 72;
+  --ink-callout-purple: 140 80 122;
+  --ink-callout-gray: 92 107 105;
+
+  --ink-graph-note: #8a9796;
+  --ink-graph-folder: #5a6867;
+  --ink-graph-unresolved: #c4cccb;
+  --ink-graph-tag: #8f8a5a;
+  --ink-graph-link: rgb(20 40 40 / 0.2);
+  --ink-graph-link-faded: rgb(20 40 40 / 0.06);
+  --ink-graph-folder-link: rgb(20 40 40 / 0.24);
+  color-scheme: light;
 }
 
 @theme inline {

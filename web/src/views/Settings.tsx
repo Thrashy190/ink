@@ -3,6 +3,7 @@ import { useState } from "react";
 import { IconButton } from "../components/ui";
 import { folderPath } from "../lib/folders";
 import type { ClockStyle, WeekStart } from "../lib/dates";
+import type { Theme } from "../lib/theme";
 import type { AttachmentPlace, StartScreen, UserSettings, VaultSettings } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { useMe } from "../stores/me";
@@ -14,6 +15,12 @@ const PLACES: { value: AttachmentPlace["where"]; label: string }[] = [
   { value: "same", label: "In the note's folder" },
   { value: "subfolder", label: "In a folder inside the note's folder" },
   { value: "root", label: "At the root of the vault" },
+];
+
+const THEMES = [
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+  { value: "system", label: "The same as this device" },
 ];
 
 const WEEK_STARTS = [
@@ -55,6 +62,7 @@ export function SettingsView() {
         </Section>
 
         <Section title="Just for you" note="Kept with your account, in every vault.">
+          <Choice label="Theme" value={me.theme} options={THEMES} onChange={(v) => setMine({ theme: v as Theme })} />
           <Choice label="Weeks start on" value={String(me.weekStart)} options={WEEK_STARTS} onChange={(v) => setMine({ weekStart: Number(v) as WeekStart })} />
           <Choice label="Clock" value={me.clock} options={CLOCKS} onChange={(v) => setMine({ clock: v as ClockStyle })} />
           <Choice label="Ink opens on" value={me.start} options={STARTS} onChange={(v) => setMine({ start: v as StartScreen })} />

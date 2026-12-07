@@ -47,7 +47,7 @@ export const ui = {
     "grid size-4 shrink-0 place-items-center rounded-[4px] border-[1.5px] border-muted text-white transition-colors hover:border-accent data-on:border-brand data-on:bg-brand",
 
   // ---- Floating things ----
-  popover: "rounded-lg border border-line-strong bg-raised shadow-[0_12px_32px_-12px_rgb(0_0_0/0.6)]",
+  popover: "rounded-lg border border-line-strong bg-raised shadow-[0_12px_32px_-12px_var(--ink-shadow)]",
   /** A page that is not a note: the planner's screens share its margins and title. */
   page: "mx-auto w-full max-w-[1180px] px-8 pt-10 pb-24",
   pageTitle: "font-serif text-[2.3rem] leading-[1.1] font-medium tracking-[-0.02em] text-fg",

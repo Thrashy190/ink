@@ -117,7 +117,7 @@
 }
 
 .cm-editor .cm-line.cm-md-callout {
-  --callout: 143 163 184;
+  --callout: var(--ink-callout-blue);
   background: rgb(var(--callout) / 0.07);
   border-left: 2px solid rgb(var(--callout) / 0.8);
   padding: 0 1em;
@@ -128,15 +128,15 @@
   padding-top: 0.45em;
 }
 /* Muted on purpose: a callout should be noticed, not shout. */
-.cm-md-callout-blue { --callout: 143 163 184 !important; }
-.cm-md-callout-teal { --callout: 127 169 155 !important; }
-.cm-md-callout-cyan { --callout: 128 172 184 !important; }
-.cm-md-callout-green { --callout: 160 172 140 !important; }
-.cm-md-callout-yellow { --callout: 214 175 110 !important; }
-.cm-md-callout-orange { --callout: 214 148 124 !important; }
-.cm-md-callout-red { --callout: 212 112 127 !important; }
-.cm-md-callout-purple { --callout: 184 146 172 !important; }
-.cm-md-callout-gray { --callout: 148 158 157 !important; }
+.cm-md-callout-blue { --callout: var(--ink-callout-blue) !important; }
+.cm-md-callout-teal { --callout: var(--ink-callout-teal) !important; }
+.cm-md-callout-cyan { --callout: var(--ink-callout-cyan) !important; }
+.cm-md-callout-green { --callout: var(--ink-callout-green) !important; }
+.cm-md-callout-yellow { --callout: var(--ink-callout-yellow) !important; }
+.cm-md-callout-orange { --callout: var(--ink-callout-orange) !important; }
+.cm-md-callout-red { --callout: var(--ink-callout-red) !important; }
+.cm-md-callout-purple { --callout: var(--ink-callout-purple) !important; }
+.cm-md-callout-gray { --callout: var(--ink-callout-gray) !important; }
 .cm-md-callout-label {
   display: inline-flex;
   align-items: center;

@@ -1,4 +1,5 @@
 import type { ClockStyle, WeekStart } from "./dates";
+import type { Theme } from "./theme";
 
 /** Whether what was typed has reached the server: "error" when it can't be reached and changes wait here. */
 export type SaveState = "saved" | "pending" | "saving" | "error";
@@ -366,6 +367,7 @@ export interface UserSettings {
   weekStart: WeekStart;
   clock: ClockStyle;
   start: StartScreen;
+  theme: Theme;
 }
 
 /** What Ink opens on: where the person left off, Today, the last note they had open, or the calendar. */

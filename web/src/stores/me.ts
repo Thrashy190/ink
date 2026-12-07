@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { auth, errorMessage } from "../lib/api";
 import { showHour, showSpan, showTime } from "../lib/dates";
+import { setTheme, useTheme } from "../lib/theme";
 import type { UserSettings } from "../lib/types";
 import { useVault } from "./vault";
 
@@ -17,11 +18,13 @@ interface MeState {
 let loading: Promise<void> | null = null;
 
 export const useMe = create<MeState>()((set, get) => ({
-  settings: { storiesInToday: false, weekStart: 1, clock: "24h", start: "left" },
+  // The theme this browser showed last, until the account's arrives
+  settings: { storiesInToday: false, weekStart: 1, clock: "24h", start: "left", theme: useTheme.getState().chosen },
   load() {
     loading = (async () => {
       try {
         set({ settings: { ...get().settings, ...(await auth.settings()) } });
+        setTheme(get().settings.theme);
       } catch {
         // The defaults stay
       }
@@ -36,10 +39,12 @@ export const useMe = create<MeState>()((set, get) => ({
     const before = get().settings;
     const next = { ...before, ...patch };
     set({ settings: next });
+    if (patch.theme) setTheme(patch.theme);
     try {
       set({ settings: await auth.setSettings(next) });
     } catch (err) {
       set({ settings: before });
+      setTheme(before.theme);
       useVault.getState().toast(errorMessage(err));
     }
   },

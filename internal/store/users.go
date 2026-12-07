@@ -419,10 +419,12 @@ type UserSettings struct {
 	// Start is what Ink opens on: "left" (where the person left off), "today", "note" (the last note open) or
 	// "calendar"
 	Start string `json:"start"`
+	// Theme is "dark", "light" or "system" (whichever the device uses)
+	Theme string `json:"theme"`
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
-var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left"}
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark"}
 
 // withDefaults fills in what was never chosen, or was saved by an older Ink.
 func (u UserSettings) withDefaults() UserSettings {
@@ -434,6 +436,9 @@ func (u UserSettings) withDefaults() UserSettings {
 	}
 	if u.Start == "" {
 		u.Start = DefaultUserSettings.Start
+	}
+	if u.Theme == "" {
+		u.Theme = DefaultUserSettings.Theme
 	}
 	return u
 }
@@ -451,6 +456,11 @@ func (u UserSettings) validate() error {
 	case "left", "today", "note", "calendar":
 	default:
 		return invalid(`Ink starts on "left", "today", "note" or "calendar"`)
+	}
+	switch u.Theme {
+	case "dark", "light", "system":
+	default:
+		return invalid(`the theme is "dark", "light" or "system"`)
 	}
 	return nil
 }

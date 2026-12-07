@@ -15,7 +15,7 @@ export const inkTheme = EditorView.theme(
       backgroundColor: "var(--ink-selection) !important",
     },
     ".cm-searchMatch": { backgroundColor: "var(--ink-highlight)", borderRadius: "2px" },
-    ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "rgb(232 182 96 / 0.45)" },
+    ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--ink-highlight-strong)" },
     ".cm-matchingBracket": { backgroundColor: "var(--ink-press)", outline: "none" },
 
     ".cm-panels": { backgroundColor: "var(--ink-raised)", color: "var(--ink-fg)", zIndex: "5" },
@@ -43,7 +43,7 @@ export const inkTheme = EditorView.theme(
       backgroundColor: "var(--ink-raised)",
       border: "1px solid var(--ink-line-strong)",
       borderRadius: "8px",
-      boxShadow: "0 12px 32px -12px rgb(0 0 0 / 0.6)",
+      boxShadow: "0 12px 32px -12px var(--ink-shadow)",
       overflow: "hidden",
     },
     ".cm-tooltip.cm-tooltip-autocomplete > ul": {
@@ -98,10 +98,10 @@ export const inkTheme = EditorView.theme(
       fontWeight: "500",
     },
   },
-  { dark: true },
+  // Not marked dark: the colours above come from the tokens, which follow the theme
 );
 
-/** Colours for Markdown, and for code inside fenced blocks: muted tones that sit beside the dark aqua without competing with it. */
+/** Colours for Markdown, and for code inside fenced blocks (their tokens are in styles.css, for each theme). */
 export const inkHighlightStyle = HighlightStyle.define([
   { tag: t.heading, color: "var(--ink-fg)" },
   { tag: t.strong, fontWeight: "650", color: "var(--ink-fg)" },
@@ -115,13 +115,13 @@ export const inkHighlightStyle = HighlightStyle.define([
   { tag: t.contentSeparator, color: "var(--ink-faint)" },
   { tag: t.labelName, color: "var(--ink-muted)" },
 
-  { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword, t.definitionKeyword], color: "#d4889a" },
-  { tag: [t.string, t.special(t.string), t.regexp], color: "#a9b48c" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "#d6a56c" },
+  { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword, t.definitionKeyword], color: "var(--ink-code-keyword)" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--ink-code-string)" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--ink-code-number)" },
   { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--ink-muted)", fontStyle: "italic" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "#94aac4" },
-  { tag: [t.typeName, t.className, t.namespace], color: "#d4b98a" },
-  { tag: [t.propertyName, t.attributeName, t.tagName], color: "#d99482" },
-  { tag: [t.operator, t.escape], color: "#8fb5a8" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--ink-code-function)" },
+  { tag: [t.typeName, t.className, t.namespace], color: "var(--ink-code-type)" },
+  { tag: [t.propertyName, t.attributeName, t.tagName], color: "var(--ink-code-property)" },
+  { tag: [t.operator, t.escape], color: "var(--ink-code-operator)" },
   { tag: t.meta, color: "var(--ink-muted)" },
 ]);

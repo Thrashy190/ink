@@ -13,6 +13,7 @@ import {
 } from "d3-force";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { GraphData, GraphNode, LinkKind } from "../lib/graph";
+import { useTheme } from "../lib/theme";
 
 interface SimNode extends SimulationNodeDatum, GraphNode {
   r: number;
@@ -21,23 +22,30 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
   kind: LinkKind;
 }
 
-// Canvas cannot read CSS variables cheaply on every frame, so these follow the tokens in styles.css by hand.
-const COLORS = {
-  bg: "#101414",
-  note: "#9aa6a5",
-  folder: "#b4c0bf",
-  unresolved: "#46504f",
-  tag: "#a7a283",
-  link: "rgba(230,245,245,0.17)",
-  linkFaded: "rgba(230,245,245,0.045)",
+// Canvas cannot read CSS variables on every frame, so the tokens in styles.css are read once for each theme
+const TOKENS = {
+  bg: "bg",
+  note: "graph-note",
+  folder: "graph-folder",
+  unresolved: "graph-unresolved",
+  tag: "graph-tag",
+  link: "graph-link",
+  linkFaded: "graph-link-faded",
   /** Folder links beside mention links: dashed, so the two read apart. */
-  folderLink: "rgba(230,245,245,0.2)",
-  accent: "#4aaeaf",
-  ring: "#e4ebea",
-  label: "#b4c0bf",
-  labelStrong: "#e4ebea",
-  labelMuted: "#83918f",
+  folderLink: "graph-folder-link",
+  accent: "accent",
+  ring: "fg",
+  label: "soft",
+  labelStrong: "fg",
+  labelMuted: "muted",
+} as const;
+type Colors = Record<keyof typeof TOKENS, string>;
+
+const readColors = (): Colors => {
+  const style = getComputedStyle(document.documentElement);
+  return Object.fromEntries(Object.entries(TOKENS).map(([k, token]) => [k, style.getPropertyValue(`--ink-${token}`).trim()])) as Colors;
 };
+
 // Muted tones that sit beside the dark aqua without competing with it
 const FOLDER_PALETTE = ["#c98f7e", "#9aa58c", "#c9a66e", "#8fa3b8", "#b38fa8", "#d1b59e", "#9b9fc4", "#a3869a", "#b5ad7e"];
 
@@ -92,6 +100,8 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
     drag: null as null | { mode: "pan" | "node"; node?: SimNode; x: number; y: number; moved: boolean },
   }).current;
   const props = useRef({ activeId, colorByFolder, compact, onNodeClick });
+  const shown = useTheme((s) => s.shown);
+  const colors = useRef<Colors | null>(null);
   useLayoutEffect(() => {
     props.current = { activeId, colorByFolder, compact, onNodeClick };
   });
@@ -104,6 +114,7 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
     const dpr = window.devicePixelRatio || 1;
     const { x, y, k } = st.transform;
     const { activeId, colorByFolder, compact } = props.current;
+    const COLORS = (colors.current ??= readColors());
     const focus = st.hover;
     const near = focus ? st.neighbors.get(focus.id) : undefined;
     const touchesFocus = (l: SimLink) => l.source === focus || l.target === focus;
@@ -322,6 +333,10 @@ export function GraphCanvas({ data, activeId, colorByFolder = false, repel = 180
   }, [signature, fitKey, st, fit, requestDraw]);
 
   useEffect(() => requestDraw(), [activeId, colorByFolder, requestDraw]);
+  useEffect(() => {
+    colors.current = readColors();
+    requestDraw();
+  }, [shown, requestDraw]);
 
   useEffect(() => {
     const wrap = wrapRef.current!;
