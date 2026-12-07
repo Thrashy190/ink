@@ -12,14 +12,16 @@ import (
 // A one-off task (Repeat "") stays due until it is done: DoneOn is the day that happened. A repeating task happens
 // on each day its rule gives, from Day on, and Checks lists the days it was done; a missed day is just missed.
 type Task struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	AreaID    *string   `json:"areaId"`
-	Day       string    `json:"day"`
-	Repeat    string    `json:"repeat"`
-	DoneOn    *string   `json:"doneOn"`
-	Checks    []string  `json:"checks"`
-	Position  float64   `json:"position"`
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	AreaID   *string  `json:"areaId"`
+	Day      string   `json:"day"`
+	Repeat   string   `json:"repeat"`
+	DoneOn   *string  `json:"doneOn"`
+	Checks   []string `json:"checks"`
+	Position float64  `json:"position"`
+	// Items is the task's checklist
+	Items     []Item    `json:"items"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -45,6 +47,7 @@ const taskColumns = `id::text, title, area_id::text, day::text, repeat, done_on:
 func scanTask(row pgx.Row) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.Title, &t.AreaID, &t.Day, &t.Repeat, &t.DoneOn, &t.Checks, &t.Position, &t.CreatedAt, &t.UpdatedAt)
+	t.Items = []Item{}
 	return t, err
 }
 
@@ -69,7 +72,21 @@ func (s *Store) Tasks(ctx context.Context, sc Scope, from, to string) ([]Task, e
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Task, error) { return scanTask(row) })
+	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Task, error) { return scanTask(row) })
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	items, err := s.itemsOf(ctx, "task_id", ids)
+	for i := range tasks {
+		if list := items[tasks[i].ID]; list != nil {
+			tasks[i].Items = list
+		}
+	}
+	return tasks, err
 }
 
 func (s *Store) CreateTask(ctx context.Context, sc Scope, in NewTask) (Task, error) {

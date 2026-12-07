@@ -1,6 +1,6 @@
 import { CaretLeft, CaretRight, DotsThree, Plus } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
-import { DailyNoteCard, DueSoon, Schedule } from "../components/Agenda";
+import { DailyNoteCard, DoneLog, DueSoon, Schedule } from "../components/Agenda";
 import { AreaDialog } from "../components/AreaDialog";
 import { QuickAdd } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
@@ -71,6 +71,7 @@ export function TodayView() {
             <DailyNoteCard day={day} />
             <Schedule day={day} areas={areas} />
             <DueSoon day={day} />
+            <DoneLog day={day} areas={areas} />
           </aside>
         </div>
       </div>

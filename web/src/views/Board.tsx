@@ -1,10 +1,11 @@
-import { CalendarBlank, DotsThree, Plus, Rows, Trash, X } from "@phosphor-icons/react";
+import { CalendarBlank, CheckSquare, DotsThree, Plus, Rows, Trash, X } from "@phosphor-icons/react";
 import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ContextMenu, type MenuState } from "../components/ContextMenu";
+import { Checklist, stepCount } from "../components/Checklist";
 import { ColorPicker, EditableText, Field, Modal, QuickAdd } from "../components/forms";
 import { IconButton } from "../components/ui";
 import { relativeDay, today as todayOf } from "../lib/dates";
-import type { Area, BoardColumn, BoardDetail, Epic, Story } from "../lib/types";
+import type { Area, BoardColumn, BoardDetail, ColumnCategory, Epic, Story } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import {
   addColumn,
@@ -23,6 +24,8 @@ import {
   updateStory,
   useAreas,
   useBoard,
+  isDone,
+  setColumnCategory,
 } from "../stores/planner";
 import { useVault } from "../stores/vault";
 
@@ -66,8 +69,8 @@ export function BoardView() {
 }
 
 function BoardHeader({ detail, areas }: { detail: BoardDetail; areas: Area[] }) {
-  const { board, stories, columns } = detail;
-  const done = columns.length ? stories.filter((s) => s.columnId === columns.at(-1)!.id).length : 0;
+  const { board, stories } = detail;
+  const done = stories.filter((s) => isDone(s, detail)).length;
   const area = areas.find((a) => a.id === board.areaId);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -130,16 +133,15 @@ function BoardHeader({ detail, areas }: { detail: BoardDetail; areas: Area[] }) 
   );
 }
 
-/** Each epic's progress counts the stories in the last column as done. */
+/** Each epic's progress counts the stories in done columns. */
 function EpicBar({ detail, filter, onFilter }: { detail: BoardDetail; filter: string | null; onFilter: (id: string | null) => void }) {
   const [dialog, setDialog] = useState<Epic | "new" | null>(null);
-  const last = detail.columns.at(-1)?.id;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-8 pb-3">
       <span className={cx(ui.sectionTitle, "mr-1")}>Epics</span>
       {detail.epics.map((epic) => {
         const mine = detail.stories.filter((s) => s.epicId === epic.id);
-        const done = mine.filter((s) => s.columnId === last).length;
+        const done = mine.filter((s) => isDone(s, detail)).length;
         return (
           <button
             key={epic.id}
@@ -268,7 +270,7 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
       {detail.columns.map((column, ci) => {
         const all = byColumn.get(column.id) ?? [];
         const stories = filter ? all.filter((s) => s.epicId === filter) : all;
-        const isLast = ci === detail.columns.length - 1;
+        const doneColumn = column.category === "done";
         return (
           <section
             key={column.id}
@@ -284,12 +286,12 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
             onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrop(null)}
             onDrop={(e) => onDrop(e, column)}
           >
-            <ColumnHeader detail={detail} column={column} index={ci} count={stories.length} done={isLast} />
+            <ColumnHeader detail={detail} column={column} index={ci} count={stories.length} />
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-2">
               {stories.map((story, i) => (
                 <div key={story.id}>
                   {drop?.columnId === column.id && drop.index === i && <DropLine />}
-                  <StoryCard story={story} epic={detail.epics.find((e) => e.id === story.epicId)} done={isLast} open={story.id === openId} onOpen={() => onOpen(story.id)} />
+                  <StoryCard story={story} epic={detail.epics.find((e) => e.id === story.epicId)} done={doneColumn} open={story.id === openId} onOpen={() => onOpen(story.id)} />
                 </div>
               ))}
               {drop?.columnId === column.id && drop.index >= stories.length && <DropLine />}
@@ -326,7 +328,9 @@ function Columns({ detail, filter, onOpen, openId }: { detail: BoardDetail; filt
 
 const DropLine = () => <div className="mb-1.5 h-0.5 rounded-full bg-accent" />;
 
-function ColumnHeader({ detail, column, index, count, done }: { detail: BoardDetail; column: BoardColumn; index: number; count: number; done: boolean }) {
+const CATEGORY_LABELS: Record<ColumnCategory, string> = { todo: "To do", doing: "In progress", done: "Done" };
+
+function ColumnHeader({ detail, column, index, count }: { detail: BoardDetail; column: BoardColumn; index: number; count: number }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const cols = detail.columns;
@@ -335,7 +339,11 @@ function ColumnHeader({ detail, column, index, count, done }: { detail: BoardDet
     <div className="group/col flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-3">
       <EditableText value={column.name} label="column" className="text-[14px] font-medium text-fg" onSave={(name) => void renameColumn(boardId, column.id, name)} />
       <span className="font-mono text-[12.5px] text-muted tabular-nums">{count}</span>
-      {done && <span className="text-[12px] text-muted">· done</span>}
+      {column.name.toLowerCase() !== CATEGORY_LABELS[column.category].toLowerCase() && (
+        <span className="text-[12px] text-muted" title="What its stories count as">
+          · {CATEGORY_LABELS[column.category].toLowerCase()}
+        </span>
+      )}
       <span className="flex-1" />
       <IconButton
         icon={DotsThree}
@@ -347,6 +355,11 @@ function ColumnHeader({ detail, column, index, count, done }: { detail: BoardDet
           if (index < cols.length - 1)
             items.push({ label: "Move right", onSelect: () => void moveColumn(boardId, column.id, between(cols[index + 1].position, cols[index + 2]?.position)) });
           if (items.length) items.push("separator");
+          // What its stories are, as Jira's status categories: Waiting or In review count as in progress
+          for (const category of ["todo", "doing", "done"] as ColumnCategory[]) {
+            items.push({ label: `Counts as ${CATEGORY_LABELS[category].toLowerCase()}`, checked: column.category === category, onSelect: () => void setColumnCategory(boardId, column.id, category) });
+          }
+          items.push("separator");
           items.push({ label: "Delete column", icon: Trash, danger: true, onSelect: () => void deleteColumn(boardId, column.id) });
           setMenu({ x: e.clientX, y: e.clientY, items });
         }}
@@ -375,7 +388,7 @@ function StoryCard({ story, epic, done, open, onOpen }: { story: Story; epic?: E
       )}
     >
       <span className={cx("text-[14px] leading-snug", done ? "text-muted line-through decoration-faint" : "text-fg")}>{story.title}</span>
-      {(epic || story.dueOn || story.description) && (
+      {(epic || story.dueOn || story.description || story.items.length > 0) && (
         <span className="flex items-center gap-2.5 text-[12.5px] text-muted">
           {epic && (
             <span className="flex min-w-0 items-center gap-1.5">
@@ -387,6 +400,12 @@ function StoryCard({ story, epic, done, open, onOpen }: { story: Story; epic?: E
             <span className={cx("flex shrink-0 items-center gap-1", late && "text-accent")}>
               <CalendarBlank className="size-3" />
               {relativeDay(story.dueOn, now)}
+            </span>
+          )}
+          {story.items.length > 0 && (
+            <span className="flex shrink-0 items-center gap-1 font-mono tabular-nums" aria-label={`Steps done: ${stepCount(story.items, false, now)}`}>
+              <CheckSquare className="size-3" />
+              {stepCount(story.items, false, now)}
             </span>
           )}
           {story.description && <Rows className="size-3 shrink-0" aria-label="Has a description" />}
@@ -464,6 +483,10 @@ function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDet
             <input type="date" className={ui.textField} value={story.dueOn ?? ""} onChange={(e) => void updateStory(story, { dueOn: e.target.value || null })} />
             {story.dueOn && <IconButton icon={X} label="No due date" onClick={() => void updateStory(story, { dueOn: null })} />}
           </div>
+        </div>
+        <div className="grid gap-1.5">
+          <span className="text-[13px] text-muted">Steps</span>
+          <Checklist items={story.items} parent={{ storyId: story.id }} day={todayOf()} />
         </div>
         <label className={ui.label}>
           Description

@@ -4,7 +4,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, errorMessage, type StoryPatch, type TaskPatch } from "../lib/api";
 import { newId } from "../lib/folders";
 import { queryClient } from "../lib/query";
-import type { Area, Board, BoardDetail, CalendarEvent, Day, Epic, Story, Task } from "../lib/types";
+import { today as todayOf } from "../lib/dates";
+import type { Area, Board, BoardDetail, CalendarEvent, ChecklistItem, ColumnCategory, Day, Epic, Story, Task } from "../lib/types";
 import { useVault } from "./vault";
 
 export const keys = {
@@ -14,6 +15,7 @@ export const keys = {
   boards: ["boards"] as const,
   board: (id: string) => ["board", id] as const,
   due: (from: Day, to: Day) => ["due", from, to] as const,
+  log: (day: Day) => ["log", day] as const,
 };
 
 export const useAreas = () => useQuery({ queryKey: keys.areas, queryFn: api.areas });
@@ -24,6 +26,8 @@ export const useEvents = (from: Day, to: Day) =>
 export const useBoards = () => useQuery({ queryKey: keys.boards, queryFn: api.boards });
 export const useBoard = (id: string | null) =>
   useQuery({ queryKey: keys.board(id ?? ""), queryFn: () => api.board(id!), enabled: !!id });
+/** What was done on a day. */
+export const useLog = (day: Day) => useQuery({ queryKey: keys.log(day), queryFn: () => api.log(day) });
 export const useDueStories = (from: Day, to: Day) =>
   useQuery({ queryKey: keys.due(from, to), queryFn: () => api.dueStories(from, to), placeholderData: keepPreviousData });
 
@@ -79,7 +83,7 @@ export async function deleteArea(area: Area) {
 
 export async function createTask(input: Pick<Task, "title" | "areaId" | "day" | "repeat">) {
   const now = new Date().toISOString();
-  const draft: Task = { id: newId(), doneOn: null, checks: [], position: Date.now(), createdAt: now, updatedAt: now, ...input };
+  const draft: Task = { id: newId(), doneOn: null, checks: [], items: [], position: Date.now(), createdAt: now, updatedAt: now, ...input };
   editLists<Task>("tasks", (list) => [...list, draft]);
   const saved = await attempt(() => api.createTask(draft), [["tasks"]]);
   if (saved) editLists<Task>("tasks", replace(saved));
@@ -94,7 +98,7 @@ export async function setTaskDone(task: Task, day: Day, done: boolean) {
   const checks = done ? [...new Set([...task.checks, day])].sort() : task.checks.filter((d) => d !== day);
   const next = task.repeat ? { ...task, checks } : { ...task, doneOn: done ? day : null };
   editLists<Task>("tasks", replace(next));
-  await attempt(() => api.setTaskDone(task.id, day, done), [["tasks"]]);
+  await attempt(() => api.setTaskDone(task.id, day, done), [["tasks"], ["log"]]);
 }
 
 export async function deleteTask(task: Task) {
@@ -152,17 +156,34 @@ export async function deleteBoard(board: Board) {
 /** Changes the cached copy of one board, then asks the server; the board is fetched again either way. */
 async function onBoard<T>(boardId: string, edit: (d: BoardDetail) => BoardDetail, work: () => Promise<T>) {
   queryClient.setQueryData<BoardDetail>(keys.board(boardId), (d) => (d ? edit(d) : d));
-  return attempt(work, [keys.board(boardId), ["due"]]);
+  return attempt(work, [keys.board(boardId), ["due"], ["log"]]);
 }
 
 export const addColumn = (boardId: string, name: string) => {
   const id = newId();
   return onBoard(
     boardId,
-    (d) => ({ ...d, columns: [...d.columns, { id, boardId, name, position: (d.columns.at(-1)?.position ?? 0) + 1 }] }),
+    (d) => ({ ...d, columns: [...d.columns, { id, boardId, name, position: (d.columns.at(-1)?.position ?? 0) + 1, category: "doing" }] }),
     () => api.createColumn(boardId, { id, name }),
   );
 };
+
+/** Says what a column's stories are: to do, in progress or done. Stories in a column made done are done today. */
+export const setColumnCategory = (boardId: string, id: string, category: ColumnCategory) => {
+  const today = todayOf();
+  return onBoard(
+    boardId,
+    (d) => ({
+      ...d,
+      columns: d.columns.map((c) => (c.id === id ? { ...c, category } : c)),
+      stories: d.stories.map((s) => (s.columnId === id ? { ...s, doneOn: category === "done" ? (s.doneOn ?? today) : null } : s)),
+    }),
+    () => api.updateColumn(id, { category, today }),
+  );
+};
+
+/** Whether a story is in a done column of its board. */
+export const isDone = (story: Pick<Story, "columnId">, d: Pick<BoardDetail, "columns">) => d.columns.find((c) => c.id === story.columnId)?.category === "done";
 
 export const renameColumn = (boardId: string, id: string, name: string) =>
   onBoard(boardId, (d) => ({ ...d, columns: d.columns.map((c) => (c.id === id ? { ...c, name } : c)) }), () => api.updateColumn(id, { name }));
@@ -194,14 +215,42 @@ export const deleteEpic = (boardId: string, id: string) =>
 
 export function addStory(boardId: string, input: Pick<Story, "columnId" | "title"> & Partial<Pick<Story, "epicId" | "dueOn">>) {
   const now = new Date().toISOString();
-  const story: Story = { id: newId(), boardId, epicId: null, description: "", dueOn: null, position: Date.now(), createdAt: now, updatedAt: now, ...input };
+  const story: Story = {
+    id: newId(),
+    boardId,
+    epicId: null,
+    description: "",
+    dueOn: null,
+    doneOn: null,
+    items: [],
+    position: Date.now(),
+    createdAt: now,
+    updatedAt: now,
+    ...input,
+  };
   return onBoard(boardId, (d) => ({ ...d, stories: [...d.stories, story] }), () => api.createStory(boardId, story));
 }
 
-export const updateStory = (story: Story, patch: StoryPatch) =>
-  onBoard(story.boardId, (d) => ({ ...d, stories: d.stories.map((s) => (s.id === story.id ? { ...s, ...patch } : s)) }), () =>
-    api.updateStory(story.id, patch),
+/** Changes a story. Moving it to a done column marks it done today, in the person's own day; out of them, not done. */
+export const updateStory = (story: Story, patch: StoryPatch) => {
+  const sent = patch.columnId ? { ...patch, today: todayOf() } : patch;
+  return onBoard(
+    story.boardId,
+    (d) => ({
+      ...d,
+      stories: d.stories.map((s) => {
+        if (s.id !== story.id) return s;
+        const next = { ...s, ...patch };
+        if (patch.columnId) {
+          const done = isDone(next, d);
+          next.doneOn = done ? (isDone(s, d) ? s.doneOn : sent.today!) : null;
+        }
+        return next;
+      }),
+    }),
+    () => api.updateStory(story.id, sent),
   );
+};
 
 export const deleteStory = (story: Story) =>
   onBoard(story.boardId, (d) => ({ ...d, stories: d.stories.filter((s) => s.id !== story.id) }), () => api.deleteStory(story.id));
@@ -212,4 +261,37 @@ export function between(before: number | undefined, after: number | undefined): 
   if (before === undefined) return after! - 1;
   if (after === undefined) return before + 1;
   return (before + after) / 2;
+}
+
+// ---- Checklists ----
+
+/** Whether a step is done on day: once checked for a step of a one-off task or a story; on that day for a repeating task's. */
+export const itemDone = (item: ChecklistItem, repeating: boolean, day: Day) => (repeating ? item.checks.includes(day) : item.checks.length > 0);
+
+/** Changes the cached steps of the item's task or story, then asks the server; tasks, boards and the log are fetched again. */
+async function onItems<T>(parent: { taskId?: string | null; storyId?: string | null }, edit: (items: ChecklistItem[]) => ChecklistItem[], work: () => Promise<T>) {
+  if (parent.taskId) editLists<Task>("tasks", (list) => list.map((t) => (t.id === parent.taskId ? { ...t, items: edit(t.items) } : t)));
+  if (parent.storyId) {
+    queryClient.setQueriesData<BoardDetail>({ queryKey: ["board"] }, (d) =>
+      d ? { ...d, stories: d.stories.map((s) => (s.id === parent.storyId ? { ...s, items: edit(s.items) } : s)) } : d,
+    );
+  }
+  return attempt(work, [["tasks"], ["board"], ["log"]]);
+}
+
+export function addItem(parent: { taskId?: string; storyId?: string }, text: string) {
+  const item: ChecklistItem = { id: newId(), taskId: parent.taskId ?? null, storyId: parent.storyId ?? null, text, position: Date.now(), checks: [] };
+  return onItems(parent, (items) => [...items, item], () =>
+    api.addItem(parent.taskId ? "tasks" : "stories", (parent.taskId ?? parent.storyId)!, { id: item.id, text }),
+  );
+}
+
+export const renameItem = (item: ChecklistItem, text: string) =>
+  onItems(item, (items) => items.map((i) => (i.id === item.id ? { ...i, text } : i)), () => api.updateItem(item.id, { text }));
+
+export const deleteItem = (item: ChecklistItem) => onItems(item, (items) => items.filter((i) => i.id !== item.id), () => api.deleteItem(item.id));
+
+export function setItemDone(item: ChecklistItem, repeating: boolean, day: Day, done: boolean) {
+  const checks = repeating ? (done ? [...new Set([...item.checks, day])].sort() : item.checks.filter((d) => d !== day)) : done ? [day] : [];
+  return onItems(item, (items) => items.map((i) => (i.id === item.id ? { ...i, checks } : i)), () => api.setItemDone(item.id, day, done));
 }

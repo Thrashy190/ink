@@ -10,6 +10,7 @@ const task = (over: Partial<Task>): Task => ({
   day: "2026-12-07",
   repeat: "",
   doneOn: null,
+  items: [],
   checks: [],
   position: 0,
   createdAt: "",

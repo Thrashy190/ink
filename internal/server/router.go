@@ -92,8 +92,8 @@ type Store interface {
 	CreateBoard(ctx context.Context, sc store.Scope, in store.NewBoard) (store.Board, error)
 	UpdateBoard(ctx context.Context, sc store.Scope, id string, patch store.BoardPatch) (store.Board, error)
 	DeleteBoard(ctx context.Context, sc store.Scope, id string) error
-	CreateColumn(ctx context.Context, sc store.Scope, boardID, id, name string) (store.Column, error)
-	UpdateColumn(ctx context.Context, sc store.Scope, id string, name *string, position *float64) (store.Column, error)
+	CreateColumn(ctx context.Context, sc store.Scope, boardID, id, name, category string) (store.Column, error)
+	UpdateColumn(ctx context.Context, sc store.Scope, id string, name *string, position *float64, category *string, today string) (store.Column, error)
 	DeleteColumn(ctx context.Context, sc store.Scope, id string) error
 	CreateEpic(ctx context.Context, sc store.Scope, boardID string, in store.NewEpic) (store.Epic, error)
 	UpdateEpic(ctx context.Context, sc store.Scope, id string, patch store.EpicPatch) (store.Epic, error)
@@ -102,6 +102,11 @@ type Store interface {
 	UpdateStory(ctx context.Context, sc store.Scope, id string, patch store.StoryPatch) (store.Story, error)
 	DeleteStory(ctx context.Context, sc store.Scope, id string) error
 	DueStories(ctx context.Context, sc store.Scope, from, to string) ([]store.DueStory, error)
+	AddItem(ctx context.Context, sc store.Scope, in store.NewItem) (store.Item, error)
+	UpdateItem(ctx context.Context, sc store.Scope, id string, text *string, position *float64) (store.Item, error)
+	SetItemDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Item, error)
+	DeleteItem(ctx context.Context, sc store.Scope, id string) error
+	Log(ctx context.Context, sc store.Scope, day string) (store.DayLog, error)
 
 	// Accounts and sessions (users.go)
 	CountUsers(ctx context.Context) (int, error)

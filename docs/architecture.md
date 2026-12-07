@@ -84,6 +84,8 @@ A one-off task is planned for a day and stays due until it is done; the day it w
 
 `GET /api/vaults/:vault/tasks?from=&to=` answers with what those days need: one-off tasks planned or done in them, the ones still due from before them, and every repeating task that has started. The browser then decides what goes on each day (`onDay` in `lib/tasks.ts`): a task planned for it, one done on it, a repeating task whose rule falls on it, and, only on today, the unfinished tasks from earlier days. Both halves are tested with the same case: five tasks on Monday, two done, three still there on Tuesday.
 
+A task's or story's **checklist** (`checklist_items`) keeps the days each step was checked, as a repeating task does: a step of a repeating task is done on the days it was checked, any other once checked. A board's columns each have a category (to do, in progress, done); a story that reaches a done column records that day (`done_on`), sent by the browser as the person's own. `GET /api/vaults/:vault/log?day=` puts together what was done on a day from those dates: tasks closed or checked, steps checked, stories finished.
+
 Days are plain dates (`2026-12-05`) and times are plain wall-clock times (`09:30`), with no time zone, so a task planned for today stays today late at night and an event at nine is at nine wherever you open Ink.
 
 ## Decisions

@@ -87,7 +87,7 @@ func TestVaultsKeepToThemselves(t *testing.T) {
 	}
 	cols := must[BoardDetail](t)(st.Board(ctx, ada, board.ID)).Columns
 	name := "Mine"
-	if _, err := st.UpdateColumn(ctx, inAdas, cols[0].ID, &name, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdateColumn(ctx, inAdas, cols[0].ID, &name, nil, nil, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("renaming a column of ada's board: %v, want not found", err)
 	}
 	if _, err := st.CreateStory(ctx, inAdas, board.ID, NewStory{ColumnID: cols[0].ID, Title: "x"}); !errors.Is(err, ErrNotFound) {

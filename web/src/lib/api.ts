@@ -7,7 +7,10 @@ import type {
   BoardColumn,
   BoardDetail,
   CalendarEvent,
+  ChecklistItem,
+  ColumnCategory,
   Day,
+  DayLog,
   DueStory,
   Epic,
   Folder,
@@ -215,8 +218,11 @@ export const api = {
   createBoard: (body: { id: string; name: string; areaId: string | null }) => request<Board>(v("/boards"), json("POST", body)),
   updateBoard: (id: string, patch: { name?: string; areaId?: string | null }) => request<Board>(v(`/boards/${id}`), json("PATCH", patch)),
   deleteBoard: (id: string) => request<void>(v(`/boards/${id}`), { method: "DELETE" }),
-  createColumn: (boardId: string, body: { id: string; name: string }) => request<BoardColumn>(v(`/boards/${boardId}/columns`), json("POST", body)),
-  updateColumn: (id: string, patch: { name?: string; position?: number }) => request<BoardColumn>(v(`/columns/${id}`), json("PATCH", patch)),
+  createColumn: (boardId: string, body: { id: string; name: string; category?: ColumnCategory }) =>
+    request<BoardColumn>(v(`/boards/${boardId}/columns`), json("POST", body)),
+  /** today: the person's own day, for the stories a change of category makes done. */
+  updateColumn: (id: string, patch: { name?: string; position?: number; category?: ColumnCategory; today?: Day }) =>
+    request<BoardColumn>(v(`/columns/${id}`), json("PATCH", patch)),
   deleteColumn: (id: string) => request<void>(v(`/columns/${id}`), { method: "DELETE" }),
   createEpic: (boardId: string, body: { id: string; title: string; color: string; description?: string }) =>
     request<Epic>(v(`/boards/${boardId}/epics`), json("POST", body)),
@@ -227,6 +233,14 @@ export const api = {
   updateStory: (id: string, patch: StoryPatch) => request<Story>(v(`/stories/${id}`), json("PATCH", patch)),
   deleteStory: (id: string) => request<void>(v(`/stories/${id}`), { method: "DELETE" }),
   dueStories: (from: Day, to: Day) => request<DueStory[]>(v(`/stories/due?from=${from}&to=${to}`)),
+
+  // Checklists, of tasks and of stories, and what was done on a day
+  addItem: (parent: "tasks" | "stories", parentId: string, body: { id: string; text: string }) =>
+    request<ChecklistItem>(v(`/${parent}/${parentId}/items`), json("POST", body)),
+  updateItem: (id: string, patch: { text?: string; position?: number }) => request<ChecklistItem>(v(`/items/${id}`), json("PATCH", patch)),
+  deleteItem: (id: string) => request<void>(v(`/items/${id}`), { method: "DELETE" }),
+  setItemDone: (id: string, day: Day, done: boolean) => request<ChecklistItem>(v(`/items/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
+  log: (day: Day) => request<DayLog>(v(`/log?day=${day}`)),
 
   // The vault's history, for its owners
   activity: (before?: number) => request<Activity[]>(v(`/activity${before ? `?before=${before}` : ""}`)),
@@ -249,6 +263,8 @@ export interface StoryPatch {
   title?: string;
   description?: string;
   columnId?: string;
+  /** The person's own day: a story reaching a done column is done on it. */
+  today?: Day;
   /** null takes the story out of its epic. */
   epicId?: string | null;
   dueOn?: Day | null;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -183,5 +184,61 @@ func TestBoards(t *testing.T) {
 	}
 	if _, err := st.Board(ctx, sc, board.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("deleted board: err = %v, want not found", err)
+	}
+}
+
+// A step of a one-off task is done once; a step of a repeating task each day apart. The day's log lists what was done
+// in it: tasks closed or checked, steps checked, stories that reached a done column.
+func TestChecklistsAndTheDayLog(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+
+	report := must[Task](t)(st.CreateTask(ctx, sc, NewTask{Title: "Write the report", Day: "2026-12-07"}))
+	gym := must[Task](t)(st.CreateTask(ctx, sc, NewTask{Title: "Gym", Day: "2026-12-01", Repeat: "daily"}))
+	outline := must[Item](t)(st.AddItem(ctx, sc, NewItem{TaskID: &report.ID, Text: "Outline"}))
+	must[Item](t)(st.AddItem(ctx, sc, NewItem{TaskID: &report.ID, Text: "Draft"}))
+	stretch := must[Item](t)(st.AddItem(ctx, sc, NewItem{TaskID: &gym.ID, Text: "Stretch"}))
+
+	must[Item](t)(st.SetItemDone(ctx, sc, outline.ID, "2026-12-07", true))
+	must[Item](t)(st.SetItemDone(ctx, sc, stretch.ID, "2026-12-07", true))
+	if it := must[Item](t)(st.SetItemDone(ctx, sc, stretch.ID, "2026-12-08", true)); strings.Join(it.Checks, ",") != "2026-12-07,2026-12-08" {
+		t.Errorf("a repeating task's step keeps each day: %v", it.Checks)
+	}
+	if it := must[Item](t)(st.SetItemDone(ctx, sc, outline.ID, "2026-12-08", true)); strings.Join(it.Checks, ",") != "2026-12-08" {
+		t.Errorf("a one-off task's step is done on the last day checked: %v", it.Checks)
+	}
+	tasks := must[[]Task](t)(st.Tasks(ctx, sc, "2026-12-08", "2026-12-08"))
+	for _, task := range tasks {
+		if task.ID == report.ID && (len(task.Items) != 2 || task.Items[0].Text != "Outline") {
+			t.Errorf("the report's checklist: %+v", task.Items)
+		}
+	}
+
+	// Someone else's steps are not theirs to check
+	grace := newScope(t, st, "grace")
+	if _, err := st.SetItemDone(ctx, Scope{VaultID: sc.VaultID, UserID: grace.UserID}, outline.ID, "2026-12-08", false); !errors.Is(err, ErrNotFound) {
+		t.Errorf("checking another member's step: %v", err)
+	}
+
+	// A story in a column made done is done that day
+	board := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Work"}))
+	cols := must[BoardDetail](t)(st.Board(ctx, sc, board.ID)).Columns
+	if cols[0].Category != "todo" || cols[1].Category != "doing" || cols[2].Category != "done" {
+		t.Errorf("a new board's columns: %+v", cols)
+	}
+	story := must[Story](t)(st.CreateStory(ctx, sc, board.ID, NewStory{ColumnID: cols[0].ID, Title: "Ship it"}))
+	day := "2026-12-08"
+	if s := must[Story](t)(st.UpdateStory(ctx, sc, story.ID, StoryPatch{ColumnID: &cols[2].ID, Today: &day})); s.DoneOn == nil || *s.DoneOn != day {
+		t.Errorf("a story moved to done: done on %v", s.DoneOn)
+	}
+	must[Task](t)(st.SetTaskDone(ctx, sc, report.ID, day, true))
+	log := must[DayLog](t)(st.Log(ctx, sc, day))
+	if len(log.Tasks) != 1 || log.Tasks[0].Title != "Write the report" || len(log.Items) != 2 || len(log.Stories) != 1 {
+		t.Errorf("the log of %s: %+v", day, log)
+	}
+	// Moving the story back takes it out of the log
+	if s := must[Story](t)(st.UpdateStory(ctx, sc, story.ID, StoryPatch{ColumnID: &cols[1].ID, Today: &day})); s.DoneOn != nil {
+		t.Errorf("a story moved back is done on %v", s.DoneOn)
 	}
 }

@@ -14,10 +14,10 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	// A change tells the person's other tabs which of their data to load again (the react-query keys in
 	// web/src/stores/planner.ts)
 	areas := h.notifyPlanner([]string{"areas"}, []string{"tasks"}, []string{"events"}, []string{"boards"})
-	tasks := h.notifyPlanner([]string{"tasks"})
+	tasks := h.notifyPlanner([]string{"tasks"}, []string{"log"})
 	events := h.notifyPlanner([]string{"events"})
 	boards := h.notifyPlanner([]string{"boards"}, []string{"board"}, []string{"due"})
-	board := h.notifyPlanner([]string{"board"}, []string{"due"})
+	board := h.notifyPlanner([]string{"board"}, []string{"due"}, []string{"log"})
 
 	api.GET("/areas", h.areas)
 	api.POST("/areas", areas, h.createArea)
@@ -51,6 +51,16 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	api.GET("/stories/due", h.dueStories)
 	api.PATCH("/stories/:id", validID, board, h.updateStory)
 	api.DELETE("/stories/:id", validID, board, h.deleteStory)
+
+	// Checklists: a step is of a task or a story
+	steps := h.notifyPlanner([]string{"tasks"}, []string{"board"}, []string{"log"})
+	api.POST("/tasks/:id/items", validID, steps, h.addItem("task"))
+	api.POST("/stories/:id/items", validID, steps, h.addItem("story"))
+	api.PATCH("/items/:id", validID, steps, h.updateItem)
+	api.DELETE("/items/:id", validID, steps, h.deleteItem)
+	api.PUT("/items/:id/done/:day", validID, steps, h.setItemDone(true))
+	api.DELETE("/items/:id/done/:day", validID, steps, h.setItemDone(false))
+	api.GET("/log", h.dayLog)
 }
 
 // notifyPlanner runs the handler, then, when it changed something, tells the person's other tabs (plannerChanged).
@@ -263,6 +273,9 @@ type columnRequest struct {
 	ID       string   `json:"id"`
 	Name     *string  `json:"name"`
 	Position *float64 `json:"position"`
+	Category *string  `json:"category"`
+	// Today is the person's own day, for the stories a change of category makes done
+	Today string `json:"today"`
 }
 
 type epicRequest struct {
@@ -285,6 +298,7 @@ type updateStoryRequest struct {
 	Title       *string           `json:"title"`
 	Description *string           `json:"description"`
 	ColumnID    *string           `json:"columnId"`
+	Today       *string           `json:"today"`
 	EpicID      optional[*string] `json:"epicId"`
 	DueOn       optional[*string] `json:"dueOn"`
 	Position    *float64          `json:"position"`
@@ -328,7 +342,7 @@ func (h *handlers) createColumn(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID)) {
 		return
 	}
-	column, err := h.store.CreateColumn(c.Request.Context(), scopeOf(c), c.Param("id"), req.ID, deref(req.Name))
+	column, err := h.store.CreateColumn(c.Request.Context(), scopeOf(c), c.Param("id"), req.ID, deref(req.Name), deref(req.Category))
 	respond(c, http.StatusCreated, column, err)
 }
 
@@ -337,7 +351,7 @@ func (h *handlers) updateColumn(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
-	column, err := h.store.UpdateColumn(c.Request.Context(), scopeOf(c), c.Param("id"), req.Name, req.Position)
+	column, err := h.store.UpdateColumn(c.Request.Context(), scopeOf(c), c.Param("id"), req.Name, req.Position, req.Category, req.Today)
 	respond(c, http.StatusOK, column, err)
 }
 
@@ -388,7 +402,7 @@ func (h *handlers) updateStory(c *gin.Context) {
 		return
 	}
 	story, err := h.store.UpdateStory(c.Request.Context(), scopeOf(c), c.Param("id"), store.StoryPatch{
-		Title: req.Title, Description: req.Description, ColumnID: req.ColumnID,
+		Title: req.Title, Description: req.Description, ColumnID: req.ColumnID, Today: req.Today,
 		EpicID: toOptional(req.EpicID), DueOn: toOptional(req.DueOn), Position: req.Position,
 	})
 	respond(c, http.StatusOK, story, err)
@@ -415,4 +429,55 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// ---- Checklists and the day's log ----
+
+type itemRequest struct {
+	ID       string   `json:"id"`
+	Text     *string  `json:"text"`
+	Position *float64 `json:"position"`
+}
+
+func (h *handlers) addItem(parent string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req itemRequest
+		if !bind(c, &req) || !validOptionalID(c, nonEmpty(req.ID)) {
+			return
+		}
+		in := store.NewItem{ID: req.ID, Text: deref(req.Text)}
+		id := c.Param("id")
+		if parent == "task" {
+			in.TaskID = &id
+		} else {
+			in.StoryID = &id
+		}
+		item, err := h.store.AddItem(c.Request.Context(), scopeOf(c), in)
+		respond(c, http.StatusCreated, item, err)
+	}
+}
+
+func (h *handlers) updateItem(c *gin.Context) {
+	var req itemRequest
+	if !bind(c, &req) {
+		return
+	}
+	item, err := h.store.UpdateItem(c.Request.Context(), scopeOf(c), c.Param("id"), req.Text, req.Position)
+	respond(c, http.StatusOK, item, err)
+}
+
+func (h *handlers) setItemDone(done bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		item, err := h.store.SetItemDone(c.Request.Context(), scopeOf(c), c.Param("id"), c.Param("day"), done)
+		respond(c, http.StatusOK, item, err)
+	}
+}
+
+func (h *handlers) deleteItem(c *gin.Context) {
+	deleted(c, h.store.DeleteItem(c.Request.Context(), scopeOf(c), c.Param("id")))
+}
+
+func (h *handlers) dayLog(c *gin.Context) {
+	l, err := h.store.Log(c.Request.Context(), scopeOf(c), c.Query("day"))
+	respond(c, http.StatusOK, l, err)
 }

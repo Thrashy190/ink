@@ -35,6 +35,13 @@ func requireText(s string, max int, what string) (string, error) {
 	return s, nil
 }
 
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func newID(id string) string {
 	if id == "" {
 		return uuid.NewString()
@@ -48,6 +55,14 @@ func validDay(day string) error {
 		return invalid(fmt.Sprintf("%q is not a date like 2026-12-31", day))
 	}
 	return nil
+}
+
+// dayOr checks day, or gives today's date on the server when day is "" (the web app sends the person's own).
+func dayOr(day string) (string, error) {
+	if day == "" {
+		return time.Now().Format(time.DateOnly), nil
+	}
+	return day, validDay(day)
 }
 
 func validOptionalDay(day *string) error {
@@ -116,9 +131,17 @@ type update struct {
 	args []any
 }
 
-func (u *update) set(column string, value any) {
+// set adds "column = $n" and returns the placeholder, for a raw expression that needs the same value.
+func (u *update) set(column string, value any) string {
+	p := u.arg(value)
+	u.sets = append(u.sets, column+" = "+p)
+	return p
+}
+
+// arg adds a value to the query and returns its placeholder.
+func (u *update) arg(value any) string {
 	u.args = append(u.args, value)
-	u.sets = append(u.sets, fmt.Sprintf("%s = $%d", column, len(u.args)+3))
+	return fmt.Sprintf("$%d", len(u.args)+3)
 }
 
 func (u *update) raw(expr string) { u.sets = append(u.sets, expr) }

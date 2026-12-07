@@ -208,8 +208,30 @@ export interface Task {
   doneOn: Day | null;
   checks: Day[];
   position: number;
+  /** The task's checklist. */
+  items: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * A step of a task or a story. checks lists the days it was checked: a step of a one-off task or a story is done once
+ * checked; a step of a repeating task is done on the days it was checked, so each day starts it over.
+ */
+export interface ChecklistItem {
+  id: string;
+  taskId: string | null;
+  storyId: string | null;
+  text: string;
+  position: number;
+  checks: Day[];
+}
+
+/** What was done on a day: tasks closed (or checked, when they repeat), steps checked, stories that reached a done column. */
+export interface DayLog {
+  tasks: { id: string; title: string; areaId: string | null }[];
+  items: { id: string; of: string; taskId: string | null; storyId: string | null; text: string }[];
+  stories: { id: string; boardId: string; boardName: string; title: string }[];
 }
 
 /** Something on a day, at a time ("09:30", local) or all day (starts and ends null). */
@@ -231,11 +253,15 @@ export interface Board {
   updatedAt: string;
 }
 
+/** What a story in a column is: to do, in progress (Waiting, In review…) or done. */
+export type ColumnCategory = "todo" | "doing" | "done";
+
 export interface BoardColumn {
   id: string;
   boardId: string;
   name: string;
   position: number;
+  category: ColumnCategory;
 }
 
 /** The parent of the stories that make up one larger piece of work. */
@@ -256,6 +282,9 @@ export interface Story {
   description: string;
   dueOn: Day | null;
   position: number;
+  /** The day it reached a done column. */
+  doneOn: Day | null;
+  items: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -267,7 +296,7 @@ export interface BoardDetail {
   stories: Story[];
 }
 
-/** A story with a due date, for the calendar. Done means it is in its board's last column. */
+/** A story with a due date, for the calendar. Done means it is in a done column. */
 export interface DueStory extends Story {
   boardName: string;
   done: boolean;

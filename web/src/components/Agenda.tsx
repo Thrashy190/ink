@@ -1,11 +1,11 @@
-import { NotePencil, Plus, SquaresFour } from "@phosphor-icons/react";
+import { CheckSquare, NotePencil, Plus, SquaresFour } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
-import { addDays, formatDay, relativeDay } from "../lib/dates";
+import { addDays, formatDay, relativeDay, today as todayOf } from "../lib/dates";
 import { plainLine } from "../lib/markdown";
 import type { Area, CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
-import { useDueStories, useEvents } from "../stores/planner";
+import { useDueStories, useEvents, useLog } from "../stores/planner";
 import { mayCreateIn, useVault } from "../stores/vault";
 import { EventDialog, type EventDraft } from "./EventDialog";
 import { IconButton } from "./ui";
@@ -92,6 +92,49 @@ export function DueSoon({ day, onlyThatDay }: { day: Day; onlyThatDay?: boolean 
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+/** What was done on a day, kept with the day: tasks closed, steps checked, stories finished. Nothing for days to come. */
+export function DoneLog({ day, areas }: { day: Day; areas: Area[] }) {
+  const future = day > todayOf();
+  const log = useLog(day);
+  const openStory = useVault((s) => s.openStory);
+  if (future) return null;
+  const l = log.data;
+  const count = l ? l.tasks.length + l.items.length + l.stories.length : 0;
+  const color = (areaId: string | null) => areas.find((a) => a.id === areaId)?.color ?? "var(--ink-faint)";
+  return (
+    <section aria-label="Done on this day">
+      <RailTitle>{day === todayOf() ? "Done today" : "Done that day"}</RailTitle>
+      {l && count === 0 && <p className="text-[13.5px] text-muted">Nothing checked yet.</p>}
+      <ul className="flex flex-col gap-0.5 text-[14px]">
+        {l?.tasks.map((t) => (
+          <li key={t.id} className="flex items-center gap-2.5 px-1 py-0.5">
+            <span className={ui.dot} style={{ background: color(t.areaId) }} />
+            <span className="min-w-0 flex-1 truncate text-soft">{t.title}</span>
+          </li>
+        ))}
+        {l?.items.map((i) => (
+          <li key={i.id} className="flex items-center gap-2.5 px-1 py-0.5" title={`A step of “${i.of}”`}>
+            <CheckSquare className="size-3.5 shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate text-soft">
+              {i.text} <span className="text-muted">· {i.of}</span>
+            </span>
+          </li>
+        ))}
+        {l?.stories.map((st) => (
+          <li key={st.id}>
+            <button type="button" onClick={() => openStory(st.boardId, st.id)} className="flex w-full items-center gap-2.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-hover">
+              <SquaresFour className="size-3.5 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate text-soft">
+                {st.title} <span className="text-muted">· {st.boardName}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

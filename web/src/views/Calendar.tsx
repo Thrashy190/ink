@@ -1,6 +1,6 @@
 import { CaretLeft, CaretRight, Check, NotePencil, Plus, SquaresFour, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DailyNoteCard, DueSoon, RailTitle, Schedule } from "../components/Agenda";
+import { DailyNoteCard, DoneLog, DueSoon, RailTitle, Schedule } from "../components/Agenda";
 import { EventDialog, type EventDraft } from "../components/EventDialog";
 import { QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
@@ -408,6 +408,7 @@ function DayPanel({ day, items, areas }: { day: Day; items: DayItems | undefined
         </section>
         <Schedule day={day} areas={areas} />
         <DueSoon day={day} onlyThatDay />
+        <DoneLog day={day} areas={areas} />
       </div>
     </aside>
   );

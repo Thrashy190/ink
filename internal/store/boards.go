@@ -17,11 +17,14 @@ type Board struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Column is a board's column. Category says what a story in it is: "todo", "doing" (in progress: Waiting, In review…)
+// or "done".
 type Column struct {
 	ID       string  `json:"id"`
 	BoardID  string  `json:"boardId"`
 	Name     string  `json:"name"`
 	Position float64 `json:"position"`
+	Category string  `json:"category"`
 }
 
 // Epic is the parent of stories that belong to one larger piece of work.
@@ -34,16 +37,19 @@ type Epic struct {
 }
 
 type Story struct {
-	ID          string    `json:"id"`
-	BoardID     string    `json:"boardId"`
-	ColumnID    string    `json:"columnId"`
-	EpicID      *string   `json:"epicId"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	DueOn       *string   `json:"dueOn"`
-	Position    float64   `json:"position"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string  `json:"id"`
+	BoardID     string  `json:"boardId"`
+	ColumnID    string  `json:"columnId"`
+	EpicID      *string `json:"epicId"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	DueOn       *string `json:"dueOn"`
+	Position    float64 `json:"position"`
+	// DoneOn is the day the story reached a done column
+	DoneOn    *string   `json:"doneOn"`
+	Items     []Item    `json:"items"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // BoardDetail is everything a board's page shows.
@@ -58,7 +64,7 @@ type BoardDetail struct {
 type DueStory struct {
 	Story
 	BoardName string `json:"boardName"`
-	// Done is true when the story is in its board's last column.
+	// Done is true when the story is in a done column.
 	Done bool `json:"done"`
 }
 
@@ -86,9 +92,11 @@ type StoryPatch struct {
 	Title       *string
 	Description *string
 	ColumnID    *string
-	EpicID      Optional[string]
-	DueOn       Optional[string]
-	Position    *float64
+	// Today is the person's own day ("2026-12-07"), for when the story reaches a done column
+	Today    *string
+	EpicID   Optional[string]
+	DueOn    Optional[string]
+	Position *float64
 }
 
 type NewEpic struct {
@@ -104,14 +112,21 @@ type EpicPatch struct {
 	Description *string
 }
 
-// The columns a new board starts with.
-var defaultColumns = []string{"To do", "In progress", "Done"}
+// The columns a new board starts with, and what each means.
+var defaultColumns = []struct{ name, category string }{{"To do", "todo"}, {"In progress", "doing"}, {"Done", "done"}}
+
+func validCategory(c string) error {
+	if c != "todo" && c != "doing" && c != "done" {
+		return invalid("a column is todo, doing or done")
+	}
+	return nil
+}
 
 const (
 	boardColumns  = `id::text, name, area_id::text, created_at, updated_at`
-	columnColumns = `id::text, board_id::text, name, position`
+	columnColumns = `id::text, board_id::text, name, position, category`
 	epicColumns   = `id::text, board_id::text, title, color, description`
-	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, created_at, updated_at`
+	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, created_at, updated_at`
 )
 
 func scanBoard(row pgx.Row) (Board, error) {
@@ -122,7 +137,7 @@ func scanBoard(row pgx.Row) (Board, error) {
 
 func scanColumn(row pgx.Row) (Column, error) {
 	var c Column
-	err := row.Scan(&c.ID, &c.BoardID, &c.Name, &c.Position)
+	err := row.Scan(&c.ID, &c.BoardID, &c.Name, &c.Position, &c.Category)
 	return c, err
 }
 
@@ -134,7 +149,8 @@ func scanEpic(row pgx.Row) (Epic, error) {
 
 func scanStory(row pgx.Row) (Story, error) {
 	var s Story
-	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.CreatedAt, &s.UpdatedAt)
+	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.CreatedAt, &s.UpdatedAt)
+	s.Items = []Item{}
 	return s, err
 }
 
@@ -173,7 +189,19 @@ func (s *Store) Board(ctx context.Context, sc Scope, id string) (BoardDetail, er
 	if err != nil {
 		return d, err
 	}
-	d.Stories, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Story, error) { return scanStory(row) })
+	if d.Stories, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Story, error) { return scanStory(row) }); err != nil {
+		return d, err
+	}
+	ids := make([]string, len(d.Stories))
+	for i, st := range d.Stories {
+		ids[i] = st.ID
+	}
+	items, err := s.itemsOf(ctx, "story_id", ids)
+	for i := range d.Stories {
+		if list := items[d.Stories[i].ID]; list != nil {
+			d.Stories[i].Items = list
+		}
+	}
 	return d, err
 }
 
@@ -194,8 +222,8 @@ func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, 
 		return Board{}, mapErr(err, boardTaken(name), missingArea)
 	}
 	for i, col := range defaultColumns {
-		if _, err := tx.Exec(ctx, `INSERT INTO board_columns (id, board_id, name, position) VALUES ($1, $2, $3, $4)`,
-			newID(""), b.ID, col, i+1); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO board_columns (id, board_id, name, position, category) VALUES ($1, $2, $3, $4, $5)`,
+			newID(""), b.ID, col.name, i+1, col.category); err != nil {
 			return Board{}, err
 		}
 	}
@@ -229,19 +257,28 @@ func (s *Store) DeleteBoard(ctx context.Context, sc Scope, id string) error {
 	return deleteRow(ctx, s, "boards", ownRow, sc, id, "board")
 }
 
-func (s *Store) CreateColumn(ctx context.Context, sc Scope, boardID, id, name string) (Column, error) {
+// CreateColumn adds a column at the end of a board, in progress unless category says otherwise.
+func (s *Store) CreateColumn(ctx context.Context, sc Scope, boardID, id, name, category string) (Column, error) {
 	name, err := requireText(name, 60, "the name")
 	if err != nil {
 		return Column{}, err
 	}
-	c, err := scanColumn(s.pool.QueryRow(ctx, `INSERT INTO board_columns (id, board_id, name, position)
-		SELECT $4, b.id, $5, (SELECT COALESCE(max(position), 0) + 1 FROM board_columns WHERE board_id = b.id)
+	if category == "" {
+		category = "doing"
+	}
+	if err := validCategory(category); err != nil {
+		return Column{}, err
+	}
+	c, err := scanColumn(s.pool.QueryRow(ctx, `INSERT INTO board_columns (id, board_id, name, position, category)
+		SELECT $4, b.id, $5, (SELECT COALESCE(max(position), 0) + 1 FROM board_columns WHERE board_id = b.id), $6
 		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND b.owner_id = $3
-		RETURNING `+columnColumns, boardID, sc.VaultID, sc.UserID, newID(id), name))
+		RETURNING `+columnColumns, boardID, sc.VaultID, sc.UserID, newID(id), name, category))
 	return c, mapErr(orNotFound(err, "board"), "", "the board doesn't exist")
 }
 
-func (s *Store) UpdateColumn(ctx context.Context, sc Scope, id string, name *string, position *float64) (Column, error) {
+// UpdateColumn renames, moves or changes the category of a column. Stories that come to be in a done column, or no
+// longer are, are marked done today (in the person's day, today) or not.
+func (s *Store) UpdateColumn(ctx context.Context, sc Scope, id string, name *string, position *float64, category *string, today string) (Column, error) {
 	var u update
 	if name != nil {
 		n, err := requireText(*name, 60, "the name")
@@ -253,12 +290,30 @@ func (s *Store) UpdateColumn(ctx context.Context, sc Scope, id string, name *str
 	if position != nil {
 		u.set("position", *position)
 	}
+	if category != nil {
+		if err := validCategory(*category); err != nil {
+			return Column{}, err
+		}
+		u.set("category", *category)
+	}
 	if u.empty() {
 		c, err := scanColumn(s.pool.QueryRow(ctx, selectRow("board_columns", boardRow, columnColumns), id, sc.VaultID, sc.UserID))
 		return c, orNotFound(err, "column")
 	}
 	c, err := scanColumn(s.pool.QueryRow(ctx, u.sql("board_columns", boardRow, columnColumns), u.params(id, sc)...))
-	return c, orNotFound(err, "column")
+	if err != nil {
+		return c, orNotFound(err, "column")
+	}
+	if category != nil {
+		day, err := dayOr(today)
+		if err != nil {
+			return c, err
+		}
+		_, err = s.pool.Exec(ctx, `UPDATE stories SET done_on = CASE WHEN $2 = 'done' THEN COALESCE(done_on, $3::date) END
+			WHERE column_id = $1`, c.ID, c.Category, day)
+		return c, err
+	}
+	return c, nil
 }
 
 // DeleteColumn removes an empty column. One that still holds stories answers a conflict.
@@ -348,7 +403,15 @@ func (s *Store) UpdateStory(ctx context.Context, sc Scope, id string, patch Stor
 		u.set("description", *patch.Description)
 	}
 	if patch.ColumnID != nil {
-		u.set("column_id", *patch.ColumnID)
+		day, err := dayOr(deref(patch.Today))
+		if err != nil {
+			return Story{}, err
+		}
+		col := u.set("column_id", *patch.ColumnID)
+		// Reaching a done column marks the story done that day; leaving the done columns, not done
+		u.raw(fmt.Sprintf(`done_on = CASE WHEN (SELECT category FROM board_columns WHERE id = %s) = 'done'
+			THEN CASE WHEN (SELECT category FROM board_columns WHERE id = stories.column_id) = 'done' THEN done_on ELSE %s::date END END`,
+			col, u.arg(day)))
 	}
 	if patch.EpicID.Set {
 		u.set("epic_id", patch.EpicID.Value)
@@ -384,8 +447,8 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string) ([]Du
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.column_id::text, s.epic_id::text, s.title,
-			s.description, s.due_on::text, s.position, s.created_at, s.updated_at, b.name,
-			s.column_id = (SELECT c.id FROM board_columns c WHERE c.board_id = s.board_id ORDER BY c.position DESC LIMIT 1)
+			s.description, s.due_on::text, s.position, s.done_on::text, s.created_at, s.updated_at, b.name,
+			(SELECT c.category = 'done' FROM board_columns c WHERE c.id = s.column_id)
 		FROM stories s JOIN boards b ON b.id = s.board_id
 		WHERE b.vault_id = $3 AND b.owner_id = $4 AND s.due_on BETWEEN $1::date AND $2::date
 		ORDER BY s.due_on, lower(s.title)`, from, to, sc.VaultID, sc.UserID)
@@ -395,7 +458,8 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string) ([]Du
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (DueStory, error) {
 		var d DueStory
 		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
-			&d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.Done)
+			&d.DoneOn, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.Done)
+		d.Items = []Item{}
 		return d, err
 	})
 }
