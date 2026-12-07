@@ -281,21 +281,21 @@ function EpicBar(props: {
             key={epic.id}
             type="button"
             aria-pressed={filter === epic.id}
-            title={epic.description || epic.title}
+            title={epic.description ? `${epic.title}\n\n${epic.description}` : epic.title}
             onClick={() => onFilter(filter === epic.id ? null : epic.id)}
             onContextMenu={(e) => {
               e.preventDefault();
               onOpenEpic(epic.id);
             }}
             onDoubleClick={() => onOpenEpic(epic.id)}
-            className="group flex h-7 items-center gap-2 rounded-md border border-line px-2.5 text-[13.5px] text-soft transition-colors hover:border-line-strong hover:text-fg aria-pressed:border-line-strong aria-pressed:bg-hover aria-pressed:text-fg"
+            className="group flex h-7 max-w-72 min-w-0 items-center gap-2 rounded-md border border-line px-2.5 text-[13.5px] text-soft transition-colors hover:border-line-strong hover:text-fg aria-pressed:border-line-strong aria-pressed:bg-hover aria-pressed:text-fg"
           >
             <span className={ui.dot} style={{ background: epic.color }} />
-            {epic.title}
-            <span className="font-mono text-[12px] text-muted tabular-nums">
+            <span className="truncate">{epic.title}</span>
+            <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">
               {done}/{mine.length}
             </span>
-            <span className="relative h-0.5 w-8 overflow-hidden rounded-full bg-line-strong">
+            <span className="relative h-0.5 w-8 shrink-0 overflow-hidden rounded-full bg-line-strong">
               <span className="absolute inset-y-0 left-0" style={{ width: mine.length ? `${(done / mine.length) * 100}%` : 0, background: epic.color }} />
             </span>
           </button>
@@ -543,15 +543,18 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
       }}
       onClick={onOpen}
       className={cx(
-        "grid w-full gap-2 rounded-md border bg-raised px-3 py-2.5 text-left transition-colors hover:border-line-strong",
+        // One track no wider than the column, so a long title wraps (even a word with no spaces) instead of pushing out
+        "grid w-full grid-cols-[minmax(0,1fr)] gap-2 rounded-md border bg-raised px-3 py-2.5 text-left transition-colors hover:border-line-strong",
         open ? "border-brand" : "border-line",
       )}
     >
       <span className="flex items-start gap-2">
         <kind.icon className={cx("mt-0.5 size-3.5 shrink-0", kind.className)} aria-label={kind.label} />
-        <span className={cx("text-[14px] leading-snug", done ? "text-muted line-through decoration-faint" : "text-fg")}>{story.title}</span>
+        <span className={cx("line-clamp-5 min-w-0 flex-1 text-[14px] leading-snug [overflow-wrap:anywhere]", done ? "text-muted line-through decoration-faint" : "text-fg")}>
+          {story.title}
+        </span>
         {assignee && (
-          <span className="ml-auto" title={`For ${assignee.displayName || assignee.username}`} aria-label={`For ${assignee.displayName || assignee.username}`}>
+          <span className="shrink-0" title={`For ${assignee.displayName || assignee.username}`} aria-label={`For ${assignee.displayName || assignee.username}`}>
             <Avatar user={assignee} size={20} />
           </span>
         )}
@@ -559,9 +562,9 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
       {labels.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {labels.map((l) => (
-            <span key={l.id} className="flex items-center gap-1 rounded border border-line px-1.5 text-[11.5px] leading-[1.6] text-soft">
+            <span key={l.id} className="flex max-w-full min-w-0 items-center gap-1 rounded border border-line px-1.5 text-[11.5px] leading-[1.6] text-soft">
               <span className={ui.dot} style={{ background: l.color }} />
-              {l.name}
+              <span className="truncate">{l.name}</span>
             </span>
           ))}
         </span>
