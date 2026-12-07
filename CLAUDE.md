@@ -57,19 +57,11 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 ## Pending
 
-- **Repeat rules live in two places that must agree**: `CleanRepeat` and the `repeat` CHECK constraints on the server, `occurs` in `web/src/lib/recurrence.ts` in the browser. A new rule changes all three, with a test on each side.
+- **Repeat rules live in two places that must agree**: `CleanRepeat` and the `repeat` CHECK constraints on the server, `occurs` in `web/src/lib/recurrence.ts` in the browser. A new rule changes all three, with a test on each side. `occurs` also leaves out a routine's `skips` and spans an event's `lastDay`; the `Events` query takes in what lasts into the range.
 
 Nothing is half-built. What comes next was decided with the maintainer; build it in this order, one `feat:` commit per item straight to main, with `make check` passing and the change tried in a browser. Where an item leaves a behaviour open, ask the maintainer instead of inventing it.
 
-**The calendar, as in Google Calendar** (asked for on 2026-12-07; the maintainer uses it every day, with a work routine Monday to Friday 9 to 4)
-
-- Routines show in the week and the day's panel, not in the month (they filled every cell); the routines toggle is the week's.
-- Each event may have its own colour; without one it takes its area's or its calendar's. Cards are filled with the colour, whole, not a stripe on the edge; their text is chosen to stay at 4.5:1 on each colour of `PALETTE`, in both themes (extend `lib/theme.test.ts`).
-- In the week, dragging over the hours of a day selects them and opens a new event for that span (15-minute steps). Events move by dragging (to another time or day) and get longer or shorter by dragging their bottom edge.
-- Changing or deleting one day of a routine asks, as Google does: only this day, this day and the following, or all of them. One day is skipped by the routine and, when changed, becomes an event of its own that remembers which day of the routine it replaces; "the following" ends the routine the day before and starts a new one with the change. Checks go with the days they belong to.
-- All-day events can span several days (holidays from the 10th to the 14th), made by dragging over the all-day row or the month. Timed events stay within one day.
-
-**The sidebar**: each section (Boards, Notes, Diagrams) folds and unfolds with a caret beside its name, kept for each person and vault like the rest of the layout.
+Done from the requests of 2026-12-07: routines only in the week, a colour for each event filling its card, dragging to make, move and resize events, changing or deleting one day of a routine (or it and the following), all-day events over several days, and folding the sidebar's sections.
 
 **Diagrams**, drawn inside Ink (asked for on 2026-12-07). The maintainer draws cloud architectures; draw.io is only the visual reference, nothing is embedded from it or any other service.
 
