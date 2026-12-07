@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -22,6 +23,11 @@ func (h *handlers) diagramRoutes(api *gin.RouterGroup) {
 	api.PATCH("/diagrams/:id", validID, h.page("diagram", write), diagrams, h.updateDiagram)
 	api.PUT("/diagrams/:id/doc", validID, h.page("diagram", write), diagrams, h.saveDiagram)
 	api.DELETE("/diagrams/:id", validID, h.page("diagram", write), diagrams, h.deleteDiagram)
+	// Earlier drawings, for the vault's owners, as a note's
+	owners := requireRole(store.RoleOwner)
+	api.GET("/diagrams/:id/versions", owners, validID, h.page("diagram", read), h.diagramVersions)
+	api.GET("/diagrams/:id/versions/:version", owners, validID, h.page("diagram", read), h.diagramVersion)
+	api.POST("/diagrams/:id/versions/:version/restore", owners, validID, h.page("diagram", write), diagrams, h.restoreDiagramVersion)
 }
 
 type diagramRequest struct {
@@ -91,6 +97,40 @@ func (h *handlers) saveDiagram(c *gin.Context) {
 		return
 	}
 	d, err := h.store.SaveDiagram(c.Request.Context(), scopeOf(c), c.Param("id"), req.Version, req.Doc)
+	respond(c, http.StatusOK, d, err)
+}
+
+func (h *handlers) diagramVersions(c *gin.Context) {
+	list, err := h.store.DiagramVersions(c.Request.Context(), scopeOf(c), c.Param("id"))
+	respond(c, http.StatusOK, emptyIfNil(list), err)
+}
+
+func (h *handlers) diagramVersion(c *gin.Context) {
+	id, ok := versionID(c)
+	if !ok {
+		return
+	}
+	v, err := h.store.DiagramVersionDoc(c.Request.Context(), scopeOf(c), c.Param("id"), id)
+	respond(c, http.StatusOK, v, err)
+}
+
+// restoreDiagramVersion puts an earlier drawing back, keeping the one it replaces as a version first.
+func (h *handlers) restoreDiagramVersion(c *gin.Context) {
+	id, ok := versionID(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	v, err := h.store.DiagramVersionDoc(ctx, scopeOf(c), c.Param("id"), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	d, err := h.store.RestoreDiagramVersion(ctx, scopeOf(c), c.Param("id"), id)
+	if err == nil {
+		h.treeChanged(c)
+		h.record(c, store.NewActivity{Action: "diagram.restore", FolderID: d.FolderID, Title: d.Name, Detail: v.CreatedAt.UTC().Format(time.RFC3339)})
+	}
 	respond(c, http.StatusOK, d, err)
 }
 

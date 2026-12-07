@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -141,21 +140,106 @@ func (s *Store) UpdateDiagram(ctx context.Context, sc Scope, id string, p Diagra
 }
 
 // SaveDiagram replaces a diagram's drawing, if it is still the version the change was made from (base); if someone
-// saved it meanwhile, it is a conflict and nothing changes.
+// saved it meanwhile, it is a conflict and nothing changes. The drawing it replaces is kept as a version when the
+// last one is older than sessionGap: once each time someone sits down to draw.
 func (s *Store) SaveDiagram(ctx context.Context, sc Scope, id string, base int, doc json.RawMessage) (Diagram, error) {
 	doc, err := cleanDoc(doc)
 	if err != nil {
 		return Diagram{}, err
 	}
-	d, err := scanDiagram(s.pool.QueryRow(ctx, `UPDATE diagrams SET doc = $3, version = version + 1, updated_by = $4, updated_at = now()
-		WHERE id = $1 AND vault_id = $2 AND version = $5 RETURNING `+diagramColumns, id, sc.VaultID, doc, sc.UserID, base))
-	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-		return d, err
-	}
-	if _, err := s.DiagramDoc(ctx, sc, id); err != nil {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
 		return Diagram{}, err
 	}
-	return Diagram{}, conflict("someone else saved the diagram meanwhile")
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	var version int
+	if err := tx.QueryRow(ctx, `SELECT version FROM diagrams WHERE id = $1 AND vault_id = $2 FOR UPDATE`, id, sc.VaultID).Scan(&version); err != nil {
+		return Diagram{}, orNotFound(err, "diagram")
+	}
+	if version != base {
+		return Diagram{}, conflict("someone else saved the diagram meanwhile")
+	}
+	if err := keepDiagramVersion(ctx, tx, sc, id, false); err != nil {
+		return Diagram{}, err
+	}
+	d, err := scanDiagram(tx.QueryRow(ctx, `UPDATE diagrams SET doc = $3, version = version + 1, updated_by = $4, updated_at = now()
+		WHERE id = $1 AND vault_id = $2 RETURNING `+diagramColumns, id, sc.VaultID, doc, sc.UserID))
+	if err != nil {
+		return Diagram{}, err
+	}
+	return d, tx.Commit(ctx)
+}
+
+// keepDiagramVersion keeps a diagram's drawing as it is now, as a version, if its last version is older than
+// sessionGap (or force). An empty drawing is nothing to go back to.
+func keepDiagramVersion(ctx context.Context, tx pgx.Tx, sc Scope, id string, force bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO diagram_versions (vault_id, diagram_id, doc, user_id)
+		SELECT vault_id, id, doc, $3 FROM diagrams d WHERE id = $1 AND vault_id = $2 AND doc <> '{}'
+		AND ($4 OR NOT EXISTS (SELECT 1 FROM diagram_versions v WHERE v.diagram_id = d.id AND v.created_at > now() - $5 * interval '1 second'))`,
+		id, sc.VaultID, sc.UserID, force, int64(sessionGap.Seconds()))
+	return err
+}
+
+// DiagramVersion is an earlier drawing of a diagram; Doc only when one is asked for.
+type DiagramVersion struct {
+	ID        int64           `json:"id"`
+	Size      int             `json:"size"`
+	User      *Person         `json:"user"`
+	CreatedAt time.Time       `json:"createdAt"`
+	Doc       json.RawMessage `json:"doc,omitempty"`
+}
+
+func scanDiagramVersion(row pgx.Row, extra ...any) (DiagramVersion, error) {
+	var v DiagramVersion
+	var userID, username, displayName *string
+	err := row.Scan(append([]any{&v.ID, &v.Size, &userID, &username, &displayName, &v.CreatedAt}, extra...)...)
+	if userID != nil {
+		v.User = &Person{ID: *userID, Username: *username, DisplayName: *displayName}
+	}
+	return v, err
+}
+
+const diagramVersionColumns = `v.id, octet_length(v.doc::text), u.id::text, u.username, u.display_name, v.created_at`
+
+// DiagramVersions lists a diagram's earlier drawings, newest first.
+func (s *Store) DiagramVersions(ctx context.Context, sc Scope, id string) ([]DiagramVersion, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+diagramVersionColumns+` FROM diagram_versions v LEFT JOIN users u ON u.id = v.user_id
+		WHERE v.diagram_id = $1 AND v.vault_id = $2 ORDER BY v.id DESC`, id, sc.VaultID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (DiagramVersion, error) { return scanDiagramVersion(r) })
+}
+
+// DiagramVersionDoc is one earlier drawing of a diagram, with the drawing.
+func (s *Store) DiagramVersionDoc(ctx context.Context, sc Scope, id string, version int64) (DiagramVersion, error) {
+	var doc json.RawMessage
+	v, err := scanDiagramVersion(s.pool.QueryRow(ctx, `SELECT `+diagramVersionColumns+`, v.doc FROM diagram_versions v LEFT JOIN users u ON u.id = v.user_id
+		WHERE v.id = $3 AND v.diagram_id = $1 AND v.vault_id = $2`, id, sc.VaultID, version), &doc)
+	v.Doc = doc
+	return v, orNotFound(err, "version")
+}
+
+// RestoreDiagramVersion puts an earlier drawing back, keeping the one it replaces as a version first.
+func (s *Store) RestoreDiagramVersion(ctx context.Context, sc Scope, id string, version int64) (Diagram, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Diagram{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	var doc json.RawMessage
+	if err := tx.QueryRow(ctx, `SELECT doc FROM diagram_versions WHERE id = $3 AND diagram_id = $1 AND vault_id = $2`, id, sc.VaultID, version).Scan(&doc); err != nil {
+		return Diagram{}, orNotFound(err, "version")
+	}
+	if err := keepDiagramVersion(ctx, tx, sc, id, true); err != nil {
+		return Diagram{}, err
+	}
+	d, err := scanDiagram(tx.QueryRow(ctx, `UPDATE diagrams SET doc = $3, version = version + 1, updated_by = $4, updated_at = now()
+		WHERE id = $1 AND vault_id = $2 RETURNING `+diagramColumns, id, sc.VaultID, doc, sc.UserID))
+	if err != nil {
+		return Diagram{}, orNotFound(err, "diagram")
+	}
+	return d, tx.Commit(ctx)
 }
 
 func (s *Store) DeleteDiagram(ctx context.Context, sc Scope, id string) error {

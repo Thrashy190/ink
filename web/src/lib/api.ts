@@ -14,6 +14,7 @@ import type {
   DayLog,
   Diagram,
   DiagramDoc,
+  DiagramVersion,
   DueStory,
   Epic,
   Folder,
@@ -232,6 +233,9 @@ export const api = {
   /** Saves a drawing changed from version; a 409 says someone saved it meanwhile. */
   saveDiagram: (id: string, version: number, doc: Record<string, unknown>) => request<Diagram>(v(`/diagrams/${id}/doc`), json("PUT", { version, doc })),
   deleteDiagram: (id: string) => request<void>(v(`/diagrams/${id}`), { method: "DELETE" }),
+  diagramVersions: (id: string) => request<DiagramVersion[]>(v(`/diagrams/${id}/versions`)),
+  diagramVersion: (id: string, version: number) => request<DiagramVersion>(v(`/diagrams/${id}/versions/${version}`)),
+  restoreDiagramVersion: (id: string, version: number) => request<Diagram>(v(`/diagrams/${id}/versions/${version}/restore`), json("POST", {})),
   updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
   setEventDone: (id: string, day: Day, done: boolean) => request<CalendarEvent>(v(`/events/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
   deleteEvent: (id: string) => request<void>(v(`/events/${id}`), { method: "DELETE" }),

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/Thrashy190/ink/internal/config"
@@ -173,10 +174,23 @@ func TestPages(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.what, code, c.want)
 		}
 	}
+	// Its earlier drawings are for the vault's owners
+	k.call(ada, "PUT", v+"/diagrams/"+arch.ID+"/doc", map[string]any{"version": 2, "doc": map[string]any{"shapes": []any{}}}, nil)
+	if code := k.call(rb, "GET", v+"/diagrams/"+arch.ID+"/versions", nil, nil); code != http.StatusForbidden {
+		t.Errorf("a reader looking at a diagram's versions: %d, want 403", code)
+	}
+	var versions []store.DiagramVersion
+	if code := k.call(ada, "GET", v+"/diagrams/"+arch.ID+"/versions", nil, &versions); code != http.StatusOK || len(versions) != 1 {
+		t.Fatalf("the owner's versions of the diagram: %d, %+v", code, versions)
+	}
+	if code := k.call(ada, "POST", v+"/diagrams/"+arch.ID+"/versions/"+strconv.FormatInt(versions[0].ID, 10)+"/restore", nil, nil); code != http.StatusOK {
+		t.Errorf("restoring a version: %d", code)
+	}
+
 	var diagrams []store.Diagram
 	k.call(gb, "GET", v+"/diagrams", nil, &diagrams)
-	if len(diagrams) != 1 || diagrams[0].ID != arch.ID || diagrams[0].Version != 2 {
-		t.Errorf("the guest's diagrams: %+v, want the one shared, saved once", diagrams)
+	if len(diagrams) != 1 || diagrams[0].ID != arch.ID || diagrams[0].Version != 4 {
+		t.Errorf("the guest's diagrams: %+v, want the one shared, saved twice and restored once", diagrams)
 	}
 
 	var tree treeResponse

@@ -69,6 +69,7 @@ export interface Activity {
     | "diagram.create"
     | "diagram.move"
     | "diagram.rename"
+    | "diagram.restore"
     | "diagram.delete";
   user: Person | null;
   noteId: string | null;
@@ -307,6 +308,15 @@ export interface Diagram {
   version: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** An earlier drawing of a diagram, for its vault's owners; doc only when one is asked for. size is in bytes. */
+export interface DiagramVersion {
+  id: number;
+  size: number;
+  user: Person | null;
+  createdAt: string;
+  doc?: Record<string, unknown>;
 }
 
 /** A diagram with its drawing (diagram/drawing.ts), as the server keeps it: an object it does not look into. */

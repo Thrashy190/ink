@@ -189,7 +189,8 @@ func (s *Store) Undelete(ctx context.Context, sc Scope, noteID string) (Note, er
 	return Note{}, conflict("no free title for the note")
 }
 
-// ForgetHistory deletes activity and versions older than days, keeping each note's latest version. 0 keeps everything.
+// ForgetHistory deletes activity and versions older than days, keeping each note's and diagram's latest version. 0
+// keeps everything.
 func (s *Store) ForgetHistory(ctx context.Context, days int) error {
 	if days <= 0 {
 		return nil
@@ -197,7 +198,11 @@ func (s *Store) ForgetHistory(ctx context.Context, days int) error {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM activity WHERE created_at < now() - $1 * interval '1 day'`, days); err != nil {
 		return err
 	}
-	_, err := s.pool.Exec(ctx, `DELETE FROM note_versions v WHERE created_at < now() - $1 * interval '1 day'
-		AND id <> (SELECT max(id) FROM note_versions w WHERE w.note_id = v.note_id)`, days)
+	if _, err := s.pool.Exec(ctx, `DELETE FROM note_versions v WHERE created_at < now() - $1 * interval '1 day'
+		AND id <> (SELECT max(id) FROM note_versions w WHERE w.note_id = v.note_id)`, days); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM diagram_versions v WHERE created_at < now() - $1 * interval '1 day'
+		AND id <> (SELECT max(id) FROM diagram_versions w WHERE w.diagram_id = v.diagram_id)`, days)
 	return err
 }

@@ -1,6 +1,6 @@
 // A diagram page: the whole drawing, fitted to the screen, and Edit to draw on it. What is drawn is saved a moment
 // after each change, from the version it started from: when someone else saved meanwhile, it asks what to keep.
-import { ArrowSquareOut, CircleNotch, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowSquareOut, CircleNotch, ClockCounterClockwise, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -12,6 +12,7 @@ import { newId } from "../lib/folders";
 import { queryClient } from "../lib/query";
 import type { DiagramDoc } from "../lib/types";
 import { cx, ui } from "../lib/ui";
+import { formatStamp } from "../stores/me";
 import { mayChangePage, useVault } from "../stores/vault";
 
 /** The editor, loaded the first time a diagram shows: React Flow is in it. */
@@ -114,6 +115,8 @@ function DiagramPage({ id }: { id: string }) {
   const saver = useDiagramSaver(doc);
   const canvas = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const owner = useVault((s) => s.role === "owner" && !s.guest);
+  const [history, setHistory] = useState(false);
   const exportAs = (format: "svg" | "png") => {
     if (!drawing || !canvas.current) return;
     void import("../diagram/export")
@@ -156,6 +159,11 @@ function DiagramPage({ id }: { id: string }) {
           </button>
         )}
         {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+        {owner && !editing && (
+          <button type="button" className={ui.quiet} onClick={() => setHistory(true)} title="Earlier drawings of this diagram">
+            <ClockCounterClockwise className="size-4" /> History
+          </button>
+        )}
         {canEdit &&
           (editing ? (
             <button type="button" className={ui.primary} onClick={() => void done()}>
@@ -183,6 +191,17 @@ function DiagramPage({ id }: { id: string }) {
           </Suspense>
         )}
       </div>
+      {history && (
+        <DiagramHistory
+          id={id}
+          name={meta?.name ?? ""}
+          onClose={() => setHistory(false)}
+          onRestored={() => {
+            setHistory(false);
+            void query.refetch();
+          }}
+        />
+      )}
       {saver.state === "conflict" && (
         <ConflictDialog
           name={meta?.name ?? ""}
@@ -307,5 +326,75 @@ export function DiagramEditorDialog({ id, onClose }: { id: string; onClose: () =
       )}
     </div>,
     document.body,
+  );
+}
+
+/** For a vault's owners: a diagram's earlier drawings, each shown, and putting one back. */
+function DiagramHistory({ id, name, onClose, onRestored }: { id: string; name: string; onClose: () => void; onRestored: () => void }) {
+  const versions = useQuery({ queryKey: ["diagram-versions", id], queryFn: () => api.diagramVersions(id) });
+  const [chosen, setChosen] = useState<number | null>(null);
+  const shown = chosen ?? versions.data?.[0]?.id ?? null;
+  const version = useQuery({ queryKey: ["diagram-version", id, shown], queryFn: () => api.diagramVersion(id, shown!), enabled: shown !== null });
+  const drawing = useMemo(() => version.data?.doc && readDrawing(version.data.doc), [version.data]);
+  const [busy, setBusy] = useState(false);
+  const restore = async () => {
+    if (shown === null || !confirm("Put this drawing back? The drawing now is kept as a version too.")) return;
+    setBusy(true);
+    try {
+      useVault.getState().upsertPage("diagram", await api.restoreDiagramVersion(id, shown));
+      useVault.getState().toast(`Restored the drawing of ${formatStamp(version.data!.createdAt, "dayTime")}`);
+      onRestored();
+    } catch (err) {
+      useVault.getState().toast(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={`History of “${name}”`}
+      onClose={onClose}
+      width={980}
+      footer={
+        <>
+          <span className="flex-1" />
+          <button type="button" className={ui.primary} disabled={shown === null || busy} onClick={() => void restore()}>
+            <ArrowCounterClockwise className="size-4" /> Restore this drawing
+          </button>
+        </>
+      }
+    >
+      {versions.isLoading ? (
+        <CircleNotch className="size-5 animate-spin text-muted" aria-label="Loading" />
+      ) : !versions.data?.length ? (
+        <p className="text-[14px] text-muted">No earlier drawings yet. One is kept when someone starts drawing on the diagram after a while, and before an earlier one is restored.</p>
+      ) : (
+        <div className="grid h-[60vh] grid-cols-[220px_minmax(0,1fr)] gap-3">
+          <ul className="overflow-y-auto border-r border-line pr-2" aria-label="Versions">
+            {versions.data.map((v) => (
+              <li key={v.id}>
+                <button
+                  type="button"
+                  aria-pressed={v.id === shown}
+                  onClick={() => setChosen(v.id)}
+                  className="grid w-full gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-hover aria-pressed:bg-hover"
+                >
+                  <span className="text-[13.5px] text-fg">{formatStamp(v.createdAt, "dayTime")}</span>
+                  <span className="truncate text-[12.5px] text-muted">{v.user ? `Then ${v.user.displayName || v.user.username} drew` : "Kept"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="relative min-h-0 rounded-lg border border-line bg-bg">
+            {drawing ? (
+              <Suspense fallback={null}>
+                <DiagramCanvas key={shown} drawing={drawing} editable={false} />
+              </Suspense>
+            ) : (
+              <CircleNotch className="m-auto mt-8 size-5 animate-spin text-muted" aria-label="Loading" />
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }

@@ -116,6 +116,9 @@ type Store interface {
 	UpdateDiagram(ctx context.Context, sc store.Scope, id string, p store.DiagramPatch) (store.Diagram, []store.Note, error)
 	SaveDiagram(ctx context.Context, sc store.Scope, id string, base int, doc json.RawMessage) (store.Diagram, error)
 	DeleteDiagram(ctx context.Context, sc store.Scope, id string) error
+	DiagramVersions(ctx context.Context, sc store.Scope, id string) ([]store.DiagramVersion, error)
+	DiagramVersionDoc(ctx context.Context, sc store.Scope, id string, version int64) (store.DiagramVersion, error)
+	RestoreDiagramVersion(ctx context.Context, sc store.Scope, id string, version int64) (store.Diagram, error)
 	PageOf(ctx context.Context, vaultID, kind, id string) (store.Page, error)
 	TodayStories(ctx context.Context, sc store.Scope, day string) ([]store.DueStory, error)
 	CreateLabel(ctx context.Context, sc store.Scope, boardID, id, name, color string) (store.Label, error)

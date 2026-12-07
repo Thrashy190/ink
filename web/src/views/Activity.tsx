@@ -79,6 +79,8 @@ function says(a: Activity): string {
       return `moved the diagram ${it} to ${where}`;
     case "diagram.rename":
       return `renamed the diagram “${a.detail}” to ${it}`;
+    case "diagram.restore":
+      return `restored an earlier drawing of the diagram ${it}`;
     case "diagram.delete":
       return `deleted the diagram ${it}`;
   }
