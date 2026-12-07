@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { textOn } from "../lib/palette";
 import { cx } from "../lib/ui";
 import { type ShapeData, type ShapeNode, TEXT_SIZES } from "./drawing";
+import { CustomIcon, customId } from "./customIcons";
 import { ICONS } from "./icons";
 
 /** What the canvas tells its shapes and lines: whether the drawing can be changed, and how to keep a change in the
@@ -146,7 +147,8 @@ function Label({ id, data, color, className }: { id: string; data: ShapeData; co
 export function ShapeView({ id, data, selected, width = 0, height = 0 }: NodeProps<ShapeNode>) {
   const { editable, commit } = useContext(DiagramContext);
   const c = colours(data);
-  const Glyph = data.icon ? ICONS[data.icon] : undefined;
+  const custom = customId(data.icon);
+  const Glyph = data.icon && !custom ? ICONS[data.icon] : undefined;
   const container = data.kind === "container";
   const icon = data.kind === "icon";
   return (
@@ -165,7 +167,7 @@ export function ShapeView({ id, data, selected, width = 0, height = 0 }: NodePro
       {!icon && <Outline kind={data.kind} w={width} h={height} fill={c.fill} stroke={c.stroke} dashed={data.dashed} />}
       {container ? (
         <div className="absolute top-2 left-3 flex max-w-[calc(100%-24px)] items-center gap-1.5">
-          {Glyph && <Glyph className="size-4 shrink-0" style={{ color: c.stroke }} />}
+          {custom ? <CustomIcon id={custom} className="size-4 shrink-0" /> : Glyph && <Glyph className="size-4 shrink-0" style={{ color: c.stroke }} />}
           <Label id={id} data={data} color={c.text} className="min-w-12 font-medium leading-tight" />
         </div>
       ) : icon ? (
@@ -174,7 +176,9 @@ export function ShapeView({ id, data, selected, width = 0, height = 0 }: NodePro
             className="grid min-h-0 w-full flex-1 place-items-center rounded-lg"
             style={{ background: data.fill && data.fill !== "none" ? data.fill : undefined, border: data.stroke ? `1.5px solid ${data.stroke}` : undefined }}
           >
-            {Glyph ? (
+            {custom ? (
+              <CustomIcon id={custom} className="size-[70%] max-h-16 max-w-16" />
+            ) : Glyph ? (
               <Glyph weight="duotone" className="size-[70%] max-h-16 max-w-16" style={{ color: data.fill && data.fill !== "none" ? textOn(data.fill) : (data.stroke ?? "var(--ink-accent)") }} />
             ) : (
               <span className="size-8 rounded border border-line-strong" />

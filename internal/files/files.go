@@ -1,6 +1,6 @@
-// Package files keeps attachments on disk, never in Postgres: each in attachments/<vault>/<id> under the data
-// directory. The names are ids Ink makes, never what the person called the file, so no request can reach a path of
-// its choosing.
+// Package files keeps attachments, and the icons people upload for diagrams, on disk, never in Postgres: each in
+// attachments/<vault>/<id> under the data directory. The names are ids Ink makes, never what the person called the
+// file, so no request can reach a path of its choosing.
 package files
 
 import (

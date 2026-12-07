@@ -28,7 +28,7 @@ These are read by `ink serve`. The Docker image sets `INK_ADDR` and `INK_DATA_DI
 | `DATABASE_URL` | `postgres://ink:ink@localhost:5433/ink?sslmode=disable` | The Postgres connection string. Ink waits up to 30 seconds for the database when it starts, then creates its tables |
 | `INK_ADDR` | `127.0.0.1:8080` | Where Ink listens. `127.0.0.1` keeps it to this computer; `:8080` listens on every network interface, as the Docker image does |
 | `INK_SEED` | `true` | Puts a few welcome notes in the vault each new account starts with. `false` starts it empty. Deleting the welcome notes later does not bring them back |
-| `INK_DATA_DIR` | `data` (the image: `/data`) | Where attachments are kept, in `attachments/<vault>/<id>`: a volume in Docker Compose (`ink-data`). Back it up with the database |
+| `INK_DATA_DIR` | `data` (the image: `/data`) | Where attachments and diagrams' icons are kept, in `attachments/<vault>/<id>`: a volume in Docker Compose (`ink-data`). Back it up with the database |
 | `INK_UPLOAD_MAX_MB` | `10` | The largest attachment accepted, in megabytes (1 to 1024). Only images (PNG, JPEG, GIF, WebP) and PDF are accepted, whatever their name says |
 | `INK_HISTORY_DAYS` | `90` | How many days a vault's activity and its notes' earlier versions are kept, for its owners to look back at and restore. Each note keeps its last version, so a deleted note can always be brought back. `0` keeps everything |
 

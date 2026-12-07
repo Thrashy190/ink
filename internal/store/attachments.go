@@ -151,10 +151,12 @@ func (s *Store) DeleteAttachment(ctx context.Context, sc Scope, id string) error
 	return nil
 }
 
-// AttachmentExists says whether an attachment is still in its vault, for sweeping files left on disk.
-func (s *Store) AttachmentExists(ctx context.Context, vaultID, id string) (bool, error) {
+// FileExists says whether a file on disk still belongs to an attachment or a diagram's icon in its vault, for sweeping
+// the files left behind.
+func (s *Store) FileExists(ctx context.Context, vaultID, id string) (bool, error) {
 	var ok bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE id = $1 AND vault_id = $2)`, id, vaultID).Scan(&ok)
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE id = $1 AND vault_id = $2)
+		OR EXISTS (SELECT 1 FROM diagram_icons WHERE id = $1 AND vault_id = $2)`, id, vaultID).Scan(&ok)
 	return ok, err
 }
 

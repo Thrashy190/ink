@@ -194,7 +194,7 @@ func forgetOldHistory(ctx context.Context, st *store.Store, days int) {
 	}
 }
 
-// sweepFiles deletes, once an hour, the files of attachments deleted with their folder or vault.
+// sweepFiles deletes, once an hour, the files of attachments and diagrams' icons deleted with their folder or vault.
 func sweepFiles(ctx context.Context, st *store.Store, fs *files.Store) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
@@ -203,7 +203,7 @@ func sweepFiles(ctx context.Context, st *store.Store, fs *files.Store) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			fs.Sweep(ctx, func(vault, id string) (bool, error) { return st.AttachmentExists(ctx, vault, id) })
+			fs.Sweep(ctx, func(vault, id string) (bool, error) { return st.FileExists(ctx, vault, id) })
 		}
 	}
 }

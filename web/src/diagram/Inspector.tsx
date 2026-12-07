@@ -23,6 +23,7 @@ import { PALETTE } from "../lib/palette";
 import { cx, ui } from "../lib/ui";
 import type { Arrows, LineData, LineEdge, Route, ShapeData, ShapeKind, ShapeNode, TextSize } from "./drawing";
 import { SHAPE_NAMES } from "./drawing";
+import { CustomIcon, customIcon, useDiagramIcons } from "./customIcons";
 import { ICON_GROUPS } from "./icons";
 
 const FORMS: [ShapeKind, Icon][] = [
@@ -125,6 +126,11 @@ export function Inspector(props: {
 
   const forms = nodes.every((n) => FORMS.some(([k]) => k === n.data.kind));
   const withIcons = nodes.filter((n) => n.data.kind === "icon" || n.data.kind === "container");
+  const added = useDiagramIcons();
+  const setIcon = (icon: string) => {
+    setNodes((all) => all.map((n) => (n.selected && (n.data.kind === "icon" || n.data.kind === "container") ? { ...n, data: { ...n.data, icon } } : n)));
+    commit();
+  };
   const title = nodes.length && !edges.length ? (nodes.length === 1 ? SHAPE_NAMES[nodes[0].data.kind] : `${nodes.length} shapes`) : edges.length && !nodes.length ? (edges.length === 1 ? "Line" : `${edges.length} lines`) : `${nodes.length + edges.length} things`;
 
   return (
@@ -166,6 +172,19 @@ export function Inspector(props: {
           {withIcons.length > 0 && (
             <Row label="Icon">
               <div className="grid max-h-40 grid-cols-7 gap-0.5 overflow-y-auto">
+                {(added.data ?? []).map((icon) => (
+                  <button
+                    key={icon.id}
+                    type="button"
+                    title={icon.name}
+                    aria-label={icon.name}
+                    aria-pressed={shared(withIcons, (n) => n.data.icon) === customIcon(icon.id)}
+                    onClick={() => setIcon(customIcon(icon.id))}
+                    className="grid aspect-square place-items-center rounded p-0.5 transition-colors hover:bg-hover aria-pressed:bg-accent-soft"
+                  >
+                    <CustomIcon id={icon.id} className="size-4" />
+                  </button>
+                ))}
                 {ICON_GROUPS.flatMap((g) => Object.entries(g.icons)).map(([name, Glyph]) => (
                   <button
                     key={name}
@@ -173,10 +192,7 @@ export function Inspector(props: {
                     title={name}
                     aria-label={name}
                     aria-pressed={shared(withIcons, (n) => n.data.icon) === name}
-                    onClick={() => {
-                      setNodes((all) => all.map((n) => (n.selected && (n.data.kind === "icon" || n.data.kind === "container") ? { ...n, data: { ...n.data, icon: name } } : n)));
-                      commit();
-                    }}
+                    onClick={() => setIcon(name)}
                     className="grid aspect-square place-items-center rounded text-soft transition-colors hover:bg-hover hover:text-fg aria-pressed:bg-accent-soft aria-pressed:text-fg"
                   >
                     <Glyph className="size-4" />

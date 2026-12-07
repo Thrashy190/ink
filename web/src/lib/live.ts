@@ -41,6 +41,7 @@ export type LiveMessage =
   | { t: "attachment"; attachment: Attachment }
   | { t: "attachment-deleted"; id: string }
   | { t: "settings"; settings: VaultSettings }
+  | { t: "icons" }
   | { t: "notification"; notification: Notification }
   | { t: "vaults" }
   | { t: "role"; role: VaultRole }

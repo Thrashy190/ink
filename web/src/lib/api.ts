@@ -14,6 +14,7 @@ import type {
   DayLog,
   Diagram,
   DiagramDoc,
+  DiagramIcon,
   DiagramVersion,
   DueStory,
   Epic,
@@ -150,6 +151,9 @@ const v = (path: string) => `/vaults/${openVault}${path}`;
 /** Where the browser fetches an attachment of the open vault. */
 export const attachmentUrl = (id: string) => `${BASE}/vaults/${openVault}/attachments/${id}/file`;
 
+/** Where the browser fetches an icon added for the open vault's diagrams. */
+export const diagramIconUrl = (id: string) => `${BASE}/vaults/${openVault}/icons/${id}/file`;
+
 /** What concerns the person signed in, in every vault. */
 export const notifications = {
   list: () => request<{ notifications: Notification[]; unread: number }>("/notifications"),
@@ -190,6 +194,15 @@ export const api = {
     if (folderId) form.append("folderId", folderId);
     return request<Attachment>(v("/attachments"), { method: "POST", body: form, headers: { "Content-Type": "" } });
   },
+  /** Icons people added to draw with in the vault's diagrams; members only. */
+  diagramIcons: () => request<DiagramIcon[]>(v("/icons")),
+  /** Adds a PNG, JPEG, GIF or WebP image as an icon (an SVG is made a PNG first: customIcons.tsx). */
+  addDiagramIcon: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<DiagramIcon>(v("/icons"), { method: "POST", body: form, headers: { "Content-Type": "" } });
+  },
+  deleteDiagramIcon: (id: string) => request<void>(v(`/icons/${id}`), { method: "DELETE" }),
   /** `updated` lists the notes whose ![[embeds]] were rewritten because the file was renamed. */
   updateAttachment: (id: string, patch: { name?: string; folderId?: string | null }) =>
     request<{ attachment: Attachment; updated: Note[] }>(v(`/attachments/${id}`), json("PATCH", patch)),

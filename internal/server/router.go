@@ -60,6 +60,10 @@ type Store interface {
 	Note(ctx context.Context, sc store.Scope, id string) (store.Note, error)
 	Attachment(ctx context.Context, sc store.Scope, id string) (store.Attachment, error)
 	CreateAttachment(ctx context.Context, sc store.Scope, in store.NewAttachment) (store.Attachment, error)
+	DiagramIcons(ctx context.Context, sc store.Scope) ([]store.DiagramIcon, error)
+	DiagramIcon(ctx context.Context, sc store.Scope, id string) (store.DiagramIcon, error)
+	CreateDiagramIcon(ctx context.Context, sc store.Scope, id, name, mime string, size int64) (store.DiagramIcon, error)
+	DeleteDiagramIcon(ctx context.Context, sc store.Scope, id string) error
 	UpdateAttachment(ctx context.Context, sc store.Scope, id string, p store.AttachmentPatch) (store.Attachment, []store.Note, error)
 	DeleteAttachment(ctx context.Context, sc store.Scope, id string) error
 	VaultSettings(ctx context.Context, sc store.Scope) (store.VaultSettings, error)
@@ -242,6 +246,11 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) htt
 	v.GET("/settings", h.vaultSettings)
 	v.PUT("/settings", requireRole(store.RoleOwner), h.setVaultSettings)
 	v.GET("/attachments/:id/file", validID, h.attachmentFile)
+	// Icons for diagrams: anyone with the vault open draws them, guests too (by id, in what was shared with them)
+	v.GET("/icons", h.diagramIcons)
+	v.GET("/icons/:id/file", validID, h.diagramIconFile)
+	v.POST("/icons", requireRole(store.RoleEditor), h.uploadDiagramIcon)
+	v.DELETE("/icons/:id", requireRole(store.RoleEditor), validID, h.deleteDiagramIcon)
 
 	v.GET("/tree", h.tree)
 	// What each person pinned to the top of their sidebar: their own, whatever their role
@@ -364,7 +373,7 @@ func logRequests() gin.HandlerFunc {
 func limitBody(upload int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		max := int64(maxBodyBytes)
-		if c.Request.Method == http.MethodPost && strings.HasSuffix(c.Request.URL.Path, "/attachments") {
+		if c.Request.Method == http.MethodPost && (strings.HasSuffix(c.Request.URL.Path, "/attachments") || strings.HasSuffix(c.Request.URL.Path, "/icons")) {
 			max = upload + 1<<20
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)

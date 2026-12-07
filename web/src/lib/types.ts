@@ -155,6 +155,17 @@ export interface Attachment {
   createdAt: string;
 }
 
+/** An image someone in the vault added to draw with in diagrams (diagram/customIcons.tsx). */
+export interface DiagramIcon {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** Who added it; null once their account is gone. */
+  createdBy: string | null;
+  createdAt: string;
+}
+
 /** Where new attachments go: the root, the note's folder ("same"), a subfolder of it, or a folder by its path
  * ("Attachments", "Assets/Images"). Rules give folders a place of their own; the nearest to the note wins. */
 export interface AttachmentPlace {

@@ -47,6 +47,9 @@ live.on((m) => {
     case "planner":
       for (const queryKey of m.keys) void queryClient.invalidateQueries({ queryKey });
       break;
+    case "icons":
+      void queryClient.invalidateQueries({ queryKey: ["diagram-icons"] });
+      break;
     case "vaults":
       void useVaults.getState().refresh();
       break;
