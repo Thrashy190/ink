@@ -7,7 +7,8 @@ Thanks for helping. A few things make it quick.
 ```bash
 make run        # Postgres in Docker, then Ink on http://127.0.0.1:8080
 make web-dev    # the web app with hot reload on http://localhost:5173, using the Ink from make run
-make check      # gofmt, go vet, the Go tests, TypeScript, the web tests and build: everything CI runs
+make check      # gofmt, go vet, the Go tests, TypeScript, the web tests and build
+make vuln       # known vulnerabilities in the dependencies (needs the internet); CI runs it too
 ```
 
 You need Go 1.27, Node 22 or later, and Docker with Compose v2 for the database. `make help` lists every command.

@@ -9,7 +9,7 @@ export INK_TEST_DATABASE_URL
 WEB_SOURCES := $(shell find web/src web/public -type f 2>/dev/null) web/index.html web/vite.config.ts web/tsconfig.json web/package-lock.json
 GO_DIRS := cmd internal web/embed.go
 
-.PHONY: help web web-dev build run db test fmt vet webcheck check docker up down logs clean
+.PHONY: help web web-dev build run db test fmt vet webcheck check vuln docker up down logs clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -46,8 +46,13 @@ vet: ## Static checks
 webcheck: web/node_modules/.package-lock.json ## Type-check, test and build the web app
 	cd web && npm run typecheck && npm test && npm run build
 
-check: vet test webcheck ## Everything CI runs
+check: vet test webcheck ## Every offline check CI runs: run it before finishing
 	@test -z "$$(gofmt -l $(GO_DIRS))" || { echo "gofmt needed:"; gofmt -l $(GO_DIRS); exit 1; }
+
+# Online, unlike check: both look the vulnerabilities up in their databases
+vuln: web/node_modules/.package-lock.json ## Known vulnerabilities the server can reach, or high ones in the web app
+	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+	cd web && npm audit --omit=dev --audit-level=high
 
 docker: ## Build the Docker image as ink:local
 	docker build -t ink:local --build-arg VERSION=$(VERSION) .

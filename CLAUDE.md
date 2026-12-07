@@ -14,6 +14,7 @@ Ink is a self-hosted app for notes and planning: Markdown notes that format them
 
 ```bash
 make check          # gofmt, go vet, go test (with Postgres), tsc, vitest, vite build — what CI runs. Run it before finishing.
+make vuln           # govulncheck and npm audit (online); CI runs it too and it gates releases
 make run            # Postgres in Docker + build everything + serve on http://127.0.0.1:8080
 make web-dev        # web app with hot reload on :5173, using the ink from `make run`
 make db             # only Postgres, on localhost:5433

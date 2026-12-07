@@ -21,6 +21,20 @@ jobs:
           node-version: 26
       - run: make check
 
+  # Known vulnerabilities the server's code can reach (govulncheck follows the calls, so an unused package does not
+  # fail it), and any of high severity in what the web app ships
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: make vuln
+
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +45,7 @@ jobs:
   # Every feature or fix that reaches main becomes a release, once the checks above pass. The version comes from the
   # commit messages: fix: is a patch, feat: a minor version, a breaking change the major one. See CONTRIBUTING.md.
   release:
-    needs: [check, docker]
+    needs: [check, vulnerabilities, docker]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
