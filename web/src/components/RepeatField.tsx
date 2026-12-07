@@ -1,4 +1,5 @@
 import { X } from "@phosphor-icons/react";
+import { useState } from "react";
 import { weekday, weekOrder } from "../lib/dates";
 import { kindOf, type RepeatKind, WEEKDAY_NAMES } from "../lib/recurrence";
 import type { Day } from "../lib/types";
@@ -12,7 +13,10 @@ import { IconButton } from "./ui";
  * chosen weekdays or every month; and, when it repeats, its last day.
  */
 export function RepeatField({ day, repeat, until, onChange }: { day: Day; repeat: string; until: Day | null; onChange: (repeat: string, until: Day | null) => void }) {
-  const kind = kindOf(repeat);
+  // Chosen days stay chosen days while only one is picked, or Monday to Friday: their rule alone reads as every
+  // Sunday, or as Monday to Friday, and the days to pick from went away as soon as the choice was made
+  const [pickingDays, setPickingDays] = useState(kindOf(repeat) === "days");
+  const kind = pickingDays && repeat.startsWith("weekly:") ? "days" : kindOf(repeat);
   const weekStart = useMe((s) => s.settings.weekStart);
   const n = repeat.startsWith("every:") ? Number(repeat.slice(6)) : 2;
   const chosen = repeat.startsWith("weekly:") ? repeat.slice(7).split(",").map(Number) : [weekday(day)];
@@ -42,7 +46,14 @@ export function RepeatField({ day, repeat, until, onChange }: { day: Day; repeat
     <div className="grid gap-2.5">
       <Field label="Repeats">
         <div className="flex flex-wrap items-center gap-2">
-          <select className={ui.select} value={kind} onChange={(e) => set(ruleFor(e.target.value as RepeatKind))}>
+          <select
+            className={ui.select}
+            value={kind}
+            onChange={(e) => {
+              setPickingDays(e.target.value === "days");
+              set(ruleFor(e.target.value as RepeatKind));
+            }}
+          >
             <option value="">Does not repeat</option>
             <option value="daily">Every day</option>
             <option value="weekdays">Monday to Friday</option>
