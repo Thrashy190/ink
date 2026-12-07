@@ -57,6 +57,23 @@ func validDay(day string) error {
 	return nil
 }
 
+// checkUntil checks the last day of a repeating task or routine: on or after its first, and only when it repeats.
+func checkUntil(repeat, day string, until *string) error {
+	if until == nil {
+		return nil
+	}
+	if repeat == "" {
+		return invalid("only what repeats has a last day")
+	}
+	if err := validDay(*until); err != nil {
+		return err
+	}
+	if *until < day {
+		return invalid("the last day can't be before the first")
+	}
+	return nil
+}
+
 // dayOr checks day, or gives today's date on the server when day is "" (the web app sends the person's own).
 func dayOr(day string) (string, error) {
 	if day == "" {
@@ -90,13 +107,22 @@ func cleanColor(c string) (string, error) {
 	return c, nil
 }
 
-// CleanRepeat checks a repeat rule and writes it one way: "" (never), "daily", "monthly" (on the start day's date) or
-// "weekly:1,3,5" (ISO weekdays, Monday is 1).
+// CleanRepeat checks a repeat rule and writes it one way: "" (never), "daily", "monthly" (on the start day's date),
+// "every:3" (every 3 days from the start, 2 to 365) or "weekly:1,3,5" (ISO weekdays, Monday is 1).
 func CleanRepeat(rule string) (string, error) {
 	rule = strings.TrimSpace(rule)
 	switch {
 	case rule == "" || rule == "daily" || rule == "monthly":
 		return rule, nil
+	case strings.HasPrefix(rule, "every:"):
+		n, err := strconv.Atoi(strings.TrimPrefix(rule, "every:"))
+		if err != nil || n < 1 || n > 365 {
+			return "", invalid("repeat every 2 to 365 days")
+		}
+		if n == 1 {
+			return "daily", nil
+		}
+		return fmt.Sprintf("every:%d", n), nil
 	case strings.HasPrefix(rule, "weekly:"):
 		var days []int
 		for _, part := range strings.Split(strings.TrimPrefix(rule, "weekly:"), ",") {

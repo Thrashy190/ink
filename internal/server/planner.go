@@ -15,7 +15,7 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	// web/src/stores/planner.ts)
 	areas := h.notifyPlanner([]string{"areas"}, []string{"tasks"}, []string{"events"}, []string{"boards"})
 	tasks := h.notifyPlanner([]string{"tasks"}, []string{"log"})
-	events := h.notifyPlanner([]string{"events"})
+	events := h.notifyPlanner([]string{"events"}, []string{"log"})
 	boards := h.notifyPlanner([]string{"boards"}, []string{"board"}, []string{"due"})
 	board := h.notifyPlanner([]string{"board"}, []string{"due"}, []string{"log"})
 
@@ -35,6 +35,8 @@ func (h *handlers) plannerRoutes(api *gin.RouterGroup) {
 	api.POST("/events", events, h.createEvent)
 	api.PATCH("/events/:id", validID, events, h.updateEvent)
 	api.DELETE("/events/:id", validID, events, h.deleteEvent)
+	api.PUT("/events/:id/done/:day", validID, events, h.setEventDone(true))
+	api.DELETE("/events/:id/done/:day", validID, events, h.setEventDone(false))
 
 	api.GET("/boards", h.boards)
 	api.POST("/boards", boards, h.createBoard)
@@ -145,6 +147,7 @@ type createTaskRequest struct {
 	AreaID *string `json:"areaId"`
 	Day    string  `json:"day"`
 	Repeat string  `json:"repeat"`
+	Until  *string `json:"until"`
 }
 
 type updateTaskRequest struct {
@@ -152,6 +155,7 @@ type updateTaskRequest struct {
 	AreaID   optional[*string] `json:"areaId"`
 	Day      *string           `json:"day"`
 	Repeat   *string           `json:"repeat"`
+	Until    optional[*string] `json:"until"`
 	Position *float64          `json:"position"`
 }
 
@@ -166,7 +170,7 @@ func (h *handlers) createTask(c *gin.Context) {
 		return
 	}
 	task, err := h.store.CreateTask(c.Request.Context(), scopeOf(c), store.NewTask{
-		ID: req.ID, Title: req.Title, AreaID: req.AreaID, Day: req.Day, Repeat: req.Repeat,
+		ID: req.ID, Title: req.Title, AreaID: req.AreaID, Day: req.Day, Repeat: req.Repeat, Until: req.Until,
 	})
 	respond(c, http.StatusCreated, task, err)
 }
@@ -177,7 +181,7 @@ func (h *handlers) updateTask(c *gin.Context) {
 		return
 	}
 	task, err := h.store.UpdateTask(c.Request.Context(), scopeOf(c), c.Param("id"), store.TaskPatch{
-		Title: req.Title, AreaID: toOptional(req.AreaID), Day: req.Day, Repeat: req.Repeat, Position: req.Position,
+		Title: req.Title, AreaID: toOptional(req.AreaID), Day: req.Day, Repeat: req.Repeat, Until: toOptional(req.Until), Position: req.Position,
 	})
 	respond(c, http.StatusOK, task, err)
 }
@@ -196,22 +200,28 @@ func (h *handlers) deleteTask(c *gin.Context) {
 // ---- Events ----
 
 type createEventRequest struct {
-	ID     string  `json:"id"`
-	Title  string  `json:"title"`
-	Day    string  `json:"day"`
-	Starts *string `json:"starts"`
-	Ends   *string `json:"ends"`
-	AreaID *string `json:"areaId"`
-	Notes  string  `json:"notes"`
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Day       string  `json:"day"`
+	Starts    *string `json:"starts"`
+	Ends      *string `json:"ends"`
+	AreaID    *string `json:"areaId"`
+	Notes     string  `json:"notes"`
+	Repeat    string  `json:"repeat"`
+	Until     *string `json:"until"`
+	Checkable bool    `json:"checkable"`
 }
 
 type updateEventRequest struct {
-	Title  *string           `json:"title"`
-	Day    *string           `json:"day"`
-	Starts optional[*string] `json:"starts"`
-	Ends   optional[*string] `json:"ends"`
-	AreaID optional[*string] `json:"areaId"`
-	Notes  *string           `json:"notes"`
+	Title     *string           `json:"title"`
+	Day       *string           `json:"day"`
+	Starts    optional[*string] `json:"starts"`
+	Ends      optional[*string] `json:"ends"`
+	AreaID    optional[*string] `json:"areaId"`
+	Notes     *string           `json:"notes"`
+	Repeat    *string           `json:"repeat"`
+	Until     optional[*string] `json:"until"`
+	Checkable *bool             `json:"checkable"`
 }
 
 func (h *handlers) events(c *gin.Context) {
@@ -226,6 +236,7 @@ func (h *handlers) createEvent(c *gin.Context) {
 	}
 	event, err := h.store.CreateEvent(c.Request.Context(), scopeOf(c), store.NewEvent{
 		ID: req.ID, Title: req.Title, Day: req.Day, Starts: req.Starts, Ends: req.Ends, AreaID: req.AreaID, Notes: req.Notes,
+		Repeat: req.Repeat, Until: req.Until, Checkable: req.Checkable,
 	})
 	respond(c, http.StatusCreated, event, err)
 }
@@ -235,7 +246,8 @@ func (h *handlers) updateEvent(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value) {
 		return
 	}
-	patch := store.EventPatch{Title: req.Title, Day: req.Day, AreaID: toOptional(req.AreaID), Notes: req.Notes}
+	patch := store.EventPatch{Title: req.Title, Day: req.Day, AreaID: toOptional(req.AreaID), Notes: req.Notes,
+		Repeat: req.Repeat, Until: toOptional(req.Until), Checkable: req.Checkable}
 	// Times change together: both set, or both null for an all-day event
 	if req.Starts.Set || req.Ends.Set {
 		switch {
@@ -250,6 +262,13 @@ func (h *handlers) updateEvent(c *gin.Context) {
 	}
 	event, err := h.store.UpdateEvent(c.Request.Context(), scopeOf(c), c.Param("id"), patch)
 	respond(c, http.StatusOK, event, err)
+}
+
+func (h *handlers) setEventDone(done bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		event, err := h.store.SetEventDone(c.Request.Context(), scopeOf(c), c.Param("id"), c.Param("day"), done)
+		respond(c, http.StatusOK, event, err)
+	}
 }
 
 func (h *handlers) deleteEvent(c *gin.Context) {

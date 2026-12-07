@@ -1,6 +1,6 @@
 import { CaretLeft, CaretRight, Check, NotePencil, Plus, SquaresFour, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DailyNoteCard, DoneLog, DueSoon, RailTitle, Schedule } from "../components/Agenda";
+import { DailyNoteCard, DoneLog, DueSoon, eventsOn, RailTitle, Schedule } from "../components/Agenda";
 import { EventDialog, type EventDraft } from "../components/EventDialog";
 import { QuickAdd, Segmented } from "../components/forms";
 import { TaskItem } from "../components/TaskItem";
@@ -31,18 +31,19 @@ function useDays(days: Day[]) {
   const events = useEvents(from, to).data;
   const stories = useDueStories(from, to).data;
   const notes = useVault((s) => s.notes);
+  const routines = useVault((s) => s.showRoutines);
   return useMemo(() => {
     const map = new Map<Day, DayItems>();
     for (const d of days) {
       map.set(d, {
         tasks: (tasks ?? []).filter((t) => onDay(t, d, now)),
-        events: (events ?? []).filter((e) => e.day === d),
+        events: eventsOn(events ?? [], d).filter((e) => routines || !e.repeat),
         stories: (stories ?? []).filter((s) => s.dueOn === d),
         note: findDailyNote(notes, d),
       });
     }
     return map;
-  }, [days, tasks, events, stories, notes, now]);
+  }, [days, tasks, events, stories, notes, now, routines]);
 }
 
 /** Month and week calendars of tasks, events, stories due and daily notes, with the chosen day's agenda beside them. */
@@ -79,6 +80,7 @@ export function CalendarView() {
             </button>
             <IconButton icon={CaretRight} label={mode === "month" ? "Next month" : "Next week"} onClick={() => step(1)} />
           </div>
+          <RoutinesToggle />
           <Segmented
             label="Calendar view"
             value={mode}
@@ -150,7 +152,7 @@ function MonthGrid(props: {
           const oneOff = it.tasks.filter((t) => !t.repeat);
           const doneTasks = oneOff.filter((t) => doneOn(t, day)).length;
           const entries = [
-            ...it.events.map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} areas={areas} onOpen={() => onOpenEvent(e)} /> })),
+            ...it.events.map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} day={day} areas={areas} onOpen={() => onOpenEvent(e)} /> })),
             ...it.stories.map((s) => ({ key: s.id, node: <StoryChip key={s.id} story={s} /> })),
           ];
           return (
@@ -190,8 +192,9 @@ function MonthGrid(props: {
   );
 }
 
-function EventChip({ event, areas, onOpen }: { event: CalendarEvent; areas: Area[]; onOpen: () => void }) {
+function EventChip({ event, day, areas, onOpen }: { event: CalendarEvent; day: Day; areas: Area[]; onOpen: () => void }) {
   const area = areas.find((a) => a.id === event.areaId);
+  const done = event.checkable && event.checks.includes(day);
   return (
     <button
       type="button"
@@ -203,7 +206,17 @@ function EventChip({ event, areas, onOpen }: { event: CalendarEvent; areas: Area
     >
       <span className="h-3 w-0.5 shrink-0 rounded-full" style={{ background: area?.color ?? "var(--ink-accent)" }} />
       {event.starts && <span className="shrink-0 font-mono text-[11.5px] text-muted">{event.starts}</span>}
-      <span className="truncate">{event.title}</span>
+      <span className={cx("truncate", done && "text-muted line-through decoration-faint")}>{event.title}</span>
+    </button>
+  );
+}
+
+/** Shows or hides routines, the events that repeat. */
+function RoutinesToggle() {
+  const on = useVault((s) => s.showRoutines);
+  return (
+    <button type="button" aria-pressed={on} className={cx(ui.segment, "h-7 border border-line")} onClick={() => useVault.getState().setShowRoutines(!on)} title={on ? "Hide routines" : "Show routines"}>
+      Routines
     </button>
   );
 }
@@ -294,7 +307,7 @@ function WeekGrid(props: {
           return (
             <div key={d} className="grid max-h-36 min-w-0 content-start gap-0.5 overflow-y-auto border-l border-line p-1" onClick={() => onSelect(d)}>
               {it.events.filter((e) => !e.starts).map((e) => (
-                <EventChip key={e.id} event={e} areas={areas} onOpen={() => onOpenEvent(e)} />
+                <EventChip key={e.id} event={e} day={d} areas={areas} onOpen={() => onOpenEvent(e)} />
               ))}
               {it.stories.map((s) => (
                 <StoryChip key={s.id} story={s} />
@@ -353,11 +366,12 @@ function WeekGrid(props: {
                       >
                         {height < 34 ? (
                           <span className="block truncate">
-                            <span className="font-medium">{e.title}</span> <span className="font-mono text-[11.5px] text-muted">{e.starts}</span>
+                            <span className={cx("font-medium", e.checkable && e.checks.includes(d) && "text-muted line-through")}>{e.title}</span>{" "}
+                            <span className="font-mono text-[11.5px] text-muted">{e.starts}</span>
                           </span>
                         ) : (
                           <>
-                            <span className="block truncate font-medium">{e.title}</span>
+                            <span className={cx("block truncate font-medium", e.checkable && e.checks.includes(d) && "text-muted line-through")}>{e.title}</span>
                             <span className="block font-mono text-[11.5px] text-muted">
                               {e.starts}–{e.ends}
                             </span>

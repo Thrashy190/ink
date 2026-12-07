@@ -5,6 +5,7 @@ import type { Area, CalendarEvent, Day } from "../lib/types";
 import { ui } from "../lib/ui";
 import { createEvent, deleteEvent, updateEvent } from "../stores/planner";
 import { Field, Modal } from "./forms";
+import { RepeatField } from "./RepeatField";
 
 export interface EventDraft {
   day: Day;
@@ -22,19 +23,33 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
   const [ends, setEnds] = useState(start.ends ?? "10:00");
   const [areaId, setAreaId] = useState(event?.areaId ?? "");
   const [notes, setNotes] = useState(event?.notes ?? "");
+  const [repeat, setRepeat] = useState(event?.repeat ?? "");
+  const [until, setUntil] = useState<Day | null>(event?.until ?? null);
+  const [checkable, setCheckable] = useState(event?.checkable ?? false);
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
     if (!title.trim()) return setError("Give the event a title");
     if (!allDay && minutes(ends) <= minutes(starts)) return setError("The event must end after it starts");
-    const values = { title: title.trim(), day, starts: allDay ? null : starts, ends: allDay ? null : ends, areaId: areaId || null, notes };
+    if (until && until < day) return setError("The last day can't be before the first");
+    const values = {
+      title: title.trim(),
+      day,
+      starts: allDay ? null : starts,
+      ends: allDay ? null : ends,
+      areaId: areaId || null,
+      notes,
+      repeat,
+      until: repeat ? until : null,
+      checkable,
+    };
     void (event ? updateEvent(event, values) : createEvent(values));
     onClose();
   };
 
   return (
     <Modal
-      title={event ? "Event" : "New event"}
+      title={event ? (event.repeat ? "Routine" : "Event") : "New event"}
       onClose={onClose}
       footer={
         <>
@@ -64,7 +79,7 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
         <input autoFocus className={ui.textField} value={title} placeholder="Meeting with Ana" onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
       </Field>
       <div className="grid grid-cols-[1fr_auto] items-end gap-3">
-        <Field label="Day">
+        <Field label={repeat ? "First day" : "Day"}>
           <input type="date" className={ui.textField} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
         </Field>
         <label className="flex h-8 items-center gap-2 text-[14px] text-soft">
@@ -94,6 +109,20 @@ export function EventDialog({ event, draft, areas, onClose }: { event?: Calendar
           </Field>
         </div>
       )}
+      <RepeatField
+        day={day}
+        repeat={repeat}
+        until={until}
+        onChange={(r, u) => {
+          setRepeat(r);
+          setUntil(u);
+        }}
+      />
+      <label className="flex items-center gap-2 text-[14px] text-soft">
+        <input type="checkbox" checked={checkable} onChange={(e) => setCheckable(e.target.checked)} className="accent-[var(--ink-brand)]" />
+        Can be checked off{repeat ? ", on each day" : ""}
+      </label>
+      {event?.repeat && <p className="text-[13px] text-muted">Changes apply to every day of the routine.</p>}
       <Field label="Area">
         <select className={ui.textField} value={areaId} onChange={(e) => setAreaId(e.target.value)}>
           <option value="">No area</option>

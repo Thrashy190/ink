@@ -10,6 +10,7 @@ const task = (over: Partial<Task>): Task => ({
   day: "2026-12-07",
   repeat: "",
   doneOn: null,
+  until: null,
   items: [],
   checks: [],
   position: 0,
@@ -147,5 +148,20 @@ describe("hierarchy", () => {
     const searched = buildCombined(notes, folders, index, { ...options, search: "atlas" });
     expect(searched.nodes.map((n) => n.label)).toEqual(["Vault", "Projects", "Atlas", "Project Atlas"]);
     expect(searched.links.some((l) => l.kind === "mention")).toBe(false);
+  });
+});
+
+describe("recurrence", () => {
+  it("knows each rule's days, and stops at the last", async () => {
+    const { occurs, describeRepeat } = await import("./recurrence");
+    const every3 = { day: "2026-12-01", repeat: "every:3", until: "2026-12-10" };
+    const days = ["2026-12-01", "2026-12-02", "2026-12-04", "2026-12-07", "2026-12-10", "2026-12-13"].filter((d) => occurs(every3, d));
+    expect(days).toEqual(["2026-12-01", "2026-12-04", "2026-12-07", "2026-12-10"]);
+    const weekdays = { day: "2026-12-01", repeat: "weekly:1,2,3,4,5" };
+    expect(occurs(weekdays, "2026-12-05")).toBe(false); // a Saturday
+    expect(occurs(weekdays, "2026-12-07")).toBe(true); // a Monday
+    expect(occurs({ day: "2026-12-05", repeat: "" }, "2026-12-05")).toBe(true);
+    expect(describeRepeat("every:3", "2026-12-10")).toBe("Every 3 days, until 2026-12-10");
+    expect(describeRepeat("weekly:1,2,3,4,5")).toBe("Monday to Friday");
   });
 });

@@ -12,11 +12,13 @@ import (
 // A one-off task (Repeat "") stays due until it is done: DoneOn is the day that happened. A repeating task happens
 // on each day its rule gives, from Day on, and Checks lists the days it was done; a missed day is just missed.
 type Task struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	AreaID   *string  `json:"areaId"`
-	Day      string   `json:"day"`
-	Repeat   string   `json:"repeat"`
+	ID     string  `json:"id"`
+	Title  string  `json:"title"`
+	AreaID *string `json:"areaId"`
+	Day    string  `json:"day"`
+	Repeat string  `json:"repeat"`
+	// Until is a repeating task's last day, when it has one
+	Until    *string  `json:"until"`
 	DoneOn   *string  `json:"doneOn"`
 	Checks   []string `json:"checks"`
 	Position float64  `json:"position"`
@@ -32,6 +34,7 @@ type NewTask struct {
 	AreaID *string
 	Day    string
 	Repeat string
+	Until  *string
 }
 
 type TaskPatch struct {
@@ -39,14 +42,15 @@ type TaskPatch struct {
 	AreaID   Optional[string]
 	Day      *string
 	Repeat   *string
+	Until    Optional[string]
 	Position *float64
 }
 
-const taskColumns = `id::text, title, area_id::text, day::text, repeat, done_on::text, checks::text[], position, created_at, updated_at`
+const taskColumns = `id::text, title, area_id::text, day::text, repeat, until::text, done_on::text, checks::text[], position, created_at, updated_at`
 
 func scanTask(row pgx.Row) (Task, error) {
 	var t Task
-	err := row.Scan(&t.ID, &t.Title, &t.AreaID, &t.Day, &t.Repeat, &t.DoneOn, &t.Checks, &t.Position, &t.CreatedAt, &t.UpdatedAt)
+	err := row.Scan(&t.ID, &t.Title, &t.AreaID, &t.Day, &t.Repeat, &t.Until, &t.DoneOn, &t.Checks, &t.Position, &t.CreatedAt, &t.UpdatedAt)
 	t.Items = []Item{}
 	return t, err
 }
@@ -64,7 +68,7 @@ func (s *Store) Tasks(ctx context.Context, sc Scope, from, to string) ([]Task, e
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE vault_id = $3 AND owner_id = $4
-		  AND ((repeat <> '' AND day <= $2::date)
+		  AND ((repeat <> '' AND day <= $2::date AND (until IS NULL OR until >= $1::date))
 		    OR (repeat = '' AND (day BETWEEN $1::date AND $2::date
 		                         OR done_on BETWEEN $1::date AND $2::date
 		                         OR (done_on IS NULL AND day < $1::date))))
@@ -101,9 +105,12 @@ func (s *Store) CreateTask(ctx context.Context, sc Scope, in NewTask) (Task, err
 	if err != nil {
 		return Task{}, err
 	}
-	t, err := scanTask(s.pool.QueryRow(ctx, `INSERT INTO tasks (id, vault_id, owner_id, title, area_id, day, repeat, position)
-		VALUES ($1, $2, $3, $4, $5, $6::date, $7, (SELECT COALESCE(max(position), 0) + 1 FROM tasks WHERE vault_id = $2 AND owner_id = $3))
-		RETURNING `+taskColumns, newID(in.ID), sc.VaultID, sc.UserID, title, in.AreaID, in.Day, repeat))
+	if err := checkUntil(repeat, in.Day, in.Until); err != nil {
+		return Task{}, err
+	}
+	t, err := scanTask(s.pool.QueryRow(ctx, `INSERT INTO tasks (id, vault_id, owner_id, title, area_id, day, repeat, until, position)
+		VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8::date, (SELECT COALESCE(max(position), 0) + 1 FROM tasks WHERE vault_id = $2 AND owner_id = $3))
+		RETURNING `+taskColumns, newID(in.ID), sc.VaultID, sc.UserID, title, in.AreaID, in.Day, repeat, in.Until))
 	return t, mapErr(err, "", missingArea)
 }
 
@@ -133,10 +140,18 @@ func (s *Store) UpdateTask(ctx context.Context, sc Scope, id string, patch TaskP
 		u.set("repeat", repeat)
 		// A task becomes one kind or the other: what it remembered as the other kind no longer applies
 		if repeat == "" {
-			u.raw("checks = '{}'")
+			u.raw("checks = '{}', until = NULL")
 		} else {
 			u.raw("done_on = NULL")
 		}
+	}
+	if patch.Until.Set {
+		if v := patch.Until.Value; v != nil {
+			if err := validDay(*v); err != nil {
+				return Task{}, err
+			}
+		}
+		u.set("until", patch.Until.Value)
 	}
 	if patch.Position != nil {
 		u.set("position", *patch.Position)

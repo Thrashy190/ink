@@ -1,11 +1,12 @@
-import { CheckSquare, NotePencil, Plus, SquaresFour } from "@phosphor-icons/react";
+import { ArrowsClockwise, Check, CheckSquare, NotePencil, Plus, SquaresFour } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 import { addDays, formatDay, relativeDay, today as todayOf } from "../lib/dates";
 import { plainLine } from "../lib/markdown";
 import type { Area, CalendarEvent, Day } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
-import { useDueStories, useEvents, useLog } from "../stores/planner";
+import { describeRepeat, occurs } from "../lib/recurrence";
+import { setEventDone, useDueStories, useEvents, useLog } from "../stores/planner";
 import { mayCreateIn, useVault } from "../stores/vault";
 import { EventDialog, type EventDraft } from "./EventDialog";
 import { IconButton } from "./ui";
@@ -46,8 +47,13 @@ export function DailyNoteCard({ day }: { day: Day }) {
   );
 }
 
+/** The events of a day, routines on each of their days included, all-day ones first, then by time. */
+export function eventsOn(events: CalendarEvent[], day: Day): CalendarEvent[] {
+  return events.filter((e) => occurs(e, day)).sort((a, b) => (a.starts ?? "").localeCompare(b.starts ?? "") || a.title.localeCompare(b.title));
+}
+
 export function Schedule({ day, areas }: { day: Day; areas: Area[] }) {
-  const events = useEvents(day, day).data?.filter((e) => e.day === day) ?? [];
+  const events = eventsOn(useEvents(day, day).data ?? [], day);
   const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
   return (
     <section>
@@ -56,17 +62,33 @@ export function Schedule({ day, areas }: { day: Day; areas: Area[] }) {
       <div className="flex flex-col gap-1">
         {events.map((e) => {
           const area = areas.find((a) => a.id === e.areaId);
+          const done = e.checkable && e.checks.includes(day);
           return (
-            <button
-              key={e.id}
-              type="button"
-              onClick={() => setDialog({ event: e })}
-              className="flex items-stretch gap-2.5 rounded-md py-1 pr-2 text-left transition-colors hover:bg-hover"
-            >
-              <span className="w-0.5 shrink-0 rounded-full" style={{ background: area?.color ?? "var(--ink-line-strong)" }} />
-              <span className="w-[86px] shrink-0 font-mono text-[12.5px] leading-5 text-muted">{e.starts ? `${e.starts}–${e.ends}` : "All day"}</span>
-              <span className="min-w-0 flex-1 truncate text-[14px] leading-5 text-fg">{e.title}</span>
-            </button>
+            <div key={e.id} className="flex items-center gap-2.5 rounded-md py-1 pr-2 transition-colors hover:bg-hover">
+              <span className="w-0.5 self-stretch rounded-full" style={{ background: area?.color ?? "var(--ink-line-strong)" }} />
+              <span className="w-[92px] shrink-0 font-mono text-[12.5px] leading-5 whitespace-nowrap text-muted">{e.starts ? `${e.starts}–${e.ends}` : "All day"}</span>
+              {e.checkable && (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={done}
+                  aria-label={done ? `Mark “${e.title}” as not done` : `Mark “${e.title}” as done`}
+                  data-on={done || undefined}
+                  className={ui.check}
+                  onClick={() => void setEventDone(e, day, !done)}
+                >
+                  {done && <Check weight="bold" className="size-2.5" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDialog({ event: e })}
+                className={cx("min-w-0 flex-1 truncate text-left text-[14px] leading-5", done ? "text-muted line-through decoration-faint" : "text-fg")}
+              >
+                {e.title}
+              </button>
+              {e.repeat && <ArrowsClockwise className="size-3 shrink-0 text-muted" aria-label={describeRepeat(e.repeat, e.until)} />}
+            </div>
           );
         })}
       </div>
@@ -103,7 +125,7 @@ export function DoneLog({ day, areas }: { day: Day; areas: Area[] }) {
   const openStory = useVault((s) => s.openStory);
   if (future) return null;
   const l = log.data;
-  const count = l ? l.tasks.length + l.items.length + l.stories.length : 0;
+  const count = l ? l.tasks.length + l.items.length + l.stories.length + l.events.length : 0;
   const color = (areaId: string | null) => areas.find((a) => a.id === areaId)?.color ?? "var(--ink-faint)";
   return (
     <section aria-label="Done on this day">
@@ -114,6 +136,13 @@ export function DoneLog({ day, areas }: { day: Day; areas: Area[] }) {
           <li key={t.id} className="flex items-center gap-2.5 px-1 py-0.5">
             <span className={ui.dot} style={{ background: color(t.areaId) }} />
             <span className="min-w-0 flex-1 truncate text-soft">{t.title}</span>
+          </li>
+        ))}
+        {l?.events.map((e) => (
+          <li key={e.id} className="flex items-center gap-2.5 px-1 py-0.5">
+            <span className={ui.dot} style={{ background: color(e.areaId) }} />
+            <span className="min-w-0 flex-1 truncate text-soft">{e.title}</span>
+            <ArrowsClockwise className="size-3 shrink-0 text-muted" aria-hidden="true" />
           </li>
         ))}
         {l?.items.map((i) => (

@@ -203,14 +203,15 @@ export const api = {
 
   /** One-off tasks planned or done from..to, the ones still due from before, and every repeating task. */
   tasks: (from: Day, to: Day) => request<Task[]>(v(`/tasks?from=${from}&to=${to}`)),
-  createTask: (body: Pick<Task, "id" | "title" | "areaId" | "day" | "repeat">) => request<Task>(v("/tasks"), json("POST", body)),
+  createTask: (body: Pick<Task, "id" | "title" | "areaId" | "day" | "repeat"> & { until?: Day | null }) => request<Task>(v("/tasks"), json("POST", body)),
   updateTask: (id: string, patch: TaskPatch) => request<Task>(v(`/tasks/${id}`), json("PATCH", patch)),
   setTaskDone: (id: string, day: Day, done: boolean) => request<Task>(v(`/tasks/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
   deleteTask: (id: string) => request<void>(v(`/tasks/${id}`), { method: "DELETE" }),
 
   events: (from: Day, to: Day) => request<CalendarEvent[]>(v(`/events?from=${from}&to=${to}`)),
-  createEvent: (body: Omit<CalendarEvent, "notes"> & { notes?: string }) => request<CalendarEvent>(v("/events"), json("POST", body)),
-  updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
+  createEvent: (body: Omit<CalendarEvent, "notes" | "checks"> & { notes?: string }) => request<CalendarEvent>(v("/events"), json("POST", body)),
+  updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
+  setEventDone: (id: string, day: Day, done: boolean) => request<CalendarEvent>(v(`/events/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
   deleteEvent: (id: string) => request<void>(v(`/events/${id}`), { method: "DELETE" }),
 
   boards: () => request<Board[]>(v("/boards")),
@@ -256,6 +257,8 @@ export interface TaskPatch {
   areaId?: string | null;
   day?: Day;
   repeat?: string;
+  /** null: no last day. */
+  until?: Day | null;
   position?: number;
 }
 

@@ -130,6 +130,8 @@ type DayLog struct {
 	Tasks   []LoggedTask  `json:"tasks"`
 	Items   []LoggedItem  `json:"items"`
 	Stories []LoggedStory `json:"stories"`
+	// Events are the checkable routines and events checked off that day
+	Events []LoggedTask `json:"events"`
 }
 
 type LoggedTask struct {
@@ -156,7 +158,7 @@ type LoggedStory struct {
 
 // Log is what the member did on day in the vault.
 func (s *Store) Log(ctx context.Context, sc Scope, day string) (DayLog, error) {
-	l := DayLog{Tasks: []LoggedTask{}, Items: []LoggedItem{}, Stories: []LoggedStory{}}
+	l := DayLog{Tasks: []LoggedTask{}, Items: []LoggedItem{}, Stories: []LoggedStory{}, Events: []LoggedTask{}}
 	if err := validDay(day); err != nil {
 		return l, err
 	}
@@ -185,7 +187,20 @@ func (s *Store) Log(ctx context.Context, sc Scope, day string) (DayLog, error) {
 	if err != nil {
 		return l, err
 	}
-	l.Stories, err = pgx.CollectRows(rows, pgx.RowToStructByPos[LoggedStory])
+	if l.Stories, err = pgx.CollectRows(rows, pgx.RowToStructByPos[LoggedStory]); err != nil {
+		return l, err
+	}
+	rows, err = s.pool.Query(ctx, `SELECT id::text, title, area_id::text FROM events
+		WHERE vault_id = $1 AND owner_id = $2 AND $3::date = ANY(checks) ORDER BY starts NULLS FIRST, title`, sc.VaultID, sc.UserID, day)
+	if err != nil {
+		return l, err
+	}
+	l.Events, err = pgx.CollectRows(rows, pgx.RowToStructByPos[LoggedTask])
+	for _, list := range []*[]LoggedTask{&l.Tasks, &l.Events} {
+		if *list == nil {
+			*list = []LoggedTask{}
+		}
+	}
 	if l.Stories == nil {
 		l.Stories = []LoggedStory{}
 	}

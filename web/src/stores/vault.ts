@@ -54,6 +54,8 @@ interface VaultState {
   graph: GraphSettings;
   /** Whether attachments show in the file tree. */
   showAttachments: boolean;
+  /** Whether the calendar shows routines (events that repeat). */
+  showRoutines: boolean;
 
   // Session only
   treeSelection: TreeSelection;
@@ -98,6 +100,7 @@ interface VaultState {
   deleteAttachment(id: string): Promise<void>;
   setSettings(settings: VaultSettings): Promise<string | null>;
   setShowAttachments(show: boolean): void;
+  setShowRoutines(show: boolean): void;
   /** Resolves to an error message, or null when the rename worked. */
   renameNote(id: string, title: string): Promise<string | null>;
   moveNote(id: string, folderId: string | null): Promise<void>;
@@ -184,6 +187,7 @@ const defaultLayout = {
   rightPanelTab: "links" as PanelTab,
   graph: defaultGraph,
   showAttachments: true,
+  showRoutines: true,
 };
 
 export const readOnly = "You can read this, not change it";
@@ -339,6 +343,7 @@ export const useVault = create<VaultState>()(
         rightPanelTab: "links",
         graph: defaultGraph,
         showAttachments: true,
+        showRoutines: true,
 
         treeSelection: null,
         history: [],
@@ -563,6 +568,7 @@ export const useVault = create<VaultState>()(
           }
         },
         setShowAttachments: (showAttachments) => set((s) => ({ showAttachments, structureVersion: s.structureVersion + 1 })),
+        setShowRoutines: (showRoutines) => set({ showRoutines }),
 
         removeFolder(id) {
           const removed = folderWithDescendants(id, get().folders);
@@ -829,6 +835,7 @@ export const useVault = create<VaultState>()(
         rightPanelTab: s.rightPanelTab,
         graph: s.graph,
         showAttachments: s.showAttachments,
+        showRoutines: s.showRoutines,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<VaultState>;

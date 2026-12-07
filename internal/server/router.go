@@ -86,6 +86,7 @@ type Store interface {
 	CreateEvent(ctx context.Context, sc store.Scope, in store.NewEvent) (store.Event, error)
 	UpdateEvent(ctx context.Context, sc store.Scope, id string, patch store.EventPatch) (store.Event, error)
 	DeleteEvent(ctx context.Context, sc store.Scope, id string) error
+	SetEventDone(ctx context.Context, sc store.Scope, id, day string, done bool) (store.Event, error)
 
 	Boards(ctx context.Context, sc store.Scope) ([]store.Board, error)
 	Board(ctx context.Context, sc store.Scope, id string) (store.BoardDetail, error)

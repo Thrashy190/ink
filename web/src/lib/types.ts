@@ -203,8 +203,10 @@ export interface Task {
   title: string;
   areaId: string | null;
   day: Day;
-  /** "", "daily", "monthly" or "weekly:1,3,5" (ISO weekdays, Monday is 1). */
+  /** "", "daily", "every:3", "monthly" or "weekly:1,3,5" (ISO weekdays, Monday is 1): lib/recurrence.ts. */
   repeat: string;
+  /** A repeating task's last day, when it has one. */
+  until: Day | null;
   doneOn: Day | null;
   checks: Day[];
   position: number;
@@ -232,6 +234,8 @@ export interface DayLog {
   tasks: { id: string; title: string; areaId: string | null }[];
   items: { id: string; of: string; taskId: string | null; storyId: string | null; text: string }[];
   stories: { id: string; boardId: string; boardName: string; title: string }[];
+  /** Routines and events checked off that day. */
+  events: { id: string; title: string; areaId: string | null }[];
 }
 
 /** Something on a day, at a time ("09:30", local) or all day (starts and ends null). */
@@ -243,6 +247,12 @@ export interface CalendarEvent {
   ends: string | null;
   areaId: string | null;
   notes: string;
+  /** A routine repeats (lib/recurrence.ts), from day until until when set. */
+  repeat: string;
+  until: Day | null;
+  /** Whether it can be checked off on each of its days, which checks lists. */
+  checkable: boolean;
+  checks: Day[];
 }
 
 export interface Board {

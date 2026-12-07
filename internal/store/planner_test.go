@@ -242,3 +242,34 @@ func TestChecklistsAndTheDayLog(t *testing.T) {
 		t.Errorf("a story moved back is done on %v", s.DoneOn)
 	}
 }
+
+// A routine is an event that repeats, in a date range when it has one, and may be checked off on each of its days.
+func TestRoutines(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	until := "2026-12-20"
+	gym := must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Gym", Day: "2026-12-01", Repeat: "every:2", Until: &until, Checkable: true}))
+	must[Event](t)(st.CreateEvent(ctx, sc, NewEvent{Title: "Stand-up", Day: "2026-12-01", Repeat: "weekly:1,2,3,4,5"}))
+	if got := len(must[[]Event](t)(st.Events(ctx, sc, "2026-12-07", "2026-12-13"))); got != 2 {
+		t.Errorf("routines over a week: %d, want both", got)
+	}
+	if got := len(must[[]Event](t)(st.Events(ctx, sc, "2026-12-21", "2026-12-27"))); got != 1 {
+		t.Errorf("after the gym's last day: %d, want the stand-up only", got)
+	}
+	if e := must[Event](t)(st.SetEventDone(ctx, sc, gym.ID, "2026-12-07", true)); strings.Join(e.Checks, ",") != "2026-12-07" {
+		t.Errorf("checks %v", e.Checks)
+	}
+	if l := must[DayLog](t)(st.Log(ctx, sc, "2026-12-07")); len(l.Events) != 1 || l.Events[0].Title != "Gym" {
+		t.Errorf("the day's log: %+v", l.Events)
+	}
+	if _, err := st.CreateEvent(ctx, sc, NewEvent{Title: "x", Day: "2026-12-01", Until: &until}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a last day for what does not repeat: %v", err)
+	}
+	if r, err := CleanRepeat("every:1"); r != "daily" || err != nil {
+		t.Errorf("every:1 = %q %v, want daily", r, err)
+	}
+	if _, err := CleanRepeat("every:0"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("every:0: %v", err)
+	}
+}

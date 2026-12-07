@@ -1,7 +1,7 @@
 import { ArrowsClockwise, CaretRight, Check, DotsThree, Trash } from "@phosphor-icons/react";
 import { useState, useSyncExternalStore } from "react";
-import { addDays, relativeDay, today, weekday } from "../lib/dates";
-import { describeRepeat, doneOn, isOverdue, REPEAT_CHOICES, repeatRule, repeats } from "../lib/tasks";
+import { addDays, relativeDay, today } from "../lib/dates";
+import { describeRepeat, doneOn, isOverdue, repeats } from "../lib/tasks";
 import type { Area, Day, Task } from "../lib/types";
 import { cx, ui } from "../lib/ui";
 import { queryClient } from "../lib/query";
@@ -9,6 +9,7 @@ import { deleteTask, setTaskDone, updateTask, useAreas } from "../stores/planner
 import { useVault } from "../stores/vault";
 import { Checklist, stepCount } from "./Checklist";
 import { Field, Modal } from "./forms";
+import { RepeatField } from "./RepeatField";
 import { IconButton } from "./ui";
 
 /** A task on a day's list: its box, its title (click to rename), and what makes it special. */
@@ -74,7 +75,7 @@ export function TaskItem({ task, day, areas, showArea, compact }: { task: Task; 
           </span>
         )}
         {repeats(task) && (
-          <span className="flex shrink-0 items-center gap-1 text-[12.5px] text-muted" title={describeRepeat(task.repeat)}>
+          <span className="flex shrink-0 items-center gap-1 text-[12.5px] text-muted" title={describeRepeat(task.repeat, task.until)}>
             <ArrowsClockwise className="size-3" />
             {!compact && describeRepeat(task.repeat)}
           </span>
@@ -130,8 +131,6 @@ export function TaskDialogHost() {
 }
 
 function TaskDialog({ task, areas, onClose }: { task: Task; areas: Area[]; onClose: () => void }) {
-  const standard = REPEAT_CHOICES.some((c) => c.value === task.repeat) || task.repeat === `weekly:${weekday(task.day)}`;
-  const repeatValue = task.repeat === `weekly:${weekday(task.day)}` ? "weekly" : task.repeat;
   return (
     <Modal
       title="Task"
@@ -168,21 +167,10 @@ function TaskDialog({ task, areas, onClose }: { task: Task; areas: Area[]; onClo
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={repeats(task) ? "Starts" : "Day"}>
-          <input type="date" className={ui.textField} value={task.day} onChange={(e) => e.target.value && void updateTask(task, { day: e.target.value })} />
-        </Field>
-        <Field label="Repeats">
-          <select className={ui.textField} value={repeatValue} onChange={(e) => void updateTask(task, { repeat: repeatRule(e.target.value, task.day) })}>
-            {REPEAT_CHOICES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-            {!standard && <option value={task.repeat}>{describeRepeat(task.repeat)}</option>}
-          </select>
-        </Field>
-      </div>
+      <Field label={repeats(task) ? "Starts" : "Day"}>
+        <input type="date" className={cx(ui.inlineField, "w-44")} value={task.day} onChange={(e) => e.target.value && void updateTask(task, { day: e.target.value })} />
+      </Field>
+      <RepeatField day={task.day} repeat={task.repeat} until={task.until} onChange={(repeat, until) => void updateTask(task, { repeat, until })} />
       <Field label="Area">
         <select className={ui.textField} value={task.areaId ?? ""} onChange={(e) => void updateTask(task, { areaId: e.target.value || null })}>
           <option value="">No area</option>

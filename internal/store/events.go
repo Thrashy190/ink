@@ -8,39 +8,53 @@ import (
 
 // Event is something that happens on a day: at a time (Starts and Ends, local wall-clock "09:30") or all day (both
 // nil). Events do not span days.
+//
+// An event with a repeat rule is a routine: it happens on each day the rule gives, from Day on, until Until when set.
+// A checkable one can be checked off on each of them (Checks).
 type Event struct {
-	ID     string  `json:"id"`
-	Title  string  `json:"title"`
-	Day    string  `json:"day"`
-	Starts *string `json:"starts"`
-	Ends   *string `json:"ends"`
-	AreaID *string `json:"areaId"`
-	Notes  string  `json:"notes"`
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Day       string   `json:"day"`
+	Starts    *string  `json:"starts"`
+	Ends      *string  `json:"ends"`
+	AreaID    *string  `json:"areaId"`
+	Notes     string   `json:"notes"`
+	Repeat    string   `json:"repeat"`
+	Until     *string  `json:"until"`
+	Checkable bool     `json:"checkable"`
+	Checks    []string `json:"checks"`
 }
 
 type NewEvent struct {
-	ID     string
-	Title  string
-	Day    string
-	Starts *string
-	Ends   *string
-	AreaID *string
-	Notes  string
+	ID        string
+	Title     string
+	Day       string
+	Starts    *string
+	Ends      *string
+	AreaID    *string
+	Notes     string
+	Repeat    string
+	Until     *string
+	Checkable bool
 }
 
 type EventPatch struct {
-	Title  *string
-	Day    *string
-	Times  Optional[[2]string] // Set with a nil Value: all day
-	AreaID Optional[string]
-	Notes  *string
+	Title     *string
+	Day       *string
+	Times     Optional[[2]string] // Set with a nil Value: all day
+	AreaID    Optional[string]
+	Notes     *string
+	Repeat    *string
+	Until     Optional[string]
+	Checkable *bool
 }
 
-const eventColumns = `id::text, title, day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes`
+const eventColumns = `id::text, title, day::text, to_char(starts, 'HH24:MI'), to_char(ends, 'HH24:MI'), area_id::text, notes,
+	repeat, until::text, checkable, checks::text[]`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes)
+	err := row.Scan(&e.ID, &e.Title, &e.Day, &e.Starts, &e.Ends, &e.AreaID, &e.Notes, &e.Repeat, &e.Until, &e.Checkable, &e.Checks)
 	return e, err
 }
 
@@ -65,7 +79,9 @@ func (s *Store) Events(ctx context.Context, sc Scope, from, to string) ([]Event,
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+eventColumns+` FROM events
-		WHERE vault_id = $3 AND owner_id = $4 AND day BETWEEN $1::date AND $2::date
+		WHERE vault_id = $3 AND owner_id = $4
+		  AND ((repeat = '' AND day BETWEEN $1::date AND $2::date)
+		    OR (repeat <> '' AND day <= $2::date AND (until IS NULL OR until >= $1::date)))
 		ORDER BY day, starts NULLS FIRST, lower(title)`, from, to, sc.VaultID, sc.UserID)
 	if err != nil {
 		return nil, err
@@ -89,9 +105,16 @@ func (s *Store) CreateEvent(ctx context.Context, sc Scope, in NewEvent) (Event, 
 			return Event{}, err
 		}
 	}
-	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes)
-		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9) RETURNING `+eventColumns,
-		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes))
+	repeat, err := CleanRepeat(in.Repeat)
+	if err != nil {
+		return Event{}, err
+	}
+	if err := checkUntil(repeat, in.Day, in.Until); err != nil {
+		return Event{}, err
+	}
+	e, err := scanEvent(s.pool.QueryRow(ctx, `INSERT INTO events (id, vault_id, owner_id, title, day, starts, ends, area_id, notes, repeat, until, checkable)
+		VALUES ($1, $2, $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11::date, $12) RETURNING `+eventColumns,
+		newID(in.ID), sc.VaultID, sc.UserID, title, in.Day, in.Starts, in.Ends, in.AreaID, in.Notes, repeat, in.Until, in.Checkable))
 	return e, mapErr(err, "", missingArea)
 }
 
@@ -127,6 +150,27 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 	if patch.Notes != nil {
 		u.set("notes", *patch.Notes)
 	}
+	if patch.Repeat != nil {
+		repeat, err := CleanRepeat(*patch.Repeat)
+		if err != nil {
+			return Event{}, err
+		}
+		u.set("repeat", repeat)
+		if repeat == "" {
+			u.raw("until = NULL")
+		}
+	}
+	if patch.Until.Set {
+		if v := patch.Until.Value; v != nil {
+			if err := validDay(*v); err != nil {
+				return Event{}, err
+			}
+		}
+		u.set("until", patch.Until.Value)
+	}
+	if patch.Checkable != nil {
+		u.set("checkable", *patch.Checkable)
+	}
 	if u.empty() {
 		e, err := scanEvent(s.pool.QueryRow(ctx, selectRow("events", ownRow, eventColumns), id, sc.VaultID, sc.UserID))
 		return e, orNotFound(err, "event")
@@ -138,4 +182,17 @@ func (s *Store) UpdateEvent(ctx context.Context, sc Scope, id string, patch Even
 
 func (s *Store) DeleteEvent(ctx context.Context, sc Scope, id string) error {
 	return deleteRow(ctx, s, "events", ownRow, sc, id, "event")
+}
+
+// SetEventDone checks a checkable event off on day, or not.
+func (s *Store) SetEventDone(ctx context.Context, sc Scope, id, day string, done bool) (Event, error) {
+	if err := validDay(day); err != nil {
+		return Event{}, err
+	}
+	e, err := scanEvent(s.pool.QueryRow(ctx, `UPDATE events SET checks = CASE
+			WHEN $5 THEN (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(array_append(checks, $4::date)) AS d)
+			ELSE array_remove(checks, $4::date) END,
+		updated_at = now()
+		WHERE id = $1 AND checkable AND `+ownRow+` RETURNING `+eventColumns, id, sc.VaultID, sc.UserID, day, done))
+	return e, orNotFound(err, "checkable event")
 }

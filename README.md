@@ -55,7 +55,8 @@
 **Plan**
 
 - **Today** shows the day's tasks grouped by area (work, home, university…), with the day's note, its events and the stories due this week beside them.
-- A task you did not finish stays on today's list, marked with the day it was planned for, until you check it. A repeating task (every day, every weekday, every week, every month) shows on each of its days, and a day you miss does not pile up.
+- A task you did not finish stays on today's list, marked with the day it was planned for, until you check it. A repeating task (every day, Monday to Friday, chosen weekdays, every few days, every month, until a last day if you want one) shows on each of its days, and a day you miss does not pile up.
+- **Routines** plan your days in the calendar, like a calendar app: wake up, gym, stand-up. A routine repeats the same ways, in a date range if you want, coloured by its area, and is either just on the calendar or something you check off each day. The calendar can hide them.
 - The **calendar** has a month and a week view: tasks, events with a time or all day, stories by due date, and a note for each day. Click a day to see and add everything on it; double-click it to open its note. In the week view, click an hour to add an event there.
 - Tasks and stories have **checklists**. A repeating task's steps start over each day. Each day keeps what was done in it (tasks closed, steps checked, stories finished), beside Today and on past days in the calendar.
 - **Boards** are kanban boards of stories in columns you name and order. Each column counts as to do, in progress or done, so a Waiting or In review column is in progress. Group stories under an **epic**, see each epic's progress, and show one epic at a time. Drag stories between columns.

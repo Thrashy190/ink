@@ -83,7 +83,7 @@ export async function deleteArea(area: Area) {
 
 export async function createTask(input: Pick<Task, "title" | "areaId" | "day" | "repeat">) {
   const now = new Date().toISOString();
-  const draft: Task = { id: newId(), doneOn: null, checks: [], items: [], position: Date.now(), createdAt: now, updatedAt: now, ...input };
+  const draft: Task = { id: newId(), doneOn: null, until: null, checks: [], items: [], position: Date.now(), createdAt: now, updatedAt: now, ...input };
   editLists<Task>("tasks", (list) => [...list, draft]);
   const saved = await attempt(() => api.createTask(draft), [["tasks"]]);
   if (saved) editLists<Task>("tasks", replace(saved));
@@ -108,8 +108,8 @@ export async function deleteTask(task: Task) {
 
 // ---- Events ----
 
-export async function createEvent(input: Omit<CalendarEvent, "id">) {
-  const draft: CalendarEvent = { id: newId(), ...input };
+export async function createEvent(input: Omit<CalendarEvent, "id" | "checks">) {
+  const draft: CalendarEvent = { id: newId(), checks: [], ...input };
   editLists<CalendarEvent>("events", (list) => [...list, draft]);
   await attempt(() => api.createEvent(draft), [["events"]]);
 }
@@ -117,6 +117,13 @@ export async function createEvent(input: Omit<CalendarEvent, "id">) {
 export async function updateEvent(event: CalendarEvent, patch: Partial<Omit<CalendarEvent, "id">>) {
   editLists<CalendarEvent>("events", replace({ ...event, ...patch }));
   await attempt(() => api.updateEvent(event.id, patch), [["events"]]);
+}
+
+/** Checks a checkable event or routine off on day, or not. */
+export async function setEventDone(event: CalendarEvent, day: Day, done: boolean) {
+  const checks = done ? [...new Set([...event.checks, day])].sort() : event.checks.filter((d) => d !== day);
+  editLists<CalendarEvent>("events", replace({ ...event, checks }));
+  await attempt(() => api.setEventDone(event.id, day, done), [["events"], ["log"]]);
 }
 
 export async function deleteEvent(event: CalendarEvent) {

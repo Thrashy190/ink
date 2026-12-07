@@ -1,24 +1,13 @@
 // What a task means on a given day: whether it happens, whether it is done, and what Today shows.
-import { fromDay, weekday } from "./dates";
+import { weekday } from "./dates";
+import { occurs } from "./recurrence";
 import type { Area, Day, Task } from "./types";
 
 export const repeats = (task: Task) => task.repeat !== "";
 
-/** Whether a repeating task happens on day. A one-off task "happens" on the day it is planned for. */
-export function occursOn(task: Task, day: Day): boolean {
-  if (day < task.day) return false;
-  if (!repeats(task)) return day === task.day;
-  if (task.repeat === "daily") return true;
-  if (task.repeat === "monthly") {
-    // The 31st of a month happens on the last day of shorter months
-    const want = Number(task.day.slice(8));
-    const date = fromDay(day);
-    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-    return date.getDate() === Math.min(want, last);
-  }
-  if (task.repeat.startsWith("weekly:")) return task.repeat.slice(7).split(",").map(Number).includes(weekday(day));
-  return false;
-}
+/** Whether a repeating task happens on day (until its last day, when it has one). A one-off task "happens" on the day
+ * it is planned for. */
+export const occursOn = (task: Task, day: Day): boolean => occurs(task, day);
 
 export const doneOn = (task: Task, day: Day) => (repeats(task) ? task.checks.includes(day) : task.doneOn !== null);
 
@@ -50,23 +39,7 @@ export function groupByArea(tasks: Task[], areas: Area[], day: Day): AreaGroup[]
   return groups;
 }
 
-export const REPEAT_CHOICES: { value: string; label: string }[] = [
-  { value: "", label: "Does not repeat" },
-  { value: "daily", label: "Every day" },
-  { value: "weekly:1,2,3,4,5", label: "Every weekday" },
-  { value: "weekly", label: "Every week" },
-  { value: "monthly", label: "Every month" },
-];
-
 /** "weekly" on its own means: every week on the weekday of the task's day. */
 export const repeatRule = (choice: string, day: Day) => (choice === "weekly" ? `weekly:${weekday(day)}` : choice);
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-export function describeRepeat(rule: string): string {
-  if (rule === "daily") return "Every day";
-  if (rule === "monthly") return "Every month";
-  if (rule === "weekly:1,2,3,4,5") return "Weekdays";
-  if (rule.startsWith("weekly:")) return `Every ${rule.slice(7).split(",").map((d) => WEEKDAYS[Number(d) - 1]).join(", ")}`;
-  return "";
-}
+export { describeRepeat } from "./recurrence";
