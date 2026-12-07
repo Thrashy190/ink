@@ -1,9 +1,10 @@
 // A diagram page: the whole drawing, fitted to the screen, and Edit to draw on it. What is drawn is saved a moment
 // after each change, from the version it started from: when someone else saved meanwhile, it asks what to keep.
-import { ArrowSquareOut, CircleNotch, PencilSimple } from "@phosphor-icons/react";
+import { ArrowSquareOut, CircleNotch, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ContextMenu, type MenuState } from "../components/ContextMenu";
 import { Modal } from "../components/forms";
 import { type Drawing, readDrawing } from "../diagram/drawing";
 import { api, ApiError, errorMessage } from "../lib/api";
@@ -111,6 +112,14 @@ function DiagramPage({ id }: { id: string }) {
   // Remounted when the drawing on screen has to be replaced (someone else's was taken)
   const [round, setRound] = useState(0);
   const saver = useDiagramSaver(doc);
+  const canvas = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const exportAs = (format: "svg" | "png") => {
+    if (!drawing || !canvas.current) return;
+    void import("../diagram/export")
+      .then((m) => m.exportDrawing(canvas.current!, drawing, format, meta?.name ?? "Diagram"))
+      .catch((err) => useVault.getState().toast(`The diagram can't be exported: ${errorMessage(err)}`));
+  };
 
   // Someone else saved, as the tree says (guests hear only that): shown at once, unless this tab is drawing
   useEffect(() => {
@@ -127,6 +136,26 @@ function DiagramPage({ id }: { id: string }) {
       <div className="flex shrink-0 items-center gap-3 border-b border-line px-6 py-2.5">
         <h1 className="min-w-0 flex-1 truncate font-serif text-[22px] text-fg">{meta?.name}</h1>
         {editing && <SaveLabel state={saver.state} />}
+        {drawing && drawing.shapes.length > 0 && (
+          <button
+            type="button"
+            className={ui.quiet}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu({
+                x: r.left,
+                y: r.bottom + 4,
+                items: [
+                  { label: "As SVG", hint: "for the web and documents", onSelect: () => exportAs("svg") },
+                  { label: "As PNG", hint: "an image, twice its size", onSelect: () => exportAs("png") },
+                ],
+              });
+            }}
+          >
+            <DownloadSimple className="size-4" /> Export
+          </button>
+        )}
+        {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
         {canEdit &&
           (editing ? (
             <button type="button" className={ui.primary} onClick={() => void done()}>
@@ -138,7 +167,7 @@ function DiagramPage({ id }: { id: string }) {
             </button>
           ))}
       </div>
-      <div className="relative min-h-0 flex-1">
+      <div ref={canvas} className="relative min-h-0 flex-1">
         {!doc || !drawing ? (
           <div className="grid size-full place-items-center">
             {query.isError ? <span className="text-[14px] text-danger">{errorMessage(query.error)}</span> : <CircleNotch className="size-5 animate-spin text-muted" aria-label="Loading" />}

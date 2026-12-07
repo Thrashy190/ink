@@ -29,6 +29,7 @@
     "@tanstack/react-query": "^5.108.5",
     "@xyflow/react": "^13.0.3",
     "d3-force": "^3.0.1",
+    "html-to-image": "^1.11.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"
