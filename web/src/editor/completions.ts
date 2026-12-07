@@ -238,6 +238,14 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
   {
+    label: "Tasks",
+    keywords: "tasks todo list area day week agenda",
+    glyph: "☑",
+    detail: "Your tasks for a day or a week, by area",
+    section: INSERT,
+    run: insertBlock("```tasks\nday: today\n```", [14, 19], true),
+  },
+  {
     label: "Board, calendar or diagram",
     keywords: "board kanban calendar diagram embed page show",
     glyph: "▦",

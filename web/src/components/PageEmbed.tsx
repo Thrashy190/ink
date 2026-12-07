@@ -18,7 +18,7 @@ import { eventsOn } from "./Agenda";
 const CARDS_PER_COLUMN = 5;
 const CALENDAR_DAYS = 14;
 
-function Frame({ icon, name, meta, onOpen, actions, children }: { icon: ReactNode; name: string; meta?: string; onOpen: () => void; actions?: ReactNode; children: ReactNode }) {
+export function Frame({ icon, name, meta, onOpen, actions, children }: { icon: ReactNode; name: string; meta?: string; onOpen: () => void; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="my-1.5 overflow-hidden rounded-lg border border-line bg-sidebar font-sans text-[14px] leading-normal">
       <div className="flex h-10 items-center gap-2 border-b border-line pr-1.5 pl-3">

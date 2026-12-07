@@ -7,7 +7,7 @@ import { attachmentUrl } from "../lib/api";
 import { isImage } from "../lib/attachments";
 import { plannerTarget } from "../stores/linkables";
 import { currentFiles, currentPages, currentTitles } from "../stores/selectors";
-import { PageEmbedWidget } from "./embeds";
+import { PageEmbedWidget, TasksEmbedWidget } from "./embeds";
 import { isPlainMarkdown } from "./mode";
 import { focusedField, refreshDecorations, setFocused } from "./state";
 import {
@@ -335,8 +335,21 @@ function buildTables(state: EditorState): DecorationSet {
         }
         return false;
       }
+      // A ```tasks block shows the list it asks for, unless the cursor is in it
+      if (ref.name === "FencedCode") {
+        const info = ref.node.getChild("CodeInfo");
+        if (info && state.sliceDoc(info.from, info.to).trim().toLowerCase() === "tasks") {
+          const from = state.doc.lineAt(ref.from).from;
+          const to = state.doc.lineAt(ref.to).to;
+          const text = ref.node.getChild("CodeText");
+          if (!selectionTouches(state, from, to)) {
+            decos.push(Decoration.replace({ widget: new TasksEmbedWidget(text ? state.sliceDoc(text.from, text.to) : ""), block: true }).range(from, to));
+          }
+        }
+        return false;
+      }
       // Tables only live at the top level or inside lists and quotes
-      if (ref.name === "FencedCode" || ref.name === "CodeBlock" || ref.name === "Paragraph") return false;
+      if (ref.name === "CodeBlock" || ref.name === "Paragraph") return false;
     },
   });
   return Decoration.set(decos, true);

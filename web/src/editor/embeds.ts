@@ -3,6 +3,7 @@ import { type EditorView, WidgetType } from "@codemirror/view";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { BoardEmbed, CalendarEmbed, DiagramEmbed } from "../components/PageEmbed";
+import { TasksEmbed } from "../components/TasksEmbed";
 import { queryClient } from "../lib/query";
 import type { PageKind } from "../stores/vault";
 
@@ -42,6 +43,38 @@ export class PageEmbedWidget extends WidgetType {
     setTimeout(() => m.root.unmount());
   }
   /** Clicks inside belong to the embed, not to the editor's cursor. */
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/** A ```tasks block, drawn as the list it asks for (components/TasksEmbed.tsx), over the lines it takes. */
+export class TasksEmbedWidget extends WidgetType {
+  constructor(readonly source: string) {
+    super();
+  }
+  eq(other: TasksEmbedWidget) {
+    return other.source === this.source;
+  }
+  get estimatedHeight() {
+    return 160;
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-ink-embed cm-ink-tasks";
+    const root = createRoot(wrap);
+    root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(TasksEmbed, { source: this.source })));
+    const observer = new ResizeObserver(() => view.requestMeasure());
+    observer.observe(wrap);
+    mounted.set(wrap, { root, observer });
+    return wrap;
+  }
+  destroy(dom: HTMLElement) {
+    const m = mounted.get(dom);
+    if (!m) return;
+    m.observer.disconnect();
+    setTimeout(() => m.root.unmount());
+  }
   ignoreEvent() {
     return true;
   }
