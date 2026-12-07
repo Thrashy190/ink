@@ -75,3 +75,53 @@ func TestVaultsKeepWhatWasThere(t *testing.T) {
 		t.Errorf("the other account's vault has %d notes, want none", len(tree.Notes))
 	}
 }
+
+// Boards made before keys get one from their names, unique in their vaults, and their cards numbers in the order they
+// were made, epics and stories together.
+func TestBoardsGetKeys(t *testing.T) {
+	st := openTestStoreAt(t, "0021_diagram_icons")
+	ctx := context.Background()
+	for _, sql := range []string{
+		`INSERT INTO users (id, username) VALUES ('00000000-0000-4000-8000-000000000001', 'ada')`,
+		`INSERT INTO vaults (id, name) VALUES ('00000000-0000-4000-8000-0000000000e1', 'Ada')`,
+		`INSERT INTO vault_members (vault_id, user_id, role) VALUES ('00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-000000000001', 'owner')`,
+		`INSERT INTO boards (id, vault_id, owner_id, name, created_at) VALUES
+			('00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-000000000001', 'Website', now() - interval '2 days'),
+			('00000000-0000-4000-8000-0000000000d2', '00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-000000000001', 'Web app', now() - interval '1 day'),
+			('00000000-0000-4000-8000-0000000000d3', '00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-000000000001', 'X', now())`,
+		`INSERT INTO board_columns (id, board_id, name, position, category) VALUES
+			('00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-0000000000d1', 'To do', 1, 'todo')`,
+		`INSERT INTO stories (id, board_id, column_id, title, created_at) VALUES
+			('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000c1', 'First', now() - interval '3 hours'),
+			('00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000c1', 'Third', now() - interval '1 hour')`,
+		`INSERT INTO epics (id, board_id, title, color, created_at) VALUES
+			('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000d1', 'Second', '#05696b', now() - interval '2 hours')`,
+	} {
+		if _, err := st.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sc := Scope{VaultID: "00000000-0000-4000-8000-0000000000e1", UserID: "00000000-0000-4000-8000-000000000001"}
+	keys := map[string]string{}
+	for _, b := range must[[]Board](t)(st.Boards(ctx, sc, nil)) {
+		keys[b.Name] = b.Key
+	}
+	if keys["Website"] != "WEB" || keys["Web app"] != "WEB2" || keys["X"] != "BRD" {
+		t.Errorf("keys = %v, want WEB, WEB2 and BRD", keys)
+	}
+	d := must[BoardDetail](t)(st.Board(ctx, sc, "00000000-0000-4000-8000-0000000000d1"))
+	numbers := map[string]int{d.Epics[0].Title: d.Epics[0].Number}
+	for _, s := range d.Stories {
+		numbers[s.Title] = s.Number
+	}
+	if numbers["First"] != 1 || numbers["Second"] != 2 || numbers["Third"] != 3 {
+		t.Errorf("numbers = %v, want First 1, Second 2, Third 3", numbers)
+	}
+	next := must[Story](t)(st.CreateStory(ctx, sc, d.Board.ID, NewStory{ColumnID: d.Columns[0].ID, Title: "Fourth"}))
+	if next.Number != 4 {
+		t.Errorf("the next story = %d, want 4", next.Number)
+	}
+}

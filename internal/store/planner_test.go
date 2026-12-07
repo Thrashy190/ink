@@ -429,3 +429,71 @@ func TestPageRenamesRewriteLinks(t *testing.T) {
 		t.Errorf("the note reads %q, want %q", got, want)
 	}
 }
+
+// Keys as in Jira: each board has one, unique in its vault, and its stories and epics share one sequence of numbers
+// that is never given twice.
+func TestBoardKeys(t *testing.T) {
+	for name, want := range map[string]string{
+		"Website": "WEB", "Website redesign": "WR", "Ink roadmap for 2027 and later": "IRF2", "2027 plan": "PLA",
+		"Diseño web": "DW", "Diseño": "DIS", "X": "BRD", "…": "BRD", "Q1": "Q1",
+	} {
+		if got := BoardKey(name); got != want {
+			t.Errorf("BoardKey(%q) = %q, want %q", name, got, want)
+		}
+	}
+
+	st := openTestStore(t)
+	ctx := context.Background()
+	sc := newScope(t, st, "ada")
+	web := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Website"}))
+	other := must[Board](t)(st.CreateBoard(ctx, sc, NewBoard{Name: "Web", Tree: true}))
+	if web.Key != "WEB" || other.Key != "WEB2" {
+		t.Errorf("keys = %s and %s, want WEB and WEB2: unique in the vault, mine or of the tree", web.Key, other.Key)
+	}
+	// Another vault has its own keys
+	if b := must[Board](t)(st.CreateBoard(ctx, newScope(t, st, "bo"), NewBoard{Name: "Website"})); b.Key != "WEB" {
+		t.Errorf("another vault's key = %s, want WEB", b.Key)
+	}
+
+	detail := must[BoardDetail](t)(st.Board(ctx, sc, web.ID))
+	col := detail.Columns[0].ID
+	one := must[Story](t)(st.CreateStory(ctx, sc, web.ID, NewStory{ColumnID: col, Title: "Sign-in page"}))
+	epic := must[Epic](t)(st.CreateEpic(ctx, sc, web.ID, NewEpic{Title: "Accounts", Color: "#05696b"}))
+	two := must[Story](t)(st.CreateStory(ctx, sc, web.ID, NewStory{ColumnID: col, Title: "Sign-out", EpicID: &epic.ID}))
+	if one.Number != 1 || epic.Number != 2 || two.Number != 3 {
+		t.Errorf("numbers = %d, %d, %d; want 1, 2, 3, stories and epics together", one.Number, epic.Number, two.Number)
+	}
+	if err := st.DeleteStory(ctx, sc, two.ID); err != nil {
+		t.Fatal(err)
+	}
+	if three := must[Story](t)(st.CreateStory(ctx, sc, web.ID, NewStory{ColumnID: col, Title: "Profile"})); three.Number != 4 {
+		t.Errorf("after deleting WEB-3, the next = %d, want 4: a number is never given twice", three.Number)
+	}
+	if b := must[Story](t)(st.CreateStory(ctx, sc, other.ID, NewStory{ColumnID: must[BoardDetail](t)(st.Board(ctx, sc, other.ID)).Columns[0].ID, Title: "Logo"})); b.Number != 1 {
+		t.Errorf("another board's first = %d, want 1", b.Number)
+	}
+
+	// A key is chosen, in capitals, and refused when another board of the vault has it or it is not one
+	key := "app"
+	renamed, _, err := st.UpdateBoard(ctx, sc, web.ID, BoardPatch{Key: &key})
+	if err != nil || renamed.Key != "APP" {
+		t.Errorf("key = %q (%v), want APP", renamed.Key, err)
+	}
+	for _, bad := range []string{"WEB2", "A", "1AB", "TOOLONG", "AB-1", ""} {
+		_, _, err := st.UpdateBoard(ctx, sc, web.ID, BoardPatch{Key: &bad})
+		if err == nil {
+			t.Errorf("key %q was taken", bad)
+		}
+	}
+	if _, err := st.CreateBoard(ctx, sc, NewBoard{Name: "Mobile", Key: "app"}); err == nil || !strings.Contains(err.Error(), "APP") {
+		t.Errorf("a board with a key taken: %v", err)
+	}
+	// The calendar's and Today's stories carry their keys
+	day := "2026-12-07"
+	must[Story](t)(st.UpdateStory(ctx, sc, one.ID, StoryPatch{DueOn: Optional[string]{Set: true, Value: &day}}))
+	due := must[[]DueStory](t)(st.DueStories(ctx, sc, day, day, nil))
+	today := must[[]DueStory](t)(st.TodayStories(ctx, sc, day))
+	if len(due) != 1 || due[0].BoardKey != "APP" || due[0].Number != 1 || len(today) != 1 || today[0].BoardKey != "APP" || today[0].Number != 1 {
+		t.Errorf("due = %+v, today = %+v; want APP-1 in both", due, today)
+	}
+}

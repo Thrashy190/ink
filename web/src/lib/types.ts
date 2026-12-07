@@ -350,6 +350,8 @@ export interface DiagramDoc extends Diagram {
 export interface Board {
   id: string;
   name: string;
+  /** Names its cards as Jira does: WEB, for WEB-1, WEB-2… */
+  key: string;
   /** Only a person's own board has an area: areas are theirs. */
   areaId: string | null;
   /** "personal": its owner's own; "tree": a page of the vault, in folderId (null: the root). */
@@ -375,6 +377,8 @@ export interface BoardColumn {
 export interface Epic {
   id: string;
   boardId: string;
+  /** Its place in the board's one sequence of numbers, shared with its stories: 7 for WEB-7. */
+  number: number;
   title: string;
   color: string;
   description: string;
@@ -383,6 +387,8 @@ export interface Epic {
 export interface Story {
   id: string;
   boardId: string;
+  /** Its place in the board's one sequence of numbers, shared with its epics: 12 for WEB-12. */
+  number: number;
   columnId: string;
   epicId: string | null;
   title: string;
@@ -458,6 +464,7 @@ export type StartScreen = "left" | "today" | "note" | "calendar";
 /** A story with a due date, for the calendar. Done means it is in a done column. */
 export interface DueStory extends Story {
   boardName: string;
+  boardKey: string;
   done: boolean;
   /** For Today: the board's first done column, where checking the story off puts it. */
   doneColumnId?: string;

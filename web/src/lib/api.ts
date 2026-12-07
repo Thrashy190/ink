@@ -263,7 +263,7 @@ export const api = {
   boards: () => request<Board[]>(v("/boards")),
   board: (id: string) => request<BoardDetail>(v(`/boards/${id}`)),
   createBoard: (body: { id: string; name: string; areaId: string | null; place?: Board["place"]; folderId?: string | null }) => request<Board>(v("/boards"), json("POST", body)),
-  updateBoard: (id: string, patch: { name?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }) =>
+  updateBoard: (id: string, patch: { name?: string; key?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }) =>
     request<Board>(v(`/boards/${id}`), json("PATCH", patch)),
   deleteBoard: (id: string) => request<void>(v(`/boards/${id}`), { method: "DELETE" }),
   createColumn: (boardId: string, body: { id: string; name: string; category?: ColumnCategory }) =>

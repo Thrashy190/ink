@@ -3,7 +3,7 @@ import { useState } from "react";
 import { relativeDay } from "../lib/dates";
 import type { Day, DueStory } from "../lib/types";
 import { cx, ui } from "../lib/ui";
-import { completeStory, useTodayStories } from "../stores/planner";
+import { cardKey, completeStory, useTodayStories } from "../stores/planner";
 import { useMe } from "../stores/me";
 import { mayChangePage, useVault } from "../stores/vault";
 import { Checklist, stepCount } from "./Checklist";
@@ -43,7 +43,9 @@ function StoryRow({ story, day }: { story: DueStory; day: Day }) {
         <button type="button" className="min-w-0 flex-1 truncate py-1 text-left text-[14.5px] text-fg" onClick={() => useVault.getState().openStory(story.boardId, story.id)}>
           {story.title}
         </button>
-        <span className="shrink-0 text-[12.5px] text-muted">{story.boardName}</span>
+        <span className="shrink-0 text-[12.5px] text-muted">
+          <span className="font-mono text-[12px]">{cardKey(story.boardKey, story.number)}</span> · {story.boardName}
+        </span>
         {story.dueOn && <span className={cx("shrink-0 text-[12.5px]", late ? "text-accent" : "text-muted")}>{relativeDay(story.dueOn, day)}</span>}
         {steps && (
           <button

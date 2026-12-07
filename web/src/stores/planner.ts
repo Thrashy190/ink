@@ -72,6 +72,9 @@ const without = (id: string) => <T extends { id: string }>(list: T[]) => list.fi
 
 export const AREA_COLORS = PALETTE;
 
+/** A card's key, as Jira's: WEB-12; for one just made, whose number the server has not given yet, the board's key. */
+export const cardKey = (boardKey: string, number: number) => (number > 0 ? `${boardKey}-${number}` : boardKey);
+
 export async function createArea(name: string, color: string): Promise<Area | null> {
   const area = await attempt(() => api.createArea({ id: newId(), name, color }), [keys.areas]);
   if (area) queryClient.setQueryData<Area[]>(keys.areas, (list) => [...(list ?? []), area]);
@@ -201,7 +204,7 @@ export async function createBoard(name: string, areaId: string | null, page?: { 
 
 /** Renames a board, changes its area, or moves it: into the tree (folderId), within it, or out to its owner's own
  * (place "personal"). */
-export async function updateBoard(board: Board, patch: { name?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }): Promise<string | null> {
+export async function updateBoard(board: Board, patch: { name?: string; key?: string; areaId?: string | null; place?: Board["place"]; folderId?: string | null }): Promise<string | null> {
   try {
     const changed = await api.updateBoard(board.id, patch);
     if (changed.place === "tree" || board.place === "tree") useVault.getState().upsertPage("board", changed);
@@ -267,7 +270,8 @@ export const deleteColumn = (boardId: string, id: string) =>
   onBoard(boardId, (d) => ({ ...d, columns: d.columns.filter((c) => c.id !== id) }), () => api.deleteColumn(id));
 
 export const addEpic = (boardId: string, title: string, color: string) => {
-  const epic: Epic = { id: newId(), boardId, title, color, description: "" };
+  // Its number comes from the server, which gives each once: none until it answers
+  const epic: Epic = { id: newId(), boardId, number: 0, title, color, description: "" };
   return onBoard(boardId, (d) => ({ ...d, epics: [...d.epics, epic] }), () => api.createEpic(boardId, epic));
 };
 
@@ -286,6 +290,8 @@ export function addStory(boardId: string, input: Pick<Story, "columnId" | "title
   const story: Story = {
     id: newId(),
     boardId,
+    // Its number comes from the server, which gives each once: none until it answers
+    number: 0,
     epicId: null,
     description: "",
     dueOn: null,

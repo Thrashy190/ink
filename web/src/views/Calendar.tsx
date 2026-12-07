@@ -15,7 +15,7 @@ import type { Area, Calendar, CalendarEvent, Day, DueStory, Note, RoutineScope, 
 import { cx, ui } from "../lib/ui";
 import { findDailyNote, openDailyNote } from "../stores/daily";
 import { useClock, useMe } from "../stores/me";
-import { changeRoutine, createTask, updateEvent, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
+import { cardKey, changeRoutine, createTask, updateEvent, useAreas, useDueStories, useShownEvents, useTasks } from "../stores/planner";
 import { mayChangePage, mayCreateIn, useVault } from "../stores/vault";
 
 type Mode = "month" | "week";
@@ -509,7 +509,7 @@ function StoryChip({ story }: { story: DueStory }) {
   return (
     <button
       type="button"
-      title={`${story.title} · ${story.boardName}`}
+      title={`${cardKey(story.boardKey, story.number)} ${story.title} · ${story.boardName}`}
       onClick={(e) => {
         e.stopPropagation();
         openStory(story.boardId, story.id);

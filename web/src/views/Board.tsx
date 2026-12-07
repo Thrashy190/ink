@@ -38,6 +38,7 @@ import {
   updateBoard,
   updateEpic,
   updateStory,
+  cardKey,
   useAreas,
   useBoard,
   isDone,
@@ -174,6 +175,7 @@ function BoardHeader({ detail, areas }: { detail: BoardDetail; areas: Area[] }) 
           <h1 className={cx(ui.pageTitle, "truncate")}>{board.name}</h1>
         )}
         <p className={cx(ui.pageMeta, "flex items-center gap-3")}>
+          <BoardKey board={board} editable={editable} />
           <span>
             {stories.length} {stories.length === 1 ? "story" : "stories"} · {done} done
           </span>
@@ -208,6 +210,56 @@ function BoardHeader({ detail, areas }: { detail: BoardDetail; areas: Area[] }) 
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
       {moving && <MoveBoardDialog board={board} onClose={() => setMoving(false)} />}
     </div>
+  );
+}
+
+/** The board's key, which names its cards (WEB-12): changed in place, and refused when it is not one or is taken. */
+function BoardKey({ board, editable }: { board: Board; editable: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(board.key);
+  const [error, setError] = useState<string | null>(null);
+  const shown = <span className="font-mono text-[13px] tracking-wide">{board.key}</span>;
+  if (!editable) return <span title="The board's key: its cards are named after it">{shown}</span>;
+  if (!editing)
+    return (
+      <button
+        type="button"
+        title="The board's key: its cards are named after it, as WEB-12. Click to change it."
+        className="rounded px-1 -mx-1 transition-colors hover:bg-hover hover:text-fg"
+        onClick={() => {
+          setDraft(board.key);
+          setError(null);
+          setEditing(true);
+        }}
+      >
+        {shown}
+      </button>
+    );
+  const save = async () => {
+    const key = draft.trim().toUpperCase();
+    if (!key || key === board.key) return setEditing(false);
+    const err = await updateBoard(board, { key });
+    if (err) return setError(err);
+    setEditing(false);
+  };
+  return (
+    <span className="flex items-center gap-2">
+      <input
+        autoFocus
+        aria-label="The board's key"
+        value={draft}
+        maxLength={6}
+        onChange={(e) => setDraft(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void save();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        className="h-6 w-20 rounded border border-line-strong bg-bg px-1.5 font-mono text-[13px] tracking-wide text-fg uppercase outline-none"
+      />
+      {error && <span className="text-danger">{error}</span>}
+    </span>
   );
 }
 
@@ -575,8 +627,9 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
           <span className="truncate">Waiting for {waits.map((s) => s.title).join(", ")}</span>
         </span>
       )}
-      {(epic || story.dueOn || story.description || story.items.length > 0) && (
+      {
         <span className="flex items-center gap-2.5 text-[12.5px] text-muted">
+          <span className="shrink-0 font-mono text-[12px] tabular-nums">{cardKey(detail.board.key, story.number)}</span>
           {epic && (
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={ui.dot} style={{ background: epic.color }} />
@@ -597,7 +650,7 @@ function StoryCard({ story, detail, done, open, onOpen }: { story: Story; detail
           )}
           {story.description && <Rows className="size-3 shrink-0" aria-label="Has a description" />}
         </span>
-      )}
+      }
     </button>
   );
 }
@@ -609,7 +662,7 @@ function StoryPanel({ story, detail, onClose }: { story: Story; detail: BoardDet
   return (
     <aside className="flex w-[360px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label="Story">
       <div className={cx(ui.bar, "border-b border-line pl-4")}>
-        <span className={cx(ui.sectionTitle, "flex-1")}>Story</span>
+        <span className="flex-1 font-mono text-[12.5px] text-muted">{cardKey(detail.board.key, story.number)}</span>
         {editable && (
           <IconButton
             icon={Trash}
@@ -823,7 +876,7 @@ function EpicPanel({ epic, detail, onOpenStory, onClose }: { epic: Epic; detail:
     <aside className="flex w-[400px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label="Epic">
       <div className={cx(ui.bar, "border-b border-line pl-4")}>
         <span className={ui.dot} style={{ background: epic.color }} />
-        <span className={cx(ui.sectionTitle, "flex-1")}>Epic</span>
+        <span className="flex-1 font-mono text-[12.5px] text-muted">{cardKey(detail.board.key, epic.number)} · Epic</span>
         {editable && (
           <IconButton
             icon={Trash}

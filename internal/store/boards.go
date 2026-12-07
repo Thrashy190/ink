@@ -3,7 +3,12 @@ package store
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -11,8 +16,10 @@ import (
 // Board is a kanban board: columns in order, with stories in them. Place is "personal" (its owner's own) or "tree" (a
 // page of the vault, in FolderID, nil for the root, for whoever reaches that folder).
 type Board struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Key names its cards as Jira does: WEB, for WEB-1, WEB-2… (BoardKey)
+	Key       string    `json:"key"`
 	AreaID    *string   `json:"areaId"`
 	Place     string    `json:"place"`
 	FolderID  *string   `json:"folderId"`
@@ -33,16 +40,20 @@ type Column struct {
 
 // Epic is the parent of stories that belong to one larger piece of work.
 type Epic struct {
-	ID          string `json:"id"`
-	BoardID     string `json:"boardId"`
+	ID      string `json:"id"`
+	BoardID string `json:"boardId"`
+	// Number is its place in the board's one sequence of numbers, which its stories share: 7 for WEB-7
+	Number      int    `json:"number"`
 	Title       string `json:"title"`
 	Color       string `json:"color"`
 	Description string `json:"description"`
 }
 
 type Story struct {
-	ID          string  `json:"id"`
-	BoardID     string  `json:"boardId"`
+	ID      string `json:"id"`
+	BoardID string `json:"boardId"`
+	// Number is its place in the board's one sequence of numbers, which its epics share: 12 for WEB-12
+	Number      int     `json:"number"`
 	ColumnID    string  `json:"columnId"`
 	EpicID      *string `json:"epicId"`
 	Title       string  `json:"title"`
@@ -86,6 +97,7 @@ type Label struct {
 type DueStory struct {
 	Story
 	BoardName string `json:"boardName"`
+	BoardKey  string `json:"boardKey"`
 	// Done is true when the story is in a done column.
 	Done bool `json:"done"`
 	// DoneColumnID is the board's first done column, where checking the story off in Today puts it
@@ -93,8 +105,10 @@ type DueStory struct {
 }
 
 type NewBoard struct {
-	ID     string
-	Name   string
+	ID   string
+	Name string
+	// Key is the one asked for; empty, one is made from the name (boardKey)
+	Key    string
 	AreaID *string
 	// Tree puts the board in the vault's tree, in FolderID (nil: the root)
 	Tree     bool
@@ -104,6 +118,7 @@ type NewBoard struct {
 // BoardPatch changes a board. Move puts it in the tree, in FolderID; Personal takes it out, into its owner's planner.
 type BoardPatch struct {
 	Name     *string
+	Key      *string
 	AreaID   Optional[string]
 	Move     bool
 	FolderID *string
@@ -160,16 +175,16 @@ func validCategory(c string) error {
 }
 
 const (
-	boardColumns  = `id::text, name, area_id::text, place, folder_id::text, owner_id::text, created_at, updated_at`
+	boardColumns  = `id::text, name, key, area_id::text, place, folder_id::text, owner_id::text, created_at, updated_at`
 	columnColumns = `id::text, board_id::text, name, position, category`
-	epicColumns   = `id::text, board_id::text, title, color, description`
-	storyColumns  = `id::text, board_id::text, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, kind, created_at, updated_at, assignee_id::text`
+	epicColumns   = `id::text, board_id::text, number, title, color, description`
+	storyColumns  = `id::text, board_id::text, number, column_id::text, epic_id::text, title, description, due_on::text, position, done_on::text, kind, created_at, updated_at, assignee_id::text`
 	labelColumns  = `id::text, board_id::text, name, color`
 )
 
 func scanBoard(row pgx.Row) (Board, error) {
 	var b Board
-	err := row.Scan(&b.ID, &b.Name, &b.AreaID, &b.Place, &b.FolderID, &b.OwnerID, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Key, &b.AreaID, &b.Place, &b.FolderID, &b.OwnerID, &b.CreatedAt, &b.UpdatedAt)
 	return b, err
 }
 
@@ -181,18 +196,83 @@ func scanColumn(row pgx.Row) (Column, error) {
 
 func scanEpic(row pgx.Row) (Epic, error) {
 	var e Epic
-	err := row.Scan(&e.ID, &e.BoardID, &e.Title, &e.Color, &e.Description)
+	err := row.Scan(&e.ID, &e.BoardID, &e.Number, &e.Title, &e.Color, &e.Description)
 	return e, err
 }
 
 func scanStory(row pgx.Row) (Story, error) {
 	var s Story
-	err := row.Scan(&s.ID, &s.BoardID, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.Kind, &s.CreatedAt, &s.UpdatedAt, &s.AssigneeID)
+	err := row.Scan(&s.ID, &s.BoardID, &s.Number, &s.ColumnID, &s.EpicID, &s.Title, &s.Description, &s.DueOn, &s.Position, &s.DoneOn, &s.Kind, &s.CreatedAt, &s.UpdatedAt, &s.AssigneeID)
 	s.Items, s.LabelIDs, s.BlockedBy = []Item{}, []string{}, []string{}
 	return s, err
 }
 
 func boardTaken(name string) string { return fmt.Sprintf("a board named %q already exists", name) }
+
+func keyTaken(key string) string {
+	return fmt.Sprintf("another board of this vault has the key %s", key)
+}
+
+var keyRe = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,5}$`)
+
+// cleanKey is a key someone typed, in capitals: two to six letters and digits, the first a letter.
+func cleanKey(key string) (string, error) {
+	key = strings.ToUpper(strings.TrimSpace(key))
+	if !keyRe.MatchString(key) {
+		return "", invalid("a key is two to six letters and digits, the first a letter: WEB, APP2")
+	}
+	return key, nil
+}
+
+// BoardKey is the key a board named name starts with: the initials of its first words (WR for Website redesign), or
+// the first three letters of a single word (WEB for Website), in capitals; BRD when the name has too few letters.
+// Letters outside A to Z are left out: keys are what people type in links.
+func BoardKey(name string) string {
+	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	ascii := func(w string) string {
+		return strings.Map(func(r rune) rune {
+			if r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+				return unicode.ToUpper(r)
+			}
+			return -1
+		}, w)
+	}
+	var key string
+	if len(words) > 1 {
+		for _, w := range words {
+			if a := ascii(w); a != "" && len(key) < 4 {
+				key += a[:1]
+			}
+		}
+	}
+	key = strings.TrimLeft(key, "0123456789")
+	if len(key) < 2 {
+		key = strings.TrimLeft(ascii(name), "0123456789")
+		key = key[:min(3, len(key))]
+	}
+	if len(key) < 2 {
+		return "BRD"
+	}
+	return key
+}
+
+// freeKey is key, or key with a number after it, that no other board of the vault has.
+func freeKey(ctx context.Context, tx pgx.Tx, vaultID, key string) (string, error) {
+	rows, err := tx.Query(ctx, `SELECT key FROM boards WHERE vault_id = $1 AND key LIKE $2 || '%'`, vaultID, key[:min(len(key), 4)])
+	if err != nil {
+		return "", err
+	}
+	taken, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	try := key
+	for n := 2; slices.Contains(taken, try); n++ {
+		digits := strconv.Itoa(n)
+		try = key[:min(len(key), 6-len(digits))] + digits
+	}
+	return try, nil
+}
 
 // Boards lists the member's own boards and the vault's board pages: all of them, or (folders not nil, for a guest)
 // those in the folders given.
@@ -289,8 +369,20 @@ func (s *Store) CreateBoard(ctx context.Context, sc Scope, in NewBoard) (Board, 
 	} else if in.FolderID != nil {
 		return Board{}, invalid("only a board in the tree is in a folder")
 	}
-	b, err := scanBoard(tx.QueryRow(ctx, `INSERT INTO boards (id, vault_id, owner_id, name, area_id, place, folder_id) VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING `+boardColumns, newID(in.ID), sc.VaultID, sc.UserID, name, in.AreaID, place, in.FolderID))
+	// The key asked for, or one from the name that no other board of the vault has
+	key := in.Key
+	if key != "" {
+		if key, err = cleanKey(key); err != nil {
+			return Board{}, err
+		}
+	} else if key, err = freeKey(ctx, tx, sc.VaultID, BoardKey(name)); err != nil {
+		return Board{}, err
+	}
+	b, err := scanBoard(tx.QueryRow(ctx, `INSERT INTO boards (id, vault_id, owner_id, name, key, area_id, place, folder_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING `+boardColumns, newID(in.ID), sc.VaultID, sc.UserID, name, key, in.AreaID, place, in.FolderID))
+	if isConstraint(err, "boards_key_idx") {
+		return Board{}, conflict(keyTaken(key))
+	}
 	if err != nil {
 		return Board{}, mapErr(err, boardTaken(name), "the area or the folder doesn't exist")
 	}
@@ -319,6 +411,14 @@ func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch Boar
 		}
 		u.set("name", name)
 	}
+	var key string
+	if patch.Key != nil {
+		var err error
+		if key, err = cleanKey(*patch.Key); err != nil {
+			return Board{}, nil, err
+		}
+		u.set("key", key)
+	}
 	if patch.Move {
 		u.raw("place = 'tree', area_id = NULL")
 		u.set("folder_id", patch.FolderID)
@@ -339,6 +439,9 @@ func (s *Store) UpdateBoard(ctx context.Context, sc Scope, id string, patch Boar
 	}
 	u.raw("updated_at = now()")
 	b, err := scanBoard(tx.QueryRow(ctx, u.sql("boards", pageBoard, boardColumns), u.params(id, sc)...))
+	if isConstraint(err, "boards_key_idx") {
+		return Board{}, nil, conflict(keyTaken(key))
+	}
 	if err != nil {
 		return Board{}, nil, mapErr(orNotFound(err, "board"), boardTaken(name), "the area or the folder doesn't exist")
 	}
@@ -433,8 +536,8 @@ func (s *Store) CreateEpic(ctx context.Context, sc Scope, boardID string, in New
 	if err != nil {
 		return Epic{}, err
 	}
-	e, err := scanEpic(s.pool.QueryRow(ctx, `INSERT INTO epics (id, board_id, title, color, description)
-		SELECT $4, b.id, $5, $6, $7 FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)
+	e, err := scanEpic(s.pool.QueryRow(ctx, `WITH b AS (`+takeNumber+`)
+		INSERT INTO epics (id, board_id, number, title, color, description) SELECT $4, b.id, b.number, $5, $6, $7 FROM b
 		RETURNING `+epicColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), title, color, in.Description))
 	return e, mapErr(orNotFound(err, "board"), "", "the board doesn't exist")
 }
@@ -473,6 +576,11 @@ func (s *Store) DeleteEpic(ctx context.Context, sc Scope, id string) error {
 
 const missingColumnOrEpic = "the column or the epic is not on this board"
 
+// takeNumber takes the next number of the board $1, in the vault $2, for the person $3: the board's row stays locked
+// until the card that takes it is in, so two cards made at once get two numbers.
+const takeNumber = `UPDATE boards b SET next_number = next_number + 1
+	WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3) RETURNING b.id, b.next_number - 1 AS number`
+
 // CreateStory adds a story at the bottom of its column.
 func (s *Store) CreateStory(ctx context.Context, sc Scope, boardID string, in NewStory) (Story, error) {
 	title, err := requireText(in.Title, 300, "the title")
@@ -489,9 +597,10 @@ func (s *Store) CreateStory(ctx context.Context, sc Scope, boardID string, in Ne
 	if err := validKind(kind); err != nil {
 		return Story{}, err
 	}
-	st, err := scanStory(s.pool.QueryRow(ctx, `INSERT INTO stories (id, board_id, column_id, epic_id, title, description, due_on, position, kind)
-		SELECT $4, b.id, $5, $6, $7, $8, $9::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $5), $10
-		FROM boards b WHERE b.id = $1 AND b.vault_id = $2 AND (b.place = 'tree' OR b.owner_id = $3)
+	st, err := scanStory(s.pool.QueryRow(ctx, `WITH b AS (`+takeNumber+`)
+		INSERT INTO stories (id, board_id, number, column_id, epic_id, title, description, due_on, position, kind)
+		SELECT $4, b.id, b.number, $5, $6, $7, $8, $9::date, (SELECT COALESCE(max(position), 0) + 1 FROM stories WHERE column_id = $5), $10
+		FROM b
 		RETURNING `+storyColumns, boardID, sc.VaultID, sc.UserID, newID(in.ID), in.ColumnID, in.EpicID, title, in.Description, in.DueOn, kind))
 	return st, mapErr(orNotFound(err, "board"), "", missingColumnOrEpic)
 }
@@ -711,8 +820,8 @@ func (s *Store) TodayStories(ctx context.Context, sc Scope, day string) ([]DueSt
 	if err := validDay(day); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.column_id::text, s.epic_id::text, s.title,
-			s.description, s.due_on::text, s.position, s.done_on::text, s.kind, s.created_at, s.updated_at, b.name,
+	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.number, s.column_id::text, s.epic_id::text, s.title,
+			s.description, s.due_on::text, s.position, s.done_on::text, s.kind, s.created_at, s.updated_at, b.name, b.key,
 			(SELECT d.id::text FROM board_columns d WHERE d.board_id = b.id AND d.category = 'done' ORDER BY d.position LIMIT 1),
 			s.assignee_id::text
 		FROM stories s JOIN boards b ON b.id = s.board_id JOIN board_columns c ON c.id = s.column_id
@@ -725,8 +834,8 @@ func (s *Store) TodayStories(ctx context.Context, sc Scope, day string) ([]DueSt
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (DueStory, error) {
 		var d DueStory
-		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
-			&d.DoneOn, &d.Kind, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.DoneColumnID, &d.AssigneeID)
+		err := row.Scan(&d.ID, &d.BoardID, &d.Number, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
+			&d.DoneOn, &d.Kind, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.BoardKey, &d.DoneColumnID, &d.AssigneeID)
 		d.Items, d.LabelIDs, d.BlockedBy = []Item{}, []string{}, []string{}
 		return d, err
 	})
@@ -759,8 +868,8 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string, folde
 	if err := validDay(to); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.column_id::text, s.epic_id::text, s.title,
-			s.description, s.due_on::text, s.position, s.done_on::text, s.created_at, s.updated_at, b.name,
+	rows, err := s.pool.Query(ctx, `SELECT s.id::text, s.board_id::text, s.number, s.column_id::text, s.epic_id::text, s.title,
+			s.description, s.due_on::text, s.position, s.done_on::text, s.kind, s.created_at, s.updated_at, b.name, b.key,
 			(SELECT c.category = 'done' FROM board_columns c WHERE c.id = s.column_id), s.assignee_id::text
 		FROM stories s JOIN boards b ON b.id = s.board_id
 		WHERE b.vault_id = $3 AND s.due_on BETWEEN $1::date AND $2::date
@@ -771,9 +880,9 @@ func (s *Store) DueStories(ctx context.Context, sc Scope, from, to string, folde
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (DueStory, error) {
 		var d DueStory
-		err := row.Scan(&d.ID, &d.BoardID, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
-			&d.DoneOn, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.Done, &d.AssigneeID)
-		d.Items, d.LabelIDs, d.BlockedBy, d.Kind = []Item{}, []string{}, []string{}, "story"
+		err := row.Scan(&d.ID, &d.BoardID, &d.Number, &d.ColumnID, &d.EpicID, &d.Title, &d.Description, &d.DueOn, &d.Position,
+			&d.DoneOn, &d.Kind, &d.CreatedAt, &d.UpdatedAt, &d.BoardName, &d.BoardKey, &d.Done, &d.AssigneeID)
+		d.Items, d.LabelIDs, d.BlockedBy = []Item{}, []string{}, []string{}
 		return d, err
 	})
 }

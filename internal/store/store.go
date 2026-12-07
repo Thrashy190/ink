@@ -85,6 +85,12 @@ func mapErr(err error, uniqueMsg, missingMsg string) error {
 	return err
 }
 
+// isConstraint is whether err is a Postgres error about the constraint or unique index named.
+func isConstraint(err error, name string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
+}
+
 func isPgCode(err error, code string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code

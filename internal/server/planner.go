@@ -344,8 +344,10 @@ func (h *handlers) deleteEvent(c *gin.Context) {
 // ---- Boards ----
 
 type createBoardRequest struct {
-	ID     string  `json:"id"`
-	Name   string  `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Key is the one wanted (WEB); left out, Ink makes one from the name
+	Key    string  `json:"key"`
 	AreaID *string `json:"areaId"`
 	// Place "tree" puts it in the vault's tree, in FolderID (null: the root); otherwise it is the person's own
 	Place    string  `json:"place"`
@@ -354,6 +356,7 @@ type createBoardRequest struct {
 
 type updateBoardRequest struct {
 	Name     *string           `json:"name"`
+	Key      *string           `json:"key"`
 	AreaID   optional[*string] `json:"areaId"`
 	Place    *string           `json:"place"`
 	FolderID optional[*string] `json:"folderId"`
@@ -419,7 +422,7 @@ func (h *handlers) createBoard(c *gin.Context) {
 	if tree && !mayEditFolder(c, req.FolderID) {
 		return
 	}
-	board, err := h.store.CreateBoard(c.Request.Context(), scopeOf(c), store.NewBoard{ID: req.ID, Name: req.Name, AreaID: req.AreaID, Tree: tree, FolderID: req.FolderID})
+	board, err := h.store.CreateBoard(c.Request.Context(), scopeOf(c), store.NewBoard{ID: req.ID, Name: req.Name, Key: req.Key, AreaID: req.AreaID, Tree: tree, FolderID: req.FolderID})
 	if err == nil && tree {
 		h.treeChanged(c)
 		h.record(c, store.NewActivity{Action: "board.create", FolderID: board.FolderID, Title: board.Name, Detail: h.folderName(c, board.FolderID)})
@@ -432,7 +435,7 @@ func (h *handlers) updateBoard(c *gin.Context) {
 	if !bind(c, &req) || !validOptionalID(c, req.AreaID.Value, req.FolderID.Value) {
 		return
 	}
-	patch := store.BoardPatch{Name: req.Name, AreaID: toOptional(req.AreaID)}
+	patch := store.BoardPatch{Name: req.Name, Key: req.Key, AreaID: toOptional(req.AreaID)}
 	// Into the tree, or moved in it: the folder must be one the person may edit
 	if req.FolderID.Set || (req.Place != nil && *req.Place == "tree") {
 		if !mayEditFolder(c, req.FolderID.Value) {
