@@ -1,0 +1,163 @@
+import { CalendarBlank, CheckSquare, Command, Graph, MagnifyingGlass, NotePencil, Plus, SidebarSimple, SquaresFour, type Icon } from "@phosphor-icons/react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
+import { today as todayOf } from "../lib/dates";
+import { keys } from "../lib/shortcuts";
+import { doneOn, onDay } from "../lib/tasks";
+import { cx, ui } from "../lib/ui";
+import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
+import { currentFolderId, useVault } from "../stores/vault";
+import { FileTree } from "./FileTree";
+import { Logo } from "./Logo";
+import { SearchPanel } from "./SearchPanel";
+import { QuickAdd } from "./forms";
+import { IconButton, Kbd } from "./ui";
+
+/** The left side: the places of the app on top, then the notes (or search), and whether everything is saved. */
+export function Sidebar() {
+  const open = useVault((s) => s.sidebarOpen);
+  const width = useVault((s) => s.sidebarWidth);
+  const tab = useVault((s) => s.sidebarTab);
+  const view = useVault((s) => s.view);
+  if (!open) return null;
+  const s = useVault.getState();
+
+  return (
+    <aside style={{ width }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar" aria-label="Sidebar">
+      <div className={ui.bar}>
+        <div className="flex min-w-0 flex-1 items-center gap-2 pl-1">
+          <Logo size={20} />
+          <span className="font-serif text-[18px] leading-none font-medium tracking-[-0.01em] text-fg">Ink</span>
+        </div>
+        <IconButton icon={NotePencil} label={`New note (${keys("Alt N")})`} onClick={() => void s.createNote({ folderId: currentFolderId() })} />
+        <IconButton icon={SidebarSimple} label={`Hide sidebar (${keys("Ctrl \\")})`} onClick={() => s.setSidebarOpen(false)} />
+      </div>
+
+      <nav className="flex flex-col gap-px px-2 pt-1 pb-3" aria-label="Places">
+        <Place icon={MagnifyingGlass} label="Search" hint={keys("Ctrl Shift F")} on={tab === "search"} onClick={() => s.showSidebarTab("search")} />
+        <Place icon={Command} label="Quick open" hint={keys("Ctrl O")} onClick={() => s.setSwitcherOpen(true)} />
+        <div className="my-1.5" />
+        <Place icon={CheckSquare} label="Today" hint={keys("Alt 1")} on={view === "today"} onClick={() => s.go("today")} count={<TodayCount />} />
+        <Place icon={CalendarBlank} label="Calendar" hint={keys("Alt 2")} on={view === "calendar"} onClick={() => s.go("calendar")} />
+        <Place icon={Graph} label="Graph" hint={keys("Ctrl G")} on={view === "graph"} onClick={() => s.setView(view === "graph" ? "editor" : "graph")} />
+      </nav>
+
+      <Boards />
+
+      {tab === "files" ? <FileTree /> : <SearchPanel />}
+      <SaveStatus />
+      <ResizeHandle />
+    </aside>
+  );
+}
+
+function Place({ icon: Glyph, label, hint, on, onClick, count }: { icon: Icon; label: string; hint: string; on?: boolean; onClick: () => void; count?: ReactNode }) {
+  return (
+    <button type="button" className={ui.row} data-on={on || undefined} aria-pressed={on} onClick={onClick}>
+      <Glyph className={cx("size-4 shrink-0", on ? "text-accent" : "text-muted group-hover:text-soft")} />
+      <span className="flex-1 truncate">{label}</span>
+      <span className="group-hover:hidden">{count}</span>
+      <span className="hidden group-hover:inline">
+        <Kbd>{hint}</Kbd>
+      </span>
+    </button>
+  );
+}
+
+/** How many of today's tasks are still to do, carried-over ones included. */
+function TodayCount() {
+  const day = todayOf();
+  const tasks = useTasks(day, day).data;
+  const left = useMemo(() => (tasks ?? []).filter((t) => onDay(t, day, day) && !doneOn(t, day)).length, [tasks, day]);
+  return left > 0 ? <span className="font-mono text-[12.5px] text-muted tabular-nums">{left}</span> : null;
+}
+
+function Boards() {
+  const boards = useBoards().data ?? [];
+  const areas = useAreas().data ?? [];
+  const view = useVault((s) => s.view);
+  const activeBoardId = useVault((s) => s.activeBoardId);
+  const [adding, setAdding] = useState(false);
+  const s = useVault.getState();
+  return (
+    <section className="pb-3" aria-label="Boards">
+      <div className="group/head flex h-7 items-center pr-2 pl-4">
+        <span className={cx(ui.sectionTitle, "flex-1")}>Boards</span>
+        <IconButton icon={Plus} label="New board" className="opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100" onClick={() => setAdding(true)} />
+      </div>
+      <div className="flex max-h-44 flex-col gap-px overflow-y-auto px-2">
+        {boards.map((b) => {
+          const area = areas.find((a) => a.id === b.areaId);
+          const on = view === "board" && activeBoardId === b.id;
+          return (
+            <button key={b.id} type="button" className={ui.row} data-on={on || undefined} onClick={() => s.openBoard(b.id)}>
+              <SquaresFour className={cx("size-4 shrink-0", on ? "text-accent" : "text-muted")} />
+              <span className="flex-1 truncate">{b.name}</span>
+              {area && <span className={ui.dot} style={{ background: area.color }} title={area.name} />}
+            </button>
+          );
+        })}
+        {adding ? (
+          <div className="flex items-center gap-2 px-2">
+            <SquaresFour className="size-4 shrink-0 text-muted" />
+            <QuickAdd
+              autoFocus
+              placeholder="Board name"
+              className="h-7 text-[14px]"
+              onAdd={(name) => {
+                setAdding(false);
+                void createBoard(name, null);
+              }}
+              onCancel={() => setAdding(false)}
+            />
+          </div>
+        ) : (
+          boards.length === 0 && (
+            <button type="button" className={cx(ui.row, "text-muted")} onClick={() => setAdding(true)}>
+              <Plus className="size-4 shrink-0" />
+              New board
+            </button>
+          )
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SaveStatus() {
+  const state = useVault((s) => s.saveState);
+  const { label, dot } =
+    state === "error"
+      ? { label: "Couldn't save. Retrying…", dot: "bg-danger" }
+      : state === "saving"
+        ? { label: "Saving…", dot: "bg-accent animate-pulse" }
+        : state === "pending"
+          ? { label: "Unsaved changes", dot: "bg-muted" }
+          : { label: "All changes saved", dot: "bg-faint" };
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-2 border-t border-line px-4 text-[13px] text-muted" role="status">
+      <span className={cx("size-1.5 rounded-full", dot)} />
+      {label}
+    </div>
+  );
+}
+
+function ResizeHandle() {
+  const start = useRef<{ x: number; width: number } | null>(null);
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      className="absolute inset-y-0 -right-[3px] z-10 w-[5px] cursor-col-resize transition-colors hover:bg-line-strong active:bg-brand"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = { x: e.clientX, width: useVault.getState().sidebarWidth };
+      }}
+      onPointerMove={(e) => {
+        if (start.current) useVault.getState().setSidebarWidth(start.current.width + e.clientX - start.current.x);
+      }}
+      onPointerUp={() => (start.current = null)}
+      onDoubleClick={() => useVault.getState().setSidebarWidth(270)}
+    />
+  );
+}

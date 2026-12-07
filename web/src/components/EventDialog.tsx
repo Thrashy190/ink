@@ -1,0 +1,112 @@
+import { Trash } from "@phosphor-icons/react";
+import { useState } from "react";
+import { clock, minutes } from "../lib/dates";
+import type { Area, CalendarEvent, Day } from "../lib/types";
+import { ui } from "../lib/ui";
+import { createEvent, deleteEvent, updateEvent } from "../stores/planner";
+import { Field, Modal } from "./forms";
+
+export interface EventDraft {
+  day: Day;
+  starts: string | null;
+  ends: string | null;
+}
+
+/** Creates an event from a draft, or edits an existing one. */
+export function EventDialog({ event, draft, areas, onClose }: { event?: CalendarEvent; draft?: EventDraft; areas: Area[]; onClose: () => void }) {
+  const start = event ?? draft!;
+  const [title, setTitle] = useState(event?.title ?? "");
+  const [day, setDay] = useState(start.day);
+  const [allDay, setAllDay] = useState(start.starts === null);
+  const [starts, setStarts] = useState(start.starts ?? "09:00");
+  const [ends, setEnds] = useState(start.ends ?? "10:00");
+  const [areaId, setAreaId] = useState(event?.areaId ?? "");
+  const [notes, setNotes] = useState(event?.notes ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    if (!title.trim()) return setError("Give the event a title");
+    if (!allDay && minutes(ends) <= minutes(starts)) return setError("The event must end after it starts");
+    const values = { title: title.trim(), day, starts: allDay ? null : starts, ends: allDay ? null : ends, areaId: areaId || null, notes };
+    void (event ? updateEvent(event, values) : createEvent(values));
+    onClose();
+  };
+
+  return (
+    <Modal
+      title={event ? "Event" : "New event"}
+      onClose={onClose}
+      footer={
+        <>
+          {event && (
+            <button
+              type="button"
+              className={ui.danger}
+              onClick={() => {
+                onClose();
+                void deleteEvent(event);
+              }}
+            >
+              <Trash className="size-4" /> Delete
+            </button>
+          )}
+          <span className="flex-1 text-[13px] text-danger">{error}</span>
+          <button type="button" className={ui.quiet} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={ui.primary} onClick={save}>
+            {event ? "Save" : "Add event"}
+          </button>
+        </>
+      }
+    >
+      <Field label="Title">
+        <input autoFocus className={ui.textField} value={title} placeholder="Meeting with Ana" onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+      </Field>
+      <div className="grid grid-cols-[1fr_auto] items-end gap-3">
+        <Field label="Day">
+          <input type="date" className={ui.textField} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+        </Field>
+        <label className="flex h-8 items-center gap-2 text-[14px] text-soft">
+          <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} className="accent-[var(--ink-brand)]" />
+          All day
+        </label>
+      </div>
+      {!allDay && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Starts">
+            <input
+              type="time"
+              className={ui.textField}
+              value={starts}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (!next) return;
+                // Keep the length when the start moves
+                const length = Math.max(15, minutes(ends) - minutes(starts));
+                setStarts(next);
+                setEnds(clock(Math.min(minutes(next) + length, 23 * 60 + 59)));
+              }}
+            />
+          </Field>
+          <Field label="Ends">
+            <input type="time" className={ui.textField} value={ends} onChange={(e) => e.target.value && setEnds(e.target.value)} />
+          </Field>
+        </div>
+      )}
+      <Field label="Area">
+        <select className={ui.textField} value={areaId} onChange={(e) => setAreaId(e.target.value)}>
+          <option value="">No area</option>
+          {areas.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Notes">
+        <textarea className={ui.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Where, who, what to bring…" />
+      </Field>
+    </Modal>
+  );
+}

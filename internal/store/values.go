@@ -1,0 +1,125 @@
+package store
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+// Optional is a change to a field that may be set to null: Set says whether to change it at all.
+type Optional[T any] struct {
+	Set   bool
+	Value *T
+}
+
+// cleanText collapses runs of whitespace into one space and keeps at most max characters.
+func cleanText(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) > max {
+		s = string([]rune(s)[:max])
+	}
+	return s
+}
+
+func requireText(s string, max int, what string) (string, error) {
+	s = cleanText(s, max)
+	if s == "" {
+		return "", invalid(what + " can't be empty")
+	}
+	return s, nil
+}
+
+func newID(id string) string {
+	if id == "" {
+		return uuid.NewString()
+	}
+	return id
+}
+
+// A day is a calendar date as the person using Ink sees it, "2026-12-05", with no time zone.
+func validDay(day string) error {
+	if _, err := time.Parse(time.DateOnly, day); err != nil {
+		return invalid(fmt.Sprintf("%q is not a date like 2026-12-31", day))
+	}
+	return nil
+}
+
+func validOptionalDay(day *string) error {
+	if day == nil {
+		return nil
+	}
+	return validDay(*day)
+}
+
+// A time of day, "09:30", in the person's own local time.
+func validClock(t string) error {
+	if _, err := time.Parse("15:04", t); err != nil {
+		return invalid(fmt.Sprintf("%q is not a time like 09:30", t))
+	}
+	return nil
+}
+
+var colorPattern = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
+func cleanColor(c string) (string, error) {
+	c = strings.ToLower(strings.TrimSpace(c))
+	if !colorPattern.MatchString(c) {
+		return "", invalid(fmt.Sprintf("%q is not a colour like #05696b", c))
+	}
+	return c, nil
+}
+
+// CleanRepeat checks a repeat rule and writes it one way: "" (never), "daily", "monthly" (on the start day's date) or
+// "weekly:1,3,5" (ISO weekdays, Monday is 1).
+func CleanRepeat(rule string) (string, error) {
+	rule = strings.TrimSpace(rule)
+	switch {
+	case rule == "" || rule == "daily" || rule == "monthly":
+		return rule, nil
+	case strings.HasPrefix(rule, "weekly:"):
+		var days []int
+		for _, part := range strings.Split(strings.TrimPrefix(rule, "weekly:"), ",") {
+			d, err := strconv.Atoi(strings.TrimSpace(part))
+			if err != nil || d < 1 || d > 7 {
+				return "", invalid(fmt.Sprintf("%q is not a weekday from 1 (Monday) to 7 (Sunday)", part))
+			}
+			if !slices.Contains(days, d) {
+				days = append(days, d)
+			}
+		}
+		slices.Sort(days)
+		parts := make([]string, len(days))
+		for i, d := range days {
+			parts[i] = strconv.Itoa(d)
+		}
+		return "weekly:" + strings.Join(parts, ","), nil
+	}
+	return "", invalid(fmt.Sprintf("%q is not a repeat rule", rule))
+}
+
+// update builds "SET a = $2, b = $3" for the fields a patch changes; $1 is always the row's id.
+type update struct {
+	sets []string
+	args []any
+}
+
+func (u *update) set(column string, value any) {
+	u.args = append(u.args, value)
+	u.sets = append(u.sets, fmt.Sprintf("%s = $%d", column, len(u.args)+1))
+}
+
+func (u *update) raw(expr string) { u.sets = append(u.sets, expr) }
+
+func (u *update) empty() bool { return len(u.sets) == 0 }
+
+func (u *update) sql(table, returning string) string {
+	return "UPDATE " + table + " SET " + strings.Join(u.sets, ", ") + " WHERE id = $1 RETURNING " + returning
+}
+
+func (u *update) params(id string) []any { return append([]any{id}, u.args...) }

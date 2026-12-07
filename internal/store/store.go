@@ -1,0 +1,166 @@
+// Package store keeps notes, folders, tasks, events and boards in Postgres.
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Note struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	FolderID  *string   `json:"folderId"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type Folder struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	ParentID  *string   `json:"parentId"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// Vault is everything the web app loads at start: the folder tree and every note.
+type Vault struct {
+	Folders []Folder `json:"folders"`
+	Notes   []Note   `json:"notes"`
+}
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
+	ErrInvalid  = errors.New("invalid")
+)
+
+// Error carries a message for the person using the app and one of the Err* kinds above.
+type Error struct {
+	Kind error
+	Msg  string
+}
+
+func (e *Error) Error() string { return e.Msg }
+func (e *Error) Unwrap() error { return e.Kind }
+
+func notFound(msg string) error { return &Error{ErrNotFound, msg} }
+func conflict(msg string) error { return &Error{ErrConflict, msg} }
+func invalid(msg string) error  { return &Error{ErrInvalid, msg} }
+
+// mapPgError turns constraint violations on notes and folders into errors the HTTP layer can report.
+func mapPgError(err error, uniqueMsg string) error {
+	return mapErr(err, uniqueMsg, "the folder doesn't exist")
+}
+
+// mapErr turns constraint violations into errors the HTTP layer can report: uniqueMsg for a duplicate,
+// missingMsg for a reference to a row that doesn't exist (or, on delete, a row still referenced).
+func mapErr(err error, uniqueMsg, missingMsg string) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch {
+		case pgErr.Code == "23505" && strings.HasSuffix(pgErr.ConstraintName, "_pkey"):
+			return conflict("an item with this id already exists")
+		case pgErr.Code == "23505":
+			return conflict(uniqueMsg)
+		case pgErr.Code == "23503":
+			return invalid(missingMsg)
+		case pgErr.Code == "23514", pgErr.Code == "22007", pgErr.Code == "22008":
+			return invalid("some of the values are not valid")
+		}
+	}
+	return err
+}
+
+func isPgCode(err error, code string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == code
+}
+
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// Open connects to Postgres, waiting up to 30 seconds for it to accept connections.
+func Open(ctx context.Context, url string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("parse database url: %w", err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		err = pool.Ping(ctx)
+		if err == nil {
+			return &Store{pool: pool}, nil
+		}
+		if time.Now().After(deadline) {
+			pool.Close()
+			return nil, fmt.Errorf("database unreachable: %w", err)
+		}
+		slog.Info("waiting for the database", "err", err)
+		select {
+		case <-ctx.Done():
+			pool.Close()
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (s *Store) Close() { s.pool.Close() }
+
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+const (
+	noteColumns   = `id::text, title, folder_id::text, content, created_at, updated_at`
+	folderColumns = `id::text, name, parent_id::text, created_at, updated_at`
+)
+
+func scanNote(row pgx.Row) (Note, error) {
+	var n Note
+	err := row.Scan(&n.ID, &n.Title, &n.FolderID, &n.Content, &n.CreatedAt, &n.UpdatedAt)
+	return n, err
+}
+
+func scanFolder(row pgx.Row) (Folder, error) {
+	var f Folder
+	err := row.Scan(&f.ID, &f.Name, &f.ParentID, &f.CreatedAt, &f.UpdatedAt)
+	return f, err
+}
+
+func collectNote(row pgx.CollectableRow) (Note, error)     { return scanNote(row) }
+func collectFolder(row pgx.CollectableRow) (Folder, error) { return scanFolder(row) }
+
+func (s *Store) Vault(ctx context.Context) (Vault, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+folderColumns+` FROM folders ORDER BY lower(name)`)
+	if err != nil {
+		return Vault{}, err
+	}
+	folders, err := pgx.CollectRows(rows, collectFolder)
+	if err != nil {
+		return Vault{}, err
+	}
+	rows, err = s.pool.Query(ctx, `SELECT `+noteColumns+` FROM notes ORDER BY lower(title)`)
+	if err != nil {
+		return Vault{}, err
+	}
+	notes, err := pgx.CollectRows(rows, collectNote)
+	if err != nil {
+		return Vault{}, err
+	}
+	if folders == nil {
+		folders = []Folder{}
+	}
+	if notes == nil {
+		notes = []Note{}
+	}
+	return Vault{Folders: folders, Notes: notes}, nil
+}

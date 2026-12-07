@@ -1,0 +1,134 @@
+// ink: notes, folders and links between them, served as a web app backed by Postgres.
+//
+//	ink serve         start the web app and its API
+//	ink healthcheck   ask a running server whether it and its database answer (the Docker image uses it)
+//	ink version
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Thrashy190/ink/internal/config"
+	"github.com/Thrashy190/ink/internal/server"
+	"github.com/Thrashy190/ink/internal/store"
+	"github.com/Thrashy190/ink/web"
+)
+
+// version is set at build time: go build -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
+const usage = `ink — connected notes in Markdown
+
+Usage:
+  ink serve          start the web app and its API (INK_ADDR, default 127.0.0.1:8080)
+  ink healthcheck    check that a running server and its database answer
+  ink version
+
+Settings come from the environment: see docs/configuration.md.
+`
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	cfg := config.Load()
+
+	var err error
+	switch cmd := os.Args[1]; cmd {
+	case "serve":
+		err = serve(cfg)
+	case "healthcheck":
+		err = healthcheck(cfg)
+	case "version", "--version", "-v":
+		fmt.Println("ink", version)
+	case "help", "--help", "-h":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "ink: unknown command %q\n\n%s", cmd, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ink:", err)
+		os.Exit(1)
+	}
+}
+
+func serve(cfg config.Config) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := store.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	if err := st.Migrate(ctx); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	if cfg.Seed {
+		if err := st.SeedIfNeeded(ctx); err != nil {
+			return fmt.Errorf("seed: %w", err)
+		}
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           server.NewRouter(st, web.Static()),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errs := make(chan error, 1)
+	go func() {
+		slog.Info("listening", "addr", "http://"+localAddr(cfg.Addr), "version", version)
+		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			errs <- err
+		}
+		close(errs)
+	}()
+
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}
+
+func healthcheck(cfg config.Config) error {
+	client := http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get("http://" + localAddr(cfg.Addr) + "/api/health")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check answered %s", res.Status)
+	}
+	return nil
+}
+
+// localAddr turns a listen address into one this machine can connect to: ":8080" and "0.0.0.0:8080" become
+// "127.0.0.1:8080".
+func localAddr(addr string) string {
+	if strings.HasPrefix(addr, ":") {
+		return "127.0.0.1" + addr
+	}
+	if rest, ok := strings.CutPrefix(addr, "0.0.0.0:"); ok {
+		return "127.0.0.1:" + rest
+	}
+	return addr
+}

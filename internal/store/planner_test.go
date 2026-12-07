@@ -1,0 +1,183 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+)
+
+func titles(tasks []Task) []string {
+	out := make([]string, len(tasks))
+	for i, t := range tasks {
+		out[i] = t.Title
+	}
+	slices.Sort(out)
+	return out
+}
+
+// The case that asked for this: five tasks for a day, two done. The next day the other three are still due,
+// the two done ones stay on the day they were done, and a daily task does not pile up.
+func TestUnfinishedTasksCarryOver(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	work := must[Area](t)(st.CreateArea(ctx, NewArea{Name: "Work", Color: "#05696B"}))
+	if work.Color != "#05696b" {
+		t.Errorf("colour = %q, want it lowercased", work.Color)
+	}
+
+	var ids []string
+	for _, title := range []string{"Write the report", "Call Ana", "Fix the login", "Review the PR", "Book the room"} {
+		task := must[Task](t)(st.CreateTask(ctx, NewTask{Title: title, AreaID: &work.ID, Day: "2026-12-07"}))
+		ids = append(ids, task.ID)
+	}
+	must[Task](t)(st.SetTaskDone(ctx, ids[0], "2026-12-07", true))
+	must[Task](t)(st.SetTaskDone(ctx, ids[1], "2026-12-07", true))
+	daily := must[Task](t)(st.CreateTask(ctx, NewTask{Title: "Stretch", Day: "2026-12-01", Repeat: "daily"}))
+	must[Task](t)(st.SetTaskDone(ctx, daily.ID, "2026-12-07", true))
+	must[Task](t)(st.CreateTask(ctx, NewTask{Title: "Next week", Day: "2026-12-14"}))
+
+	monday := must[[]Task](t)(st.Tasks(ctx, "2026-12-07", "2026-12-07"))
+	if got, want := titles(monday), []string{"Book the room", "Call Ana", "Fix the login", "Review the PR", "Stretch", "Write the report"}; !slices.Equal(got, want) {
+		t.Errorf("Monday = %v, want %v", got, want)
+	}
+
+	tuesday := must[[]Task](t)(st.Tasks(ctx, "2026-12-08", "2026-12-08"))
+	if got, want := titles(tuesday), []string{"Book the room", "Fix the login", "Review the PR", "Stretch"}; !slices.Equal(got, want) {
+		t.Errorf("Tuesday = %v, want the three unfinished tasks and the daily one", got)
+	}
+	for _, task := range tuesday {
+		if task.Title == "Stretch" && !slices.Equal(task.Checks, []string{"2026-12-07"}) {
+			t.Errorf("checks = %v; the daily task was done on Monday only", task.Checks)
+		}
+	}
+
+	// Done on Tuesday, a Monday task shows on Tuesday as done, and no longer on Wednesday
+	must[Task](t)(st.SetTaskDone(ctx, ids[2], "2026-12-08", true))
+	if got := titles(must[[]Task](t)(st.Tasks(ctx, "2026-12-09", "2026-12-09"))); slices.Contains(got, "Fix the login") {
+		t.Errorf("Wednesday = %v; a task done on Tuesday must not carry over", got)
+	}
+	undone := must[Task](t)(st.SetTaskDone(ctx, ids[2], "2026-12-08", false))
+	if undone.DoneOn != nil {
+		t.Errorf("done_on = %v after unchecking", *undone.DoneOn)
+	}
+
+	// Deleting the area keeps its tasks
+	if err := st.DeleteArea(ctx, work.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range must[[]Task](t)(st.Tasks(ctx, "2026-12-07", "2026-12-07")) {
+		if task.AreaID != nil {
+			t.Errorf("%q still has area %s", task.Title, *task.AreaID)
+		}
+	}
+}
+
+func TestTaskRules(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	if _, err := st.CreateTask(ctx, NewTask{Title: "x", Day: "2026-02-30"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a day that doesn't exist: err = %v, want invalid", err)
+	}
+	if _, err := st.CreateTask(ctx, NewTask{Title: "x", Day: "2026-12-01", Repeat: "weekly:8"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("weekday 8: err = %v, want invalid", err)
+	}
+	task := must[Task](t)(st.CreateTask(ctx, NewTask{Title: "  Gym  ", Day: "2026-12-01", Repeat: "weekly:5, 1,3,1"}))
+	if task.Title != "Gym" || task.Repeat != "weekly:1,3,5" {
+		t.Errorf("title %q, repeat %q; want them tidied", task.Title, task.Repeat)
+	}
+	must[Task](t)(st.SetTaskDone(ctx, task.ID, "2026-12-03", true))
+	must[Task](t)(st.SetTaskDone(ctx, task.ID, "2026-12-01", true))
+	task = must[Task](t)(st.SetTaskDone(ctx, task.ID, "2026-12-03", true))
+	if !slices.Equal(task.Checks, []string{"2026-12-01", "2026-12-03"}) {
+		t.Errorf("checks = %v; want each day once, in order", task.Checks)
+	}
+
+	// Turning a repeating task into a one-off forgets its checks
+	once := ""
+	task = must[Task](t)(st.UpdateTask(ctx, task.ID, TaskPatch{Repeat: &once}))
+	if len(task.Checks) != 0 || task.DoneOn != nil {
+		t.Errorf("checks %v, done %v after it stopped repeating", task.Checks, task.DoneOn)
+	}
+	missing := "6f1c2a3e-8b4d-4c5e-9f60-718293a4b5c6"
+	if _, err := st.UpdateTask(ctx, task.ID, TaskPatch{AreaID: Optional[string]{Set: true, Value: &missing}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an area that doesn't exist: err = %v, want invalid", err)
+	}
+}
+
+func TestEvents(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	start, end := "09:30", "10:15"
+	standup := must[Event](t)(st.CreateEvent(ctx, NewEvent{Title: "Standup", Day: "2026-12-07", Starts: &start, Ends: &end}))
+	if *standup.Starts != "09:30" || *standup.Ends != "10:15" {
+		t.Errorf("times %s–%s", *standup.Starts, *standup.Ends)
+	}
+	must[Event](t)(st.CreateEvent(ctx, NewEvent{Title: "Holiday", Day: "2026-12-08"}))
+	if _, err := st.CreateEvent(ctx, NewEvent{Title: "Backwards", Day: "2026-12-07", Starts: &end, Ends: &start}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("ending before it starts: err = %v, want invalid", err)
+	}
+
+	got := must[[]Event](t)(st.Events(ctx, "2026-12-07", "2026-12-13"))
+	if len(got) != 2 || got[0].Title != "Standup" || got[1].Starts != nil {
+		t.Errorf("week = %+v", got)
+	}
+	allDay := must[Event](t)(st.UpdateEvent(ctx, standup.ID, EventPatch{Times: Optional[[2]string]{Set: true}}))
+	if allDay.Starts != nil || allDay.Ends != nil {
+		t.Errorf("times %v–%v after making it all day", allDay.Starts, allDay.Ends)
+	}
+}
+
+func TestBoards(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	board := must[Board](t)(st.CreateBoard(ctx, NewBoard{Name: "Ink roadmap"}))
+	if _, err := st.CreateBoard(ctx, NewBoard{Name: "ink ROADMAP"}); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second board with the same name: err = %v, want conflict", err)
+	}
+	detail := must[BoardDetail](t)(st.Board(ctx, board.ID))
+	if len(detail.Columns) != 3 || detail.Columns[2].Name != "Done" {
+		t.Fatalf("columns = %+v; want the three default ones", detail.Columns)
+	}
+	todo, done := detail.Columns[0], detail.Columns[2]
+
+	epic := must[Epic](t)(st.CreateEpic(ctx, board.ID, NewEpic{Title: "Calendar", Color: "#c9a66e"}))
+	due := "2026-12-10"
+	story := must[Story](t)(st.CreateStory(ctx, board.ID, NewStory{ColumnID: todo.ID, EpicID: &epic.ID, Title: "Month view", DueOn: &due}))
+	second := must[Story](t)(st.CreateStory(ctx, board.ID, NewStory{ColumnID: todo.ID, Title: "Week view"}))
+	if second.Position <= story.Position {
+		t.Errorf("positions %v then %v; a new story goes at the bottom", story.Position, second.Position)
+	}
+
+	// A column or an epic from another board is refused
+	other := must[Board](t)(st.CreateBoard(ctx, NewBoard{Name: "Website"}))
+	otherCols := must[BoardDetail](t)(st.Board(ctx, other.ID)).Columns
+	if _, err := st.UpdateStory(ctx, story.ID, StoryPatch{ColumnID: &otherCols[0].ID}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("moving to another board's column: err = %v, want invalid", err)
+	}
+
+	if err := st.DeleteColumn(ctx, todo.ID); !errors.Is(err, ErrConflict) {
+		t.Errorf("deleting a column with stories: err = %v, want conflict", err)
+	}
+
+	must[Story](t)(st.UpdateStory(ctx, story.ID, StoryPatch{ColumnID: &done.ID}))
+	dueSoon := must[[]DueStory](t)(st.DueStories(ctx, "2026-12-01", "2026-12-31"))
+	if len(dueSoon) != 1 || !dueSoon[0].Done || dueSoon[0].BoardName != "Ink roadmap" {
+		t.Errorf("due stories = %+v; want Month view, done, on Ink roadmap", dueSoon)
+	}
+
+	// Deleting the epic keeps the story; deleting the board takes everything with it
+	if err := st.DeleteEpic(ctx, epic.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s := must[Story](t)(st.UpdateStory(ctx, story.ID, StoryPatch{})); s.EpicID != nil {
+		t.Errorf("epic = %v after deleting the epic", *s.EpicID)
+	}
+	if err := st.DeleteBoard(ctx, board.ID); err != nil {
+		t.Fatalf("deleting a board with stories: %v", err)
+	}
+	if _, err := st.Board(ctx, board.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted board: err = %v, want not found", err)
+	}
+}

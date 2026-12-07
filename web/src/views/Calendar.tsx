@@ -1,0 +1,414 @@
+import { CaretLeft, CaretRight, Check, NotePencil, Plus, SquaresFour, X } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DailyNoteCard, DueSoon, RailTitle, Schedule } from "../components/Agenda";
+import { EventDialog, type EventDraft } from "../components/EventDialog";
+import { QuickAdd, Segmented } from "../components/forms";
+import { TaskItem } from "../components/TaskItem";
+import { IconButton } from "../components/ui";
+import { addDays, addMonths, clock, formatDay, minutes, monthGrid, startOfMonth, today as todayOf, weekDays } from "../lib/dates";
+import { doneOn, onDay } from "../lib/tasks";
+import type { Area, CalendarEvent, Day, DueStory, Note, Task } from "../lib/types";
+import { cx, ui } from "../lib/ui";
+import { findDailyNote, openDailyNote } from "../stores/daily";
+import { createTask, useAreas, useDueStories, useEvents, useTasks } from "../stores/planner";
+import { useVault } from "../stores/vault";
+
+type Mode = "month" | "week";
+
+interface DayItems {
+  tasks: Task[];
+  events: CalendarEvent[];
+  stories: DueStory[];
+  note: Note | undefined;
+}
+
+/** Everything that happens on each day of a range, so cells and panels read it without filtering again. */
+function useDays(days: Day[]) {
+  const from = days[0];
+  const to = days.at(-1)!;
+  const now = todayOf();
+  const tasks = useTasks(from, to).data;
+  const events = useEvents(from, to).data;
+  const stories = useDueStories(from, to).data;
+  const notes = useVault((s) => s.notes);
+  return useMemo(() => {
+    const map = new Map<Day, DayItems>();
+    for (const d of days) {
+      map.set(d, {
+        tasks: (tasks ?? []).filter((t) => onDay(t, d, now)),
+        events: (events ?? []).filter((e) => e.day === d),
+        stories: (stories ?? []).filter((s) => s.dueOn === d),
+        note: findDailyNote(notes, d),
+      });
+    }
+    return map;
+  }, [days, tasks, events, stories, notes, now]);
+}
+
+/** Month and week calendars of tasks, events, stories due and daily notes, with the chosen day's agenda beside them. */
+export function CalendarView() {
+  const now = todayOf();
+  const [mode, setMode] = useState<Mode>("month");
+  const [cursor, setCursor] = useState<Day>(now);
+  const [selected, setSelected] = useState<Day>(now);
+  const [dialog, setDialog] = useState<{ event?: CalendarEvent; draft?: EventDraft } | null>(null);
+  const areas = useAreas().data ?? [];
+
+  const days = useMemo(() => (mode === "month" ? monthGrid(cursor) : weekDays(cursor)), [mode, cursor]);
+  const items = useDays(days);
+  const step = (n: number) => setCursor(mode === "month" ? addMonths(startOfMonth(cursor), n) : addDays(cursor, 7 * n));
+  const title =
+    mode === "month" ? formatDay(cursor, "month") : `${formatDay(days[0], "dayMonth")} – ${formatDay(days[6], "dayMonth")}, ${days[6].slice(0, 4)}`;
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-end gap-3 px-8 pt-8 pb-5">
+          <h1 className={cx(ui.pageTitle, "flex-1 truncate")}>{title}</h1>
+          <div className="flex items-center gap-1">
+            <IconButton icon={CaretLeft} label={mode === "month" ? "Previous month" : "Previous week"} onClick={() => step(-1)} />
+            <button
+              type="button"
+              className={ui.quiet}
+              onClick={() => {
+                setCursor(now);
+                setSelected(now);
+              }}
+            >
+              Today
+            </button>
+            <IconButton icon={CaretRight} label={mode === "month" ? "Next month" : "Next week"} onClick={() => step(1)} />
+          </div>
+          <Segmented
+            label="Calendar view"
+            value={mode}
+            onChange={(m) => {
+              setMode(m);
+              setCursor(selected);
+            }}
+            options={[
+              { value: "month", label: "Month" },
+              { value: "week", label: "Week" },
+            ]}
+          />
+          <button type="button" className={ui.primary} onClick={() => setDialog({ draft: { day: selected, starts: "09:00", ends: "10:00" } })}>
+            <Plus className="size-4" /> Event
+          </button>
+        </div>
+        {mode === "month" ? (
+          <MonthGrid days={days} month={cursor.slice(0, 7)} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event) => setDialog({ event })} />
+        ) : (
+          <WeekGrid days={days} items={items} areas={areas} selected={selected} onSelect={setSelected} onOpenEvent={(event) => setDialog({ event })} onCreate={(draft) => setDialog({ draft })} />
+        )}
+      </div>
+      <DayPanel day={selected} items={items.get(selected)} areas={areas} />
+      {dialog && <EventDialog {...dialog} areas={areas} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function DayNumber({ day, today }: { day: Day; today: boolean }) {
+  return (
+    <span
+      className={cx(
+        "grid h-6 min-w-6 place-items-center rounded-full px-1 font-mono text-[13px] tabular-nums",
+        today ? "bg-brand font-medium text-white" : "text-soft",
+      )}
+    >
+      {Number(day.slice(8))}
+    </span>
+  );
+}
+
+function MonthGrid(props: {
+  days: Day[];
+  month: string;
+  items: Map<Day, DayItems>;
+  areas: Area[];
+  selected: Day;
+  onSelect: (d: Day) => void;
+  onOpenEvent: (e: CalendarEvent) => void;
+}) {
+  const { days, month, items, areas, selected, onSelect, onOpenEvent } = props;
+  const now = todayOf();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
+      <div className="grid grid-cols-7 border-b border-line">
+        {WEEKDAY_NAMES.map((d) => (
+          <div key={d} className={cx(ui.sectionTitle, "px-2 pb-2")}>
+            {d}
+          </div>
+        ))}
+      </div>
+      <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-y-auto border-l border-line">
+        {days.map((day) => {
+          const it = items.get(day)!;
+          const inMonth = day.startsWith(month);
+          // Repeating tasks would fill every cell: the month counts one-off tasks, the day panel and the week show all
+          const oneOff = it.tasks.filter((t) => !t.repeat);
+          const doneTasks = oneOff.filter((t) => doneOn(t, day)).length;
+          const entries = [
+            ...it.events.map((e) => ({ key: e.id, node: <EventChip key={e.id} event={e} areas={areas} onOpen={() => onOpenEvent(e)} /> })),
+            ...it.stories.map((s) => ({ key: s.id, node: <StoryChip key={s.id} story={s} /> })),
+          ];
+          return (
+            <div
+              key={day}
+              role="button"
+              tabIndex={0}
+              aria-label={formatDay(day)}
+              aria-pressed={day === selected}
+              onClick={() => onSelect(day)}
+              onKeyDown={(e) => e.key === "Enter" && onSelect(day)}
+              onDoubleClick={() => void openDailyNote(day)}
+              className={cx(
+                "flex min-h-[104px] min-w-0 cursor-pointer flex-col gap-1 border-r border-b border-line p-1.5 text-left transition-colors outline-none hover:bg-hover focus-visible:bg-hover",
+                day === selected && "bg-hover shadow-[inset_0_0_0_1px_var(--ink-line-strong)]",
+                !inMonth && "bg-sidebar/60",
+              )}
+            >
+              <div className={cx("flex items-center gap-1", !inMonth && "opacity-50")}>
+                <DayNumber day={day} today={day === now} />
+                <span className="flex-1" />
+                {it.note && <NotePencil className="size-3.5 text-muted" aria-label="Has a note" />}
+              </div>
+              {oneOff.length > 0 && (
+                <span className={cx("flex items-center gap-1.5 px-1 text-[12.5px]", doneTasks === oneOff.length ? "text-muted" : "text-soft")}>
+                  <Check weight="bold" className="size-3 text-muted" />
+                  {doneTasks}/{oneOff.length} {oneOff.length === 1 ? "task" : "tasks"}
+                </span>
+              )}
+              {entries.slice(0, 3).map((e) => e.node)}
+              {entries.length > 3 && <span className="px-1 text-[12.5px] text-muted">+{entries.length - 3} more</span>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function EventChip({ event, areas, onOpen }: { event: CalendarEvent; areas: Area[]; onOpen: () => void }) {
+  const area = areas.find((a) => a.id === event.areaId);
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      className="flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12.5px] leading-5 text-fg transition-colors hover:bg-press"
+    >
+      <span className="h-3 w-0.5 shrink-0 rounded-full" style={{ background: area?.color ?? "var(--ink-accent)" }} />
+      {event.starts && <span className="shrink-0 font-mono text-[11.5px] text-muted">{event.starts}</span>}
+      <span className="truncate">{event.title}</span>
+    </button>
+  );
+}
+
+function StoryChip({ story }: { story: DueStory }) {
+  const openStory = useVault((s) => s.openStory);
+  return (
+    <button
+      type="button"
+      title={`${story.title} · ${story.boardName}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        openStory(story.boardId, story.id);
+      }}
+      className={cx("flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12.5px] leading-5 transition-colors hover:bg-press", story.done ? "text-muted line-through" : "text-fg")}
+    >
+      <SquaresFour className="size-3 shrink-0 text-accent" />
+      <span className="truncate">{story.title}</span>
+    </button>
+  );
+}
+
+const HOUR = 44;
+
+/** Lays out the timed events of one day side by side where they overlap. */
+function lanes(events: CalendarEvent[]): Map<string, { lane: number; of: number }> {
+  const timed = events.filter((e) => e.starts).sort((a, b) => minutes(a.starts!) - minutes(b.starts!));
+  const out = new Map<string, { lane: number; of: number }>();
+  let cluster: CalendarEvent[] = [];
+  let clusterEnd = -1;
+  const laneEnds: number[] = [];
+  const flush = () => {
+    const width = laneEnds.length;
+    for (const e of cluster) out.get(e.id)!.of = width;
+    cluster = [];
+    laneEnds.length = 0;
+  };
+  for (const e of timed) {
+    const start = minutes(e.starts!);
+    if (start >= clusterEnd) flush();
+    let lane = laneEnds.findIndex((end) => end <= start);
+    if (lane === -1) lane = laneEnds.push(0) - 1;
+    laneEnds[lane] = minutes(e.ends!);
+    out.set(e.id, { lane, of: 1 });
+    cluster.push(e);
+    clusterEnd = Math.max(clusterEnd, minutes(e.ends!));
+  }
+  flush();
+  return out;
+}
+
+function WeekGrid(props: {
+  days: Day[];
+  items: Map<Day, DayItems>;
+  areas: Area[];
+  selected: Day;
+  onSelect: (d: Day) => void;
+  onOpenEvent: (e: CalendarEvent) => void;
+  onCreate: (d: EventDraft) => void;
+}) {
+  const { days, items, areas, selected, onSelect, onOpenEvent, onCreate } = props;
+  const now = todayOf();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [nowMinutes, setNowMinutes] = useState(() => new Date().getHours() * 60 + new Date().getMinutes());
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: HOUR * 7 - 10 });
+    const timer = setInterval(() => setNowMinutes(new Date().getHours() * 60 + new Date().getMinutes()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const cols = "grid-cols-[52px_repeat(7,minmax(0,1fr))]";
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-8 pb-8">
+      <div className={cx("grid border-b border-line", cols)}>
+        <span />
+        {days.map((d) => (
+          <button key={d} type="button" onClick={() => onSelect(d)} className={cx("flex items-center gap-2 px-2 pb-2 text-left", d === selected && "text-fg")}>
+            <span className={ui.sectionTitle}>{WEEKDAY_NAMES[days.indexOf(d)]}</span>
+            <DayNumber day={d} today={d === now} />
+          </button>
+        ))}
+      </div>
+      {/* All-day: events without a time, tasks and stories due */}
+      <div className={cx("grid border-b border-line", cols)}>
+        <span className="pt-1.5 pr-2 text-right text-[11.5px] text-muted">all day</span>
+        {days.map((d) => {
+          const it = items.get(d)!;
+          return (
+            <div key={d} className="grid max-h-36 min-w-0 content-start gap-0.5 overflow-y-auto border-l border-line p-1" onClick={() => onSelect(d)}>
+              {it.events.filter((e) => !e.starts).map((e) => (
+                <EventChip key={e.id} event={e} areas={areas} onOpen={() => onOpenEvent(e)} />
+              ))}
+              {it.stories.map((s) => (
+                <StoryChip key={s.id} story={s} />
+              ))}
+              {it.tasks.map((t) => (
+                <span key={t.id} className={cx("flex min-w-0 items-center gap-1.5 px-1 text-[12.5px] leading-5", doneOn(t, d) ? "text-muted line-through" : "text-soft")}>
+                  <span className={cx("size-2.5 shrink-0 rounded-[3px] border", doneOn(t, d) ? "border-brand bg-brand" : "border-muted")} />
+                  <span className="truncate">{t.title}</span>
+                </span>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cx("relative grid", cols)} style={{ height: HOUR * 24 }}>
+          <div className="relative">
+            {Array.from({ length: 23 }, (_, h) => (
+              <span key={h} className="absolute right-2 -translate-y-1/2 font-mono text-[11.5px] text-muted" style={{ top: HOUR * (h + 1) }}>
+                {clock((h + 1) * 60)}
+              </span>
+            ))}
+          </div>
+          {days.map((d) => {
+            const it = items.get(d)!;
+            const layout = lanes(it.events);
+            return (
+              <div
+                key={d}
+                className={cx("relative border-l border-line", d === selected && "bg-hover/50")}
+                style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${HOUR - 1}px, var(--ink-line) ${HOUR - 1}px ${HOUR}px)` }}
+                onClick={(e) => {
+                  const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+                  const start = Math.min(Math.floor(y / HOUR) * 60, 23 * 60);
+                  onSelect(d);
+                  onCreate({ day: d, starts: clock(start), ends: clock(Math.min(start + 60, 23 * 60 + 59)) });
+                }}
+              >
+                {it.events
+                  .filter((e) => e.starts)
+                  .map((e) => {
+                    const top = (minutes(e.starts!) / 60) * HOUR;
+                    const height = Math.max(((minutes(e.ends!) - minutes(e.starts!)) / 60) * HOUR, 20);
+                    const { lane, of } = layout.get(e.id)!;
+                    const area = areas.find((a) => a.id === e.areaId);
+                    return (
+                      <button
+                        key={e.id}
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onOpenEvent(e);
+                        }}
+                        style={{ top, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)`, borderColor: area?.color ?? "var(--ink-accent)" }}
+                        className="absolute overflow-hidden rounded-[4px] border-l-2 bg-raised px-1.5 py-0.5 text-left text-[12.5px] leading-tight text-fg transition-colors hover:bg-press"
+                      >
+                        {height < 34 ? (
+                          <span className="block truncate">
+                            <span className="font-medium">{e.title}</span> <span className="font-mono text-[11.5px] text-muted">{e.starts}</span>
+                          </span>
+                        ) : (
+                          <>
+                            <span className="block truncate font-medium">{e.title}</span>
+                            <span className="block font-mono text-[11.5px] text-muted">
+                              {e.starts}–{e.ends}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                {d === now && (
+                  <div className="pointer-events-none absolute inset-x-0 h-px bg-accent" style={{ top: (nowMinutes / 60) * HOUR }}>
+                    <span className="absolute -top-[3px] -left-[3px] size-[7px] rounded-full bg-accent" />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The chosen day in full: its note, tasks, events and stories, and a way to add to each. */
+function DayPanel({ day, items, areas }: { day: Day; items: DayItems | undefined; areas: Area[] }) {
+  const [hidden, setHidden] = useState(false);
+  const now = todayOf();
+  useEffect(() => setHidden(false), [day]);
+  if (hidden || !items) return null;
+  return (
+    <aside className="flex w-[360px] shrink-0 flex-col border-l border-line bg-sidebar" aria-label={`Agenda for ${formatDay(day)}`}>
+      <div className={cx(ui.bar, "border-b border-line pl-4")}>
+        <h2 className="flex-1 truncate text-[14px] font-medium text-fg">{day === now ? `Today, ${formatDay(day, "dayMonth")}` : formatDay(day)}</h2>
+        <IconButton icon={X} label="Close the day" onClick={() => setHidden(true)} />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto p-4">
+        <DailyNoteCard day={day} />
+        <section>
+          <RailTitle>Tasks</RailTitle>
+          <div className="-mx-2 flex flex-col">
+            {items.tasks.map((t) => (
+              <TaskItem key={t.id} task={t} day={day} areas={areas} showArea compact />
+            ))}
+            <div className="flex items-center gap-2.5 px-2">
+              <Plus className="size-4 shrink-0 text-muted" />
+              <QuickAdd placeholder="Add a task" onAdd={(title) => void createTask({ title, areaId: null, day, repeat: "" })} />
+            </div>
+          </div>
+        </section>
+        <Schedule day={day} areas={areas} />
+        <DueSoon day={day} onlyThatDay />
+      </div>
+    </aside>
+  );
+}

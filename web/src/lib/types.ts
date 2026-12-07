@@ -1,0 +1,134 @@
+export interface Note {
+  id: string;
+  title: string;
+  folderId: string | null;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SearchHit {
+  id: string;
+  title: string;
+  folderId: string | null;
+  /** Text around the match; matches sit between MARK_START and MARK_END. */
+  snippet: string;
+}
+
+/** The screens of the app. "editor" is the open note. */
+export type MainView = "today" | "calendar" | "board" | "editor" | "graph";
+export type SidebarTab = "files" | "search";
+export type PanelTab = "links" | "outline" | "graph";
+
+/** "mentions": notes and their links; "hierarchy": folders and what they hold; "both": the two together. */
+export type GraphMode = "mentions" | "hierarchy" | "both";
+
+export interface GraphSettings {
+  mode: GraphMode;
+  showUnresolved: boolean;
+  showOrphans: boolean;
+  showTags: boolean;
+  colorByFolder: boolean;
+  repel: number;
+  linkDistance: number;
+}
+
+// ---- Planning: areas, tasks, events and boards ----
+
+/** A calendar day as the person sees it, "2026-12-05", with no time zone. */
+export type Day = string;
+
+/** A responsibility tasks and boards are grouped by, such as work or home. */
+export interface Area {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+}
+
+/**
+ * A small, concrete action planned for a day. A one-off task (repeat "") stays due until it is done (doneOn).
+ * A repeating task happens on the days its rule gives, from `day` on; `checks` lists the days it was done.
+ */
+export interface Task {
+  id: string;
+  title: string;
+  areaId: string | null;
+  day: Day;
+  /** "", "daily", "monthly" or "weekly:1,3,5" (ISO weekdays, Monday is 1). */
+  repeat: string;
+  doneOn: Day | null;
+  checks: Day[];
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Something on a day, at a time ("09:30", local) or all day (starts and ends null). */
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  day: Day;
+  starts: string | null;
+  ends: string | null;
+  areaId: string | null;
+  notes: string;
+}
+
+export interface Board {
+  id: string;
+  name: string;
+  areaId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardColumn {
+  id: string;
+  boardId: string;
+  name: string;
+  position: number;
+}
+
+/** The parent of the stories that make up one larger piece of work. */
+export interface Epic {
+  id: string;
+  boardId: string;
+  title: string;
+  color: string;
+  description: string;
+}
+
+export interface Story {
+  id: string;
+  boardId: string;
+  columnId: string;
+  epicId: string | null;
+  title: string;
+  description: string;
+  dueOn: Day | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardDetail {
+  board: Board;
+  columns: BoardColumn[];
+  epics: Epic[];
+  stories: Story[];
+}
+
+/** A story with a due date, for the calendar. Done means it is in its board's last column. */
+export interface DueStory extends Story {
+  boardName: string;
+  done: boolean;
+}

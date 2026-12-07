@@ -1,0 +1,121 @@
+/* Ink's styles are Tailwind utilities in the components (shared ones in lib/ui.ts). This file holds only what utilities
+   cannot express: the design tokens, the fonts and a few base rules. Colours must go through the tokens.
+
+   The look: cool near-black surfaces, one colour (dark aqua) used sparingly for what is active or can be acted on,
+   hairline borders instead of shadows, a serif for what you write as a title and a sans for everything else.
+   Text contrast on every surface is at least 4.5:1 except --ink-faint, which is only for decoration and hints. */
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/newsreader/opsz.css";
+
+:root {
+  /* Surfaces, darkest first: the sidebars recede, the page is where you write, menus sit above both */
+  --ink-sidebar: #0b0e0e;
+  --ink-bg: #101414;
+  --ink-raised: #171c1c;
+  --ink-hover: rgb(230 245 245 / 0.05);
+  --ink-press: rgb(230 245 245 / 0.08);
+  --ink-line: #1f2626;
+  --ink-line-strong: #2d3637;
+
+  /* Text: 15.3, 9.9, 5.7 and 2.9 to 1 on the page */
+  --ink-fg: #e4ebea;
+  --ink-soft: #b4c0bf;
+  --ink-muted: #83918f;
+  --ink-faint: #56625f;
+
+  /* Dark aqua. --ink-brand is a fill (white on it is 6.5:1); --ink-accent is the same hue light enough for text (7:1) */
+  --ink-brand: #05696b;
+  --ink-brand-hover: #077a7c;
+  --ink-accent: #4aaeaf;
+  --ink-accent-soft: rgb(5 105 107 / 0.32);
+  --ink-selection: rgb(10 140 142 / 0.38);
+
+  --ink-danger: #ef8a7a;
+  --ink-highlight: rgb(232 182 96 / 0.22);
+  --ink-code-bg: rgb(230 245 245 / 0.045);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", ui-serif, Georgia, serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-sidebar: var(--ink-sidebar);
+  --color-bg: var(--ink-bg);
+  --color-raised: var(--ink-raised);
+  --color-hover: var(--ink-hover);
+  --color-press: var(--ink-press);
+  --color-line: var(--ink-line);
+  --color-line-strong: var(--ink-line-strong);
+  --color-fg: var(--ink-fg);
+  --color-soft: var(--ink-soft);
+  --color-muted: var(--ink-muted);
+  --color-faint: var(--ink-faint);
+  --color-brand: var(--ink-brand);
+  --color-brand-hover: var(--ink-brand-hover);
+  --color-accent: var(--ink-accent);
+  --color-accent-soft: var(--ink-accent-soft);
+  --color-danger: var(--ink-danger);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-enter: enter 0.18s var(--ease-out) both;
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--ink-bg);
+    color: var(--ink-fg);
+    font: 15px/1.5 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 1.5px solid var(--ink-accent);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: var(--ink-selection);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink-line-strong) transparent;
+  }
+
+  mark.ink-hit {
+    background: var(--ink-highlight);
+    color: var(--ink-fg);
+    border-radius: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

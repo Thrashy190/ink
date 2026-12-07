@@ -1,0 +1,12 @@
+# Secrets and personal state
+.env
+
+# Build output and tooling
+bin/
+node_modules/
+*.log
+.DS_Store
+
+# The built web app. dist/.gitkeep stays so that go:embed works before the first build.
+web/dist/*
+!web/dist/.gitkeep

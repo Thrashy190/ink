@@ -1,0 +1,44 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+The maintainer writes in Spanish: **reply to them in Spanish**, with complete code examples when explaining technical things. Everything in the repository (code, comments, docs, UI text, commit messages) is **English**: the project is open source.
+
+The app is called **Ink**: write that in docs and on screen. `ink` stays for the command, the repository, the Go module, the Docker image and service, and identifiers in code.
+
+## What this is
+
+Ink is a self-hosted app for notes and planning: Markdown notes that format themselves as you type, folders, `[[links]]` with backlinks and a graph (mentions, hierarchy, or both together), plus tasks by area with a Today view, a calendar, and kanban boards with epics. It takes ideas from Obsidian, Notion and Trello without copying any of them. Go (Gin) + Postgres, with a React + TypeScript web app (Vite, Tailwind, CodeMirror) embedded in the binary. See `README.md` for users and `docs/architecture.md` for how it works.
+
+## Commands
+
+```bash
+make check          # gofmt, go vet, go test (with Postgres), tsc, vitest, vite build — what CI runs. Run it before finishing.
+make run            # Postgres in Docker + build everything + serve on http://127.0.0.1:8080
+make web-dev        # web app with hot reload on :5173, using the ink from `make run`
+make db             # only Postgres, on localhost:5433
+make up / down      # the whole stack in Docker on http://localhost:8080
+```
+
+## Rules that are easy to break
+
+- **Commits are the release notes** (Conventional Commits): `fix:` gives a patch release, `feat:` a minor one, `docs:`/`ci:`/`test:`/`refactor:`/`chore:` none. CI releases with semantic-release (`.releaserc.json`): never tag by hand. One change per commit.
+- **The web app is embedded** (`web/embed.go`, `//go:embed all:dist`). Editing `web/src/**` changes nothing in `bin/ink` until `make web` (or `make build`) runs again and the server restarts. `web/dist/` is git-ignored except `.gitkeep`, which `go:embed` needs before the first build; the `keepDist` plugin in `web/vite.config.ts` puts it back after each build.
+- **Links point at titles**, so titles are unique ignoring case, and a rename rewrites links on the server in one transaction (`UpdateNote`). Never rename a note from the client by editing other notes' text.
+- **`folderId: null` in a PATCH means "move to the root"; leaving it out means "do not move"** (`optional[T]` in `internal/server/handlers.go`, tested).
+- **The editor keeps one `EditorView`** and caches an `EditorState` per note. Changes that come from the API are applied with the `remoteChange` annotation so they stay out of undo history and do not trigger a save.
+- **Unfinished one-off tasks carry over to today; repeating ones never pile up** (`onDay` in `web/src/lib/tasks.ts` and `Tasks` in `internal/store/tasks.go`, both tested with the maintainer's case: five tasks, two done, three still there the next day). Change both sides together.
+- **Days are local dates as strings** (`2026-12-05`) and event times local wall-clock times (`09:30`). Never derive a day from `toISOString()`: it is the UTC date.
+- **Notes live in zustand (`stores/vault.ts`); areas, tasks, events and boards in react-query (`stores/planner.ts`).** Planner changes go through the functions there, which update every cached list first and refetch after. A dialog that edits something which can leave the list it was opened from (the task dialog) lives at app level (`TaskDialogHost`), or it closes under the user.
+- **Autocomplete has a single source** (`inkCompletions`). With two sources in `override`, CodeMirror kept the menu disabled while the inactive one was pending, and `/h2` + Enter inserted a newline instead of a heading.
+- **Design:** colours only through the tokens in `web/src/styles.css` (dark aqua `#05696b` for what is active or can be acted on, cool near-black surfaces, hairlines instead of shadows, no gradients). Text is at least 4.5:1 on every surface; `--ink-faint` is only for decoration. Shared classes live in `web/src/lib/ui.ts`. Icons are Phosphor; fonts are Geist, Newsreader (titles and headings up to h3) and Geist Mono. The graph canvas cannot read CSS variables cheaply, so `COLORS` in `GraphCanvas.tsx` copies the tokens by hand.
+- **Secrets only in `.env`**, never in code or compose files. Postgres listens on `127.0.0.1` only.
+- **There are no accounts.** Anyone who can reach Ink can change every note; say so wherever deployment comes up.
+
+## Layout
+
+`cmd/ink` (CLI) · `internal/{server,store,markdown,config}` (planner handlers in `server/planner.go`) · `web/src/{editor,components,views,stores,lib}` · `web/embed.go` · `docs/`
+
+## Pending
+
+Nothing is half-built. Ideas the maintainer has not decided on yet: accounts, exporting notes as Markdown files, a light theme, linking stories and tasks to notes.

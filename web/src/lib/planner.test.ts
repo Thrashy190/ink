@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { addDays, addMonths, monthGrid, relativeDay, startOfWeek, weekday } from "./dates";
+import { doneOn, groupByArea, isOverdue, occursOn, onDay } from "./tasks";
+import type { Area, Task } from "./types";
+
+const task = (over: Partial<Task>): Task => ({
+  id: over.title ?? "t",
+  title: "t",
+  areaId: null,
+  day: "2026-12-07",
+  repeat: "",
+  doneOn: null,
+  checks: [],
+  position: 0,
+  createdAt: "",
+  updatedAt: "",
+  ...over,
+});
+
+describe("dates", () => {
+  it("counts weeks from Monday", () => {
+    expect(weekday("2026-12-07")).toBe(1); // a Monday
+    expect(weekday("2026-12-13")).toBe(7);
+    expect(startOfWeek("2026-12-13")).toBe("2026-12-07");
+  });
+
+  it("crosses months and years", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
+  });
+
+  it("shows whole weeks in a month", () => {
+    const grid = monthGrid("2026-12-15");
+    expect(grid[0]).toBe("2026-11-30");
+    expect(grid.at(-1)).toBe("2027-01-03");
+    expect(grid.length % 7).toBe(0);
+  });
+
+  it("names nearby days", () => {
+    expect(relativeDay("2026-12-07", "2026-12-07")).toBe("Today");
+    expect(relativeDay("2026-12-06", "2026-12-07")).toBe("Yesterday");
+    expect(relativeDay("2026-12-01", "2026-12-07")).toBe("Dec 1");
+  });
+});
+
+describe("tasks", () => {
+  it("repeats by rule", () => {
+    const weekdays = task({ day: "2026-12-01", repeat: "weekly:1,2,3,4,5" });
+    expect(occursOn(weekdays, "2026-12-07")).toBe(true);
+    expect(occursOn(weekdays, "2026-12-12")).toBe(false); // Saturday
+    expect(occursOn(weekdays, "2026-11-30")).toBe(false); // before it started
+    const monthly = task({ day: "2026-01-31", repeat: "monthly" });
+    expect(occursOn(monthly, "2026-02-28")).toBe(true);
+    expect(occursOn(monthly, "2026-03-28")).toBe(false);
+    expect(occursOn(monthly, "2026-03-31")).toBe(true);
+  });
+
+  // Five tasks on Monday, two done: on Tuesday the other three are still there, the two done ones are not,
+  // and a daily task shows once, not once per missed day.
+  it("carries unfinished one-off tasks to today, not repeating ones", () => {
+    const tasks = [
+      task({ title: "a", doneOn: "2026-12-07" }),
+      task({ title: "b", doneOn: "2026-12-07" }),
+      task({ title: "c" }),
+      task({ title: "d" }),
+      task({ title: "e" }),
+      task({ title: "daily", day: "2026-12-01", repeat: "daily", checks: ["2026-12-07"] }),
+    ];
+    const tuesday = "2026-12-08";
+    const shown = tasks.filter((t) => onDay(t, tuesday, tuesday));
+    expect(shown.map((t) => t.title)).toEqual(["c", "d", "e", "daily"]);
+    expect(isOverdue(tasks[2], tuesday)).toBe(true);
+    expect(doneOn(tasks[5], tuesday)).toBe(false);
+    // Looking back at Monday in the calendar: everything planned for it, done or not
+    expect(tasks.filter((t) => onDay(t, "2026-12-07", tuesday)).length).toBe(6);
+    // A future day does not collect what is overdue
+    expect(tasks.filter((t) => onDay(t, "2026-12-09", tuesday)).map((t) => t.title)).toEqual(["daily"]);
+  });
+
+  it("groups by area: what is overdue first, what is done last, no area at the end", () => {
+    const areas: Area[] = [{ id: "w", name: "Work", color: "#05696b", position: 1 }];
+    const day = "2026-12-08";
+    const groups = groupByArea(
+      [
+        task({ title: "done", areaId: "w", day, doneOn: day, position: 1 }),
+        task({ title: "today", areaId: "w", day, position: 2 }),
+        task({ title: "late", areaId: "w", day: "2026-12-07", position: 3 }),
+        task({ title: "loose", day, position: 4 }),
+      ],
+      areas,
+      day,
+    );
+    expect(groups.map((g) => g.area?.name ?? null)).toEqual(["Work", null]);
+    expect(groups[0].tasks.map((t) => t.title)).toEqual(["late", "today", "done"]);
+    expect(groups[1].tasks.map((t) => t.title)).toEqual(["loose"]);
+  });
+});
+
+describe("hierarchy", () => {
+  const folders = {
+    p: { id: "p", name: "Projects", parentId: null, createdAt: "", updatedAt: "" },
+    a: { id: "a", name: "Atlas", parentId: "p", createdAt: "", updatedAt: "" },
+  };
+  const note = (id: string, title: string, folderId: string | null, content = "") => ({ id, title, folderId, content, createdAt: "", updatedAt: "" });
+  const notes = [note("1", "Kickoff", "a", "Agenda in [[Welcome]], see [[Budget]] #meeting"), note("2", "Project Atlas", "p"), note("3", "Welcome", null)];
+
+  it("links every folder and note to what holds it, folders before notes", async () => {
+    const { buildHierarchy, ROOT_ID } = await import("./graph");
+    const { nodes, links } = buildHierarchy(notes, folders);
+    expect(nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Atlas", "Kickoff", "Project Atlas", "Welcome"]);
+    expect(links).toContainEqual({ source: ROOT_ID, target: "p", kind: "folder" });
+    expect(links).toContainEqual({ source: "a", target: "1", kind: "folder" });
+    expect(links.every((l) => l.kind === "folder")).toBe(true);
+    expect(nodes.find((n) => n.id === "p")!.degree).toBe(3); // the root, Atlas and Project Atlas
+  });
+
+  it("keeps the way to a match, and hides what a folded folder holds", async () => {
+    const { buildHierarchy } = await import("./graph");
+    expect(buildHierarchy(notes, folders, { search: "kick" }).nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Atlas", "Kickoff"]);
+    const folded = buildHierarchy(notes, folders, { collapsed: new Set(["p"]) });
+    expect(folded.nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Welcome"]);
+    expect(folded.nodes.find((n) => n.id === "p")!.collapsed).toBe(3);
+  });
+
+  const options = { showUnresolved: false, showOrphans: true, showTags: false };
+
+  it("draws both graphs together, telling the two kinds of links apart", async () => {
+    const { buildCombined } = await import("./graph");
+    const { buildLinkIndex } = await import("./links");
+    const { nodes, links } = buildCombined(notes, folders, buildLinkIndex(notes), options);
+    expect(nodes.filter((n) => n.kind === "folder").map((n) => n.label)).toEqual(["Projects", "Atlas"]);
+    expect(links.filter((l) => l.kind === "mention")).toEqual([{ source: "1", target: "3", kind: "mention" }]);
+    expect(links.filter((l) => l.kind === "folder").length).toBe(5);
+    const extras = buildCombined(notes, folders, buildLinkIndex(notes), { ...options, showUnresolved: true, showTags: true });
+    expect(extras.nodes.filter((n) => n.kind === "unresolved" || n.kind === "tag").map((n) => n.label)).toEqual(["Budget", "#meeting"]);
+  });
+
+  it("hands the links of a folded folder's notes to the folder", async () => {
+    const { buildCombined } = await import("./graph");
+    const { buildLinkIndex } = await import("./links");
+    const index = buildLinkIndex(notes);
+    const folded = buildCombined(notes, folders, index, { ...options, collapsed: new Set(["p"]) });
+    expect(folded.links.filter((l) => l.kind === "mention")).toEqual([{ source: "p", target: "3", kind: "mention" }]);
+    // A search hides notes without folding anything: their links are left out, not given to the folder
+    const searched = buildCombined(notes, folders, index, { ...options, search: "atlas" });
+    expect(searched.nodes.map((n) => n.label)).toEqual(["Ink", "Projects", "Atlas", "Project Atlas"]);
+    expect(searched.links.some((l) => l.kind === "mention")).toBe(false);
+  });
+});

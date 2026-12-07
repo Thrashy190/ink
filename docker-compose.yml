@@ -1,0 +1,37 @@
+# Ink and its Postgres database.
+#   docker compose up -d --build     → http://localhost:8080
+#   docker compose up -d db          → only the database, for local development (see CONTRIBUTING.md)
+name: ink
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ink}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ink}
+      POSTGRES_DB: ${POSTGRES_DB:-ink}
+    ports:
+      - "127.0.0.1:${INK_DB_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  ink:
+    build: .
+    image: ink:local
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-ink}:${POSTGRES_PASSWORD:-ink}@db:5432/${POSTGRES_DB:-ink}?sslmode=disable
+    ports:
+      - "${INK_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:

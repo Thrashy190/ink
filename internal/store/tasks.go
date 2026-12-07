@@ -1,0 +1,155 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Task is a small, concrete action planned for a day.
+//
+// A one-off task (Repeat "") stays due until it is done: DoneOn is the day that happened. A repeating task happens
+// on each day its rule gives, from Day on, and Checks lists the days it was done; a missed day is just missed.
+type Task struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	AreaID    *string   `json:"areaId"`
+	Day       string    `json:"day"`
+	Repeat    string    `json:"repeat"`
+	DoneOn    *string   `json:"doneOn"`
+	Checks    []string  `json:"checks"`
+	Position  float64   `json:"position"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type NewTask struct {
+	ID     string
+	Title  string
+	AreaID *string
+	Day    string
+	Repeat string
+}
+
+type TaskPatch struct {
+	Title    *string
+	AreaID   Optional[string]
+	Day      *string
+	Repeat   *string
+	Position *float64
+}
+
+const taskColumns = `id::text, title, area_id::text, day::text, repeat, done_on::text, checks::text[], position, created_at, updated_at`
+
+func scanTask(row pgx.Row) (Task, error) {
+	var t Task
+	err := row.Scan(&t.ID, &t.Title, &t.AreaID, &t.Day, &t.Repeat, &t.DoneOn, &t.Checks, &t.Position, &t.CreatedAt, &t.UpdatedAt)
+	return t, err
+}
+
+const missingArea = "the area doesn't exist"
+
+// Tasks returns what the days from..to need: one-off tasks planned or done in those days, the ones still due from
+// before them (they carry over), and every repeating task that has started by the last day.
+func (s *Store) Tasks(ctx context.Context, from, to string) ([]Task, error) {
+	if err := validDay(from); err != nil {
+		return nil, err
+	}
+	if err := validDay(to); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+taskColumns+` FROM tasks
+		WHERE (repeat <> '' AND day <= $2::date)
+		   OR (repeat = '' AND (day BETWEEN $1::date AND $2::date
+		                        OR done_on BETWEEN $1::date AND $2::date
+		                        OR (done_on IS NULL AND day < $1::date)))
+		ORDER BY position, created_at`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Task, error) { return scanTask(row) })
+}
+
+func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
+	title, err := requireText(in.Title, 300, "the task")
+	if err != nil {
+		return Task{}, err
+	}
+	if err := validDay(in.Day); err != nil {
+		return Task{}, err
+	}
+	repeat, err := CleanRepeat(in.Repeat)
+	if err != nil {
+		return Task{}, err
+	}
+	t, err := scanTask(s.pool.QueryRow(ctx, `INSERT INTO tasks (id, title, area_id, day, repeat, position)
+		VALUES ($1, $2, $3, $4::date, $5, (SELECT COALESCE(max(position), 0) + 1 FROM tasks)) RETURNING `+taskColumns,
+		newID(in.ID), title, in.AreaID, in.Day, repeat))
+	return t, mapErr(err, "", missingArea)
+}
+
+func (s *Store) UpdateTask(ctx context.Context, id string, patch TaskPatch) (Task, error) {
+	var u update
+	if patch.Title != nil {
+		title, err := requireText(*patch.Title, 300, "the task")
+		if err != nil {
+			return Task{}, err
+		}
+		u.set("title", title)
+	}
+	if patch.AreaID.Set {
+		u.set("area_id", patch.AreaID.Value)
+	}
+	if patch.Day != nil {
+		if err := validDay(*patch.Day); err != nil {
+			return Task{}, err
+		}
+		u.set("day", *patch.Day)
+	}
+	if patch.Repeat != nil {
+		repeat, err := CleanRepeat(*patch.Repeat)
+		if err != nil {
+			return Task{}, err
+		}
+		u.set("repeat", repeat)
+		// A task becomes one kind or the other: what it remembered as the other kind no longer applies
+		if repeat == "" {
+			u.raw("checks = '{}'")
+		} else {
+			u.raw("done_on = NULL")
+		}
+	}
+	if patch.Position != nil {
+		u.set("position", *patch.Position)
+	}
+	if u.empty() {
+		t, err := scanTask(s.pool.QueryRow(ctx, `SELECT `+taskColumns+` FROM tasks WHERE id = $1`, id))
+		return t, orNotFound(err, "task")
+	}
+	u.raw("updated_at = now()")
+	t, err := scanTask(s.pool.QueryRow(ctx, u.sql("tasks", taskColumns), u.params(id)...))
+	return t, mapErr(orNotFound(err, "task"), "", missingArea)
+}
+
+// SetTaskDone marks a task done on day, or not. A one-off task remembers the day it was done; a repeating one adds
+// or removes day from its checks.
+func (s *Store) SetTaskDone(ctx context.Context, id, day string, done bool) (Task, error) {
+	if err := validDay(day); err != nil {
+		return Task{}, err
+	}
+	t, err := scanTask(s.pool.QueryRow(ctx, `UPDATE tasks SET
+		done_on = CASE WHEN repeat = '' AND $3 THEN $2::date END,
+		checks = CASE
+			WHEN repeat = '' THEN checks
+			WHEN $3 THEN (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(array_append(checks, $2::date)) AS d)
+			ELSE array_remove(checks, $2::date)
+		END,
+		updated_at = now()
+		WHERE id = $1 RETURNING `+taskColumns, id, day, done))
+	return t, orNotFound(err, "task")
+}
+
+func (s *Store) DeleteTask(ctx context.Context, id string) error {
+	return deleteRow(ctx, s, "tasks", id, "task")
+}

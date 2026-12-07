@@ -1,0 +1,222 @@
+import { type Completion, type CompletionContext, type CompletionResult, type CompletionSection, startCompletion } from "@codemirror/autocomplete";
+import type { EditorView } from "@codemirror/view";
+import { folderPath } from "../lib/folders";
+import { useVault } from "../stores/vault";
+import { isInCode } from "./livePreview";
+
+type InkCompletion = Completion & { glyph?: string };
+
+/** Draws the small icon box in front of each suggestion. */
+export function renderGlyph(completion: Completion): Node | null {
+  const glyph = (completion as InkCompletion).glyph;
+  if (!glyph) return null;
+  const el = document.createElement("span");
+  el.className = "cm-ink-glyph";
+  el.textContent = glyph;
+  return el;
+}
+
+// ---- [[ links to notes ----
+
+function insertLink(title: string) {
+  return (view: EditorView, _c: Completion, from: number, to: number) => {
+    // closeBrackets usually typed the "]]" already
+    const closing = view.state.sliceDoc(to, to + 2) === "]]" ? "" : "]]";
+    view.dispatch({
+      changes: { from, to, insert: title + closing },
+      selection: { anchor: from + title.length + 2 },
+      userEvent: "input.complete",
+    });
+  };
+}
+
+/*
+ * Both sources return every option once, with `validFor`, and let CodeMirror filter as you type.
+ * A source that is asked again on each key leaves the menu disabled until it answers, so a quick
+ * "/h2" + Enter would type a line break instead of picking Heading 2.
+ */
+
+export function wikilinkCompletions(ctx: CompletionContext): CompletionResult | null {
+  const match = ctx.matchBefore(/\[\[[^[\]|#\n]*$/);
+  if (!match) return null;
+  const { notes, folders, activeNoteId } = useVault.getState();
+  const options: InkCompletion[] = Object.values(notes)
+    .filter((n) => n.id !== activeNoteId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map((n, i) => ({
+      label: n.title,
+      detail: folderPath(n.folderId, folders).join(" / "),
+      glyph: "◇",
+      type: "note",
+      // Recently edited notes first while nothing is typed
+      boost: -Math.min(i, 99) / 10,
+      apply: insertLink(n.title),
+    }));
+  // A title that matches nothing simply links to a note that doesn't exist yet; clicking it creates it.
+  return { from: match.from + 2, options, validFor: /^[^[\]|#\n]*$/ };
+}
+
+// ---- / commands ----
+
+const BLOCKS: CompletionSection = { name: "Blocks", rank: 0 };
+const INSERT: CompletionSection = { name: "Insert", rank: 1 };
+
+type Run = (view: EditorView, from: number, to: number) => void;
+
+interface SlashCommand {
+  label: string;
+  keywords: string;
+  glyph: string;
+  detail: string;
+  section: CompletionSection;
+  run: Run;
+}
+
+/** Block prefixes a line may already have: heading, quote or callout, task, bullet or number. */
+const BLOCK_PREFIX = /^(\s*)(?:#{1,6}\s+|>\s?(?:\[![^\]]*\][+-]?\s?)?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)?/;
+
+/** The text of the line holding [from, to] with the "/command" taken out. */
+function lineWithout(view: EditorView, from: number, to: number) {
+  const line = view.state.doc.lineAt(from);
+  return { line, text: line.text.slice(0, from - line.from) + line.text.slice(to - line.from) };
+}
+
+/** Turns the current line into another kind of block, like Notion's "Turn into". */
+function setPrefix(prefix: string): Run {
+  return (view, from, to) => {
+    const { line, text } = lineWithout(view, from, to);
+    const m = BLOCK_PREFIX.exec(text)!;
+    const rest = text.slice(m[0].length);
+    const indent = /^[#>]/.test(prefix) ? "" : m[1];
+    const insert = indent + prefix + rest;
+    const caret = Math.min(Math.max(0, from - line.from - m[0].length), rest.length);
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert },
+      selection: { anchor: line.from + indent.length + prefix.length + caret },
+      userEvent: "input.complete",
+    });
+  };
+}
+
+/**
+ * Inserts a block on its own line: in place of the current line when it is empty, below it otherwise.
+ * `select` is an offset or [from, to] inside the block. Dividers and tables need a blank line above them,
+ * or Markdown reads them as part of the paragraph.
+ */
+function insertBlock(block: string, select: number | [number, number], blankBefore = false): Run {
+  return (view, from, to) => {
+    const { line, text } = lineWithout(view, from, to);
+    const [a, b] = typeof select === "number" ? [select, select] : select;
+    if (!text.trim()) {
+      const above = line.number > 1 ? view.state.doc.line(line.number - 1).text : "";
+      const lead = blankBefore && above.trim() ? "\n" : "";
+      const start = line.from + lead.length;
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert: lead + block },
+        selection: { anchor: start + a, head: start + b },
+        userEvent: "input.complete",
+      });
+      return;
+    }
+    const lead = blankBefore ? "\n\n" : "\n";
+    const start = line.to - (to - from) + lead.length;
+    view.dispatch({
+      changes: [
+        { from, to },
+        { from: line.to, insert: lead + block },
+      ],
+      selection: { anchor: start + a, head: start + b },
+      userEvent: "input.complete",
+    });
+  };
+}
+
+/** Inserts text where the "/command" was. */
+function insertInline(text: () => string, select: (t: string) => number | [number, number], then?: (view: EditorView) => void): Run {
+  return (view, from, to) => {
+    const value = text();
+    const sel = select(value);
+    const [a, b] = typeof sel === "number" ? [sel, sel] : sel;
+    view.dispatch({ changes: { from, to, insert: value }, selection: { anchor: from + a, head: from + b }, userEvent: "input.complete" });
+    if (then) setTimeout(() => then(view), 0);
+  };
+}
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+export const SLASH_COMMANDS: SlashCommand[] = [
+  { label: "Text", keywords: "text paragraph plain", glyph: "T", detail: "Plain text", section: BLOCKS, run: setPrefix("") },
+  { label: "Heading 1", keywords: "h1 heading title", glyph: "H1", detail: "Big section heading", section: BLOCKS, run: setPrefix("# ") },
+  { label: "Heading 2", keywords: "h2 heading subtitle", glyph: "H2", detail: "Medium heading", section: BLOCKS, run: setPrefix("## ") },
+  { label: "Heading 3", keywords: "h3 heading", glyph: "H3", detail: "Small heading", section: BLOCKS, run: setPrefix("### ") },
+  { label: "Bulleted list", keywords: "bullet list ul unordered", glyph: "•", detail: "Simple list", section: BLOCKS, run: setPrefix("- ") },
+  { label: "Numbered list", keywords: "number ordered list ol", glyph: "1.", detail: "List with numbers", section: BLOCKS, run: setPrefix("1. ") },
+  { label: "To-do list", keywords: "todo task checkbox check", glyph: "☐", detail: "Track tasks", section: BLOCKS, run: setPrefix("- [ ] ") },
+  { label: "Quote", keywords: "quote blockquote citation", glyph: "❝", detail: "Quoted text", section: BLOCKS, run: setPrefix("> ") },
+  { label: "Callout", keywords: "callout note info admonition", glyph: "ℹ", detail: "Highlighted note", section: BLOCKS, run: setPrefix("> [!note] ") },
+  { label: "Tip", keywords: "callout tip hint", glyph: "✦", detail: "Callout for a tip", section: BLOCKS, run: setPrefix("> [!tip] ") },
+  { label: "Warning", keywords: "callout warning caution danger", glyph: "⚠", detail: "Callout for a warning", section: BLOCKS, run: setPrefix("> [!warning] ") },
+  { label: "Code block", keywords: "code snippet fence pre", glyph: "</>", detail: "Code with highlighting", section: INSERT, run: insertBlock("```\n\n```", 4) },
+  { label: "Divider", keywords: "divider separator hr line rule", glyph: "—", detail: "Horizontal line", section: INSERT, run: insertBlock("---\n", 4, true) },
+  {
+    label: "Table",
+    keywords: "table grid columns",
+    glyph: "⊞",
+    detail: "Two-column table",
+    section: INSERT,
+    run: insertBlock("| Column 1 | Column 2 |\n| --- | --- |\n|  |  |", [2, 10], true),
+  },
+  {
+    label: "Link to note",
+    keywords: "link wikilink note page reference",
+    glyph: "[[",
+    detail: "Link another note",
+    section: INSERT,
+    run: insertInline(
+      () => "[[]]",
+      () => 2,
+      (view) => startCompletion(view),
+    ),
+  },
+  { label: "Image", keywords: "image picture photo img", glyph: "▣", detail: "Image from a URL", section: INSERT, run: insertInline(() => "![](https://)", () => [4, 12]) },
+  { label: "Date", keywords: "date today now", glyph: "◷", detail: "Today's date", section: INSERT, run: insertInline(today, (t) => t.length) },
+];
+
+export function slashCompletions(ctx: CompletionContext): CompletionResult | null {
+  const match = ctx.matchBefore(/\/[\w-]*$/);
+  if (!match) return null;
+  const line = ctx.state.doc.lineAt(match.from);
+  const before = match.from > line.from ? ctx.state.sliceDoc(match.from - 1, match.from) : "";
+  if (before && !/\s/.test(before)) return null; // a/b, http://, 1/2
+  if (isInCode(ctx.state, match.from)) return null;
+
+  return {
+    // Filter on what follows the slash; apply() takes the slash out along with it.
+    from: match.from + 1,
+    validFor: /^[\w-]*$/,
+    options: SLASH_COMMANDS.map(
+      (cmd, i): InkCompletion => ({
+        // The label is what gets matched, so it carries the keywords ("hr", "todo", "h2"…)
+        label: `${cmd.label} ${cmd.keywords}`,
+        displayLabel: cmd.label,
+        detail: cmd.detail,
+        glyph: cmd.glyph,
+        type: "command",
+        section: cmd.section,
+        boost: -i,
+        apply: (view, _c, from, to) => cmd.run(view, from - 1, to),
+      }),
+    ),
+  };
+}
+
+/**
+ * The editor's only completion source. With two separate sources, every key press would set the idle one
+ * to pending, and CodeMirror disables the menu while any source is pending, so Enter would miss it.
+ */
+export function inkCompletions(ctx: CompletionContext): CompletionResult | null {
+  return slashCompletions(ctx) ?? wikilinkCompletions(ctx);
+}

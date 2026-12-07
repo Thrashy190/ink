@@ -1,0 +1,226 @@
+/* Live preview: classes added by src/editor/livePreview.ts. */
+
+/* Headings up to the third level share the title's serif; smaller ones stay in the text's sans */
+.cm-editor .cm-line.cm-md-h {
+  font-weight: 600;
+  color: var(--ink-fg);
+  letter-spacing: -0.01em;
+}
+.cm-editor .cm-line.cm-md-h1,
+.cm-editor .cm-line.cm-md-h2,
+.cm-editor .cm-line.cm-md-h3 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.cm-editor .cm-line.cm-md-h1 { font-size: 1.95em; line-height: 1.25; padding-top: 0.75em; padding-bottom: 0.15em; }
+.cm-editor .cm-line.cm-md-h2 { font-size: 1.55em; line-height: 1.3; padding-top: 0.65em; padding-bottom: 0.1em; }
+.cm-editor .cm-line.cm-md-h3 { font-size: 1.28em; line-height: 1.4; padding-top: 0.5em; }
+.cm-editor .cm-line.cm-md-h4 { font-size: 1.05em; padding-top: 0.4em; }
+.cm-editor .cm-line.cm-md-h5 { font-size: 1em; padding-top: 0.3em; }
+.cm-editor .cm-line.cm-md-h6 { font-size: 0.95em; padding-top: 0.3em; color: var(--ink-muted); }
+
+.cm-md-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--ink-code-bg);
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  padding: 0.1em 0.3em;
+}
+
+.cm-md-link,
+.cm-md-wikilink {
+  color: var(--ink-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink-accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.cm-md-link-rendered,
+.cm-md-wikilink-rendered,
+.cm-md-tag-rendered {
+  cursor: pointer;
+}
+.cm-md-link-rendered:hover,
+.cm-md-wikilink-rendered:hover {
+  text-decoration-color: currentColor;
+}
+.cm-md-wikilink-unresolved {
+  color: color-mix(in srgb, var(--ink-accent) 70%, transparent);
+  text-decoration-style: dashed;
+}
+.cm-md-url {
+  color: var(--ink-accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.cm-md-tag {
+  color: var(--ink-accent);
+}
+.cm-md-tag-rendered {
+  background: var(--ink-accent-soft);
+  border-radius: 999px;
+  padding: 0.05em 0.5em;
+  font-size: 0.86em;
+}
+
+.cm-md-bullet {
+  display: inline-block;
+  color: var(--ink-muted);
+  transform: scale(1.25);
+}
+.cm-md-ordered {
+  color: var(--ink-muted);
+}
+
+.cm-md-checkbox {
+  appearance: none;
+  width: 1.05em;
+  height: 1.05em;
+  margin: 0 0.15em 0 0;
+  vertical-align: -0.17em;
+  border: 1.5px solid var(--ink-muted);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.cm-md-checkbox:hover {
+  border-color: var(--ink-accent);
+}
+.cm-md-checkbox:checked {
+  background: var(--ink-brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 80% no-repeat;
+  border-color: var(--ink-brand);
+}
+.cm-md-task-done {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-faint);
+}
+
+.cm-md-hr {
+  display: inline-block;
+  width: 100%;
+  vertical-align: middle;
+  border-top: 1px solid var(--ink-line-strong);
+}
+
+.cm-editor .cm-line.cm-md-quote {
+  border-left: 2px solid var(--ink-brand);
+  padding-left: 1em;
+  color: var(--ink-soft);
+}
+
+.cm-editor .cm-line.cm-md-callout {
+  --callout: 143 163 184;
+  background: rgb(var(--callout) / 0.07);
+  border-left: 2px solid rgb(var(--callout) / 0.8);
+  padding: 0 1em;
+}
+.cm-editor .cm-line.cm-md-callout-title {
+  color: rgb(var(--callout));
+  font-weight: 600;
+  padding-top: 0.45em;
+}
+/* Muted on purpose: a callout should be noticed, not shout. */
+.cm-md-callout-blue { --callout: 143 163 184 !important; }
+.cm-md-callout-teal { --callout: 127 169 155 !important; }
+.cm-md-callout-cyan { --callout: 128 172 184 !important; }
+.cm-md-callout-green { --callout: 160 172 140 !important; }
+.cm-md-callout-yellow { --callout: 214 175 110 !important; }
+.cm-md-callout-orange { --callout: 214 148 124 !important; }
+.cm-md-callout-red { --callout: 212 112 127 !important; }
+.cm-md-callout-purple { --callout: 184 146 172 !important; }
+.cm-md-callout-gray { --callout: 148 158 157 !important; }
+.cm-md-callout-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-right: 0.35em;
+}
+.cm-md-callout-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 1.3em;
+  height: 1.3em;
+  border-radius: 999px;
+  background: rgb(var(--callout) / 0.2);
+  font-size: 0.8em;
+}
+
+.cm-editor .cm-line.cm-md-codeblock {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.65;
+  background: var(--ink-code-bg);
+  padding: 0 1.1em;
+  border-left: 1px solid var(--ink-line);
+  border-right: 1px solid var(--ink-line);
+}
+.cm-editor .cm-line.cm-md-codeblock-first {
+  border-top: 1px solid var(--ink-line);
+  border-radius: 6px 6px 0 0;
+  padding-top: 0.35em;
+}
+.cm-editor .cm-line.cm-md-codeblock-last {
+  border-bottom: 1px solid var(--ink-line);
+  border-radius: 0 0 6px 6px;
+  padding-bottom: 0.35em;
+}
+.cm-editor .cm-line.cm-md-codeblock-first.cm-md-codeblock-last { border-radius: 6px; }
+.cm-md-code-lang {
+  font-family: var(--font-mono);
+  font-size: 0.75em;
+  color: var(--ink-muted);
+  text-transform: lowercase;
+}
+
+.cm-md-image {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0.4em 0;
+  vertical-align: top;
+}
+.cm-md-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  border-radius: 6px;
+}
+.cm-md-image-broken {
+  padding: 0.2em 0.6em;
+  border: 1px dashed var(--ink-line-strong);
+  border-radius: 6px;
+  color: var(--ink-muted);
+  font-size: 0.9em;
+}
+
+.cm-md-table {
+  margin: 0.5em 0;
+  overflow-x: auto;
+  cursor: text;
+}
+.cm-md-table table {
+  border-collapse: collapse;
+  min-width: 50%;
+  font-size: 0.95em;
+}
+.cm-md-table th,
+.cm-md-table td {
+  border: 1px solid var(--ink-line-strong);
+  padding: 0.35em 0.8em;
+  vertical-align: top;
+}
+.cm-md-table th {
+  background: var(--ink-code-bg);
+  font-weight: 600;
+}
+.cm-editor .cm-line.cm-md-table-source {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+.cm-md-placeholder {
+  color: var(--ink-faint);
+  pointer-events: none;
+}
