@@ -36,9 +36,10 @@ type Tree struct {
 	Folders     []Folder     `json:"folders"`
 	Notes       []Note       `json:"notes"`
 	Attachments []Attachment `json:"attachments"`
-	// Boards and Calendars are the pages of the tree
+	// Boards, Calendars and Diagrams are the pages of the tree
 	Boards    []Board    `json:"boards"`
 	Calendars []Calendar `json:"calendars"`
+	Diagrams  []Diagram  `json:"diagrams"`
 }
 
 var (
@@ -186,7 +187,12 @@ func (s *Store) Tree(ctx context.Context, sc Scope) (Tree, error) {
 	if err != nil {
 		return Tree{}, err
 	}
-	return Tree{Folders: folders, Notes: notes, Attachments: attachments, Boards: emptyIfNil(boards), Calendars: emptyIfNil(calendars)}, nil
+	diagrams, err := s.Diagrams(ctx, sc, nil)
+	if err != nil {
+		return Tree{}, err
+	}
+	return Tree{Folders: folders, Notes: notes, Attachments: attachments, Boards: emptyIfNil(boards), Calendars: emptyIfNil(calendars),
+		Diagrams: emptyIfNil(diagrams)}, nil
 }
 
 func emptyIfNil[T any](list []T) []T {

@@ -2,6 +2,7 @@ import {
   ArrowSquareOut,
   ArrowsInLineVertical,
   CalendarBlank,
+  FlowArrow,
   CaretRight,
   Eye,
   EyeSlash,
@@ -20,7 +21,7 @@ import {
 } from "@phosphor-icons/react";
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isImage } from "../lib/attachments";
-import type { Attachment, Board, Calendar, Folder, Note } from "../lib/types";
+import type { Attachment, Board, Calendar, Diagram, Folder, Note } from "../lib/types";
 import { createBoard, deleteBoard, updateBoard } from "../stores/planner";
 import { currentFolderId, mayChange, mayChangePage, mayCreateIn, mayEditNote, useVault } from "../stores/vault";
 import { ShareDialog } from "./ShareDialog";
@@ -31,20 +32,21 @@ import { IconButton, SectionHead, useFolded } from "./ui";
 type Row =
   | { kind: "folder"; id: string; name: string; depth: number; open: boolean; parentId: string | null }
   | { kind: "note"; id: string; name: string; depth: number; parentId: string | null }
-  | { kind: "board" | "calendar"; id: string; name: string; depth: number; parentId: string | null; color?: string }
+  | { kind: "board" | "calendar" | "diagram"; id: string; name: string; depth: number; parentId: string | null; color?: string }
   | { kind: "file"; id: string; name: string; depth: number; parentId: string | null; image: boolean };
 
 /** What the tree holds besides folders, notes and attachments. */
 interface Pages {
   boards: Board[];
   calendars: Calendar[];
+  diagrams: Diagram[];
 }
 
 const DRAG_TYPE = "application/x-ink-item";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** The rows of the tree: in each folder, its folders, then its notes, boards and calendars, then its attachments (when
- * shown). */
+/** The rows of the tree: in each folder, its folders, then its notes, boards, calendars and diagrams, then its
+ * attachments (when shown). */
 function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>, pages: Pages, attachments: Attachment[], expanded: Record<string, boolean>): Row[] {
   const childFolders = new Map<string | null, Folder[]>();
   const childNotes = new Map<string | null, Note[]>();
@@ -54,12 +56,13 @@ function buildRows(notes: Record<string, Note>, folders: Record<string, Folder>,
     const key = a.folderId && folders[a.folderId] ? a.folderId : null;
     childFiles.set(key, [...(childFiles.get(key) ?? []), a]);
   }
-  const addPage = (kind: "board" | "calendar", p: { id: string; name: string; folderId: string | null; color?: string }) => {
+  const addPage = (kind: "board" | "calendar" | "diagram", p: { id: string; name: string; folderId: string | null; color?: string }) => {
     const key = p.folderId && folders[p.folderId] ? p.folderId : null;
     childPages.set(key, [...(childPages.get(key) ?? []), { kind, id: p.id, name: p.name, depth: 0, parentId: key, color: p.color }]);
   };
   pages.boards.forEach((b) => addPage("board", b));
   pages.calendars.forEach((c) => addPage("calendar", c));
+  pages.diagrams.forEach((d) => addPage("diagram", d));
   for (const f of Object.values(folders)) {
     const key = f.parentId && folders[f.parentId] ? f.parentId : null;
     childFolders.set(key, [...(childFolders.get(key) ?? []), f]);
@@ -93,7 +96,9 @@ export function FileTree() {
   const structureVersion = useVault((s) => s.structureVersion);
   const expanded = useVault((s) => s.expanded);
   // The open note, board or calendar is marked only while it is on screen
-  const activeId = useVault((s) => (s.view === "editor" ? s.activeNoteId : s.view === "board" ? s.activeBoardId : s.view === "calendar" ? s.activeCalendarId : null));
+  const activeId = useVault((s) =>
+    s.view === "editor" ? s.activeNoteId : s.view === "board" ? s.activeBoardId : s.view === "calendar" ? s.activeCalendarId : s.view === "diagram" ? s.activeDiagramId : null,
+  );
   const selected = useVault((s) => s.treeSelection);
   const folded = useFolded("notes");
   // What is made from the section's title shows in it
@@ -111,8 +116,14 @@ export function FileTree() {
   // Typing changes note content, not the tree: only rebuild when the structure changes.
   const showFiles = useVault((s) => s.showAttachments);
   const rows = useMemo(() => {
-    const { notes, folders, attachments, boardPages, calendars } = useVault.getState();
-    return buildRows(notes, folders, { boards: Object.values(boardPages), calendars: Object.values(calendars) }, showFiles ? Object.values(attachments) : [], expanded);
+    const { notes, folders, attachments, boardPages, calendars, diagrams } = useVault.getState();
+    return buildRows(
+      notes,
+      folders,
+      { boards: Object.values(boardPages), calendars: Object.values(calendars), diagrams: Object.values(diagrams) },
+      showFiles ? Object.values(attachments) : [],
+      expanded,
+    );
   }, [structureVersion, expanded, showFiles]);
 
   const s = useVault.getState();
@@ -126,8 +137,13 @@ export function FileTree() {
       setRenaming(folder.id);
     }
   };
-  const newPage = async (kind: "board" | "calendar", folderId: string | null) => {
-    const page = kind === "board" ? await createBoard(uniqueName("New board", Object.values(s.boardPages)), null, { folderId }) : await s.createCalendar("New calendar", folderId);
+  const newPage = async (kind: "board" | "calendar" | "diagram", folderId: string | null) => {
+    const page =
+      kind === "board"
+        ? await createBoard(uniqueName("New board", Object.values(s.boardPages)), null, { folderId })
+        : kind === "calendar"
+          ? await s.createCalendar("New calendar", folderId)
+          : await s.createDiagram("New diagram", folderId);
     if (!page) return;
     if (folderId) s.toggleFolder(folderId, true);
     if (kind === "calendar") s.openCalendar(page.id);
@@ -138,16 +154,22 @@ export function FileTree() {
   const canRename = (row: Row) =>
     row.kind === "note" ? mayEditNote(row.id) : row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : row.kind === "folder" ? mayChange("folder", row.id) : mayChangePage(row.kind, row.id);
   const canChange = (row: Row) =>
-    row.kind === "file" ? mayCreateIn(fileFolder(row.id)) : row.kind === "board" || row.kind === "calendar" ? mayChangePage(row.kind, row.id) : mayChange(row.kind, row.id);
+    row.kind === "file"
+      ? mayCreateIn(fileFolder(row.id))
+      : row.kind === "board" || row.kind === "calendar" || row.kind === "diagram"
+        ? mayChangePage(row.kind, row.id)
+        : mayChange(row.kind, row.id);
   const rename = (row: Row, value: string): Promise<string | null> => {
     if (row.kind === "folder") return s.renameFolder(row.id, value);
     if (row.kind === "file") return s.renameAttachment(row.id, value);
     if (row.kind === "calendar") return s.updateCalendar(row.id, { name: value.trim() });
+    if (row.kind === "diagram") return s.updateDiagram(row.id, { name: value.trim() });
     if (row.kind === "board") return s.boardPages[row.id] ? updateBoard(s.boardPages[row.id], { name: value.trim() }) : Promise.resolve(null);
     return s.renameNote(row.id, value);
   };
-  const movePage = (kind: "board" | "calendar", id: string, folderId: string | null) => {
+  const movePage = (kind: "board" | "calendar" | "diagram", id: string, folderId: string | null) => {
     if (kind === "calendar") return void s.updateCalendar(id, { folderId }).then((err) => err && s.toast(err));
+    if (kind === "diagram") return void s.updateDiagram(id, { folderId }).then((err) => err && s.toast(err));
     const board = s.boardPages[id];
     if (board) void updateBoard(board, { folderId }).then((err) => err && s.toast(err));
   };
@@ -157,11 +179,13 @@ export function FileTree() {
       if (confirm(`Delete the board “${row.name}” with its stories? This can't be undone.`)) void deleteBoard({ id: row.id });
     } else if (row.kind === "calendar") {
       if (confirm(`Delete the calendar “${row.name}” with its events? This can't be undone.`)) void s.deleteCalendar(row.id);
+    } else if (row.kind === "diagram") {
+      if (confirm(`Delete the diagram “${row.name}”? This can't be undone.`)) void s.deleteDiagram(row.id);
     } else if (row.kind === "file") {
       if (confirm(`Delete “${row.name}”? Notes that show it will show its name instead. This can't be undone.`)) void s.deleteAttachment(row.id);
     } else if (row.kind === "note") {
       if (confirm(`Delete “${row.name}”? This can't be undone.`)) void s.deleteNote(row.id);
-    } else if (confirm(`Delete the folder “${row.name}” and the notes and attachments in it? Its boards and calendars move to the root. This can't be undone.`)) {
+    } else if (confirm(`Delete the folder “${row.name}” and the notes and attachments in it? Its boards, calendars and diagrams move to the root. This can't be undone.`)) {
       void s.deleteFolder(row.id);
     }
   };
@@ -180,6 +204,7 @@ export function FileTree() {
         { label: row ? "New folder here" : "New folder", icon: FolderPlus, onSelect: () => void newFolder(where) },
         { label: row ? "New board here" : "New board", icon: SquaresFour, onSelect: () => void newPage("board", where) },
         { label: row ? "New calendar here" : "New calendar", icon: CalendarBlank, onSelect: () => void newPage("calendar", where) },
+        { label: row ? "New diagram here" : "New diagram", icon: FlowArrow, onSelect: () => void newPage("diagram", where) },
       );
     }
     if (row?.kind === "file") add({ label: "Open", icon: ArrowSquareOut, onSelect: () => s.openAttachment(row.id) });
@@ -196,9 +221,9 @@ export function FileTree() {
 
   const onDragStart = (e: DragEvent, row: Row) => {
     if (canChange(row)) e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: row.kind, id: row.id }));
-    // Dropping a note into the editor inserts a link to it; an attachment, a board or a calendar, an embed
+    // Dropping a note into the editor inserts a link to it; an attachment or a page, an embed
     if (row.kind === "note") e.dataTransfer.setData("text/plain", `[[${row.name}]]`);
-    if (row.kind === "file" || row.kind === "board" || row.kind === "calendar") e.dataTransfer.setData("text/plain", `![[${row.name}]]`);
+    if (row.kind === "file" || row.kind === "board" || row.kind === "calendar" || row.kind === "diagram") e.dataTransfer.setData("text/plain", `![[${row.name}]]`);
     e.dataTransfer.effectAllowed = "copyMove";
   };
   const onDragOver = (e: DragEvent, folderId: string | null) => {
@@ -225,7 +250,7 @@ export function FileTree() {
     const item = JSON.parse(raw) as { kind: Row["kind"]; id: string };
     if (item.kind === "note") void s.moveNote(item.id, folderId);
     else if (item.kind === "file") void s.moveAttachment(item.id, folderId);
-    else if (item.kind === "board" || item.kind === "calendar") movePage(item.kind, item.id, folderId);
+    else if (item.kind === "board" || item.kind === "calendar" || item.kind === "diagram") movePage(item.kind, item.id, folderId);
     else if (item.id !== folderId) void s.moveFolder(item.id, folderId);
   };
 
@@ -281,6 +306,7 @@ export function FileTree() {
                 else if (row.kind === "file") s.openAttachment(row.id);
                 else if (row.kind === "board") s.openBoard(row.id);
                 else if (row.kind === "calendar") s.openCalendar(row.id);
+                else if (row.kind === "diagram") s.openDiagram(row.id);
                 else s.openNote(row.id);
               }}
               onDoubleClick={() => canRename(row) && setRenaming(row.id)}
@@ -309,6 +335,8 @@ export function FileTree() {
                 <SquaresFour className={cx("ml-[18px] size-4 shrink-0", isActive ? "text-accent" : "text-faint")} />
               ) : row.kind === "calendar" ? (
                 <CalendarBlank className="ml-[18px] size-4 shrink-0" style={{ color: row.color }} />
+              ) : row.kind === "diagram" ? (
+                <FlowArrow className={cx("ml-[18px] size-4 shrink-0", isActive ? "text-accent" : "text-faint")} />
               ) : row.kind === "file" ? (
                 row.image ? (
                   <ImageIcon className="ml-[18px] size-4 shrink-0 text-faint" />

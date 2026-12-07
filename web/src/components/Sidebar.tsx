@@ -1,4 +1,4 @@
-import { CalendarBlank, CheckSquare, Command, Graph, MagnifyingGlass, NotePencil, Plus, SidebarSimple, SquaresFour, type Icon } from "@phosphor-icons/react";
+import { CalendarBlank, CheckSquare, Command, FlowArrow, Graph, MagnifyingGlass, NotePencil, Plus, SidebarSimple, SquaresFour, type Icon } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { today as todayOf } from "../lib/dates";
 import { folderPath } from "../lib/folders";
@@ -7,7 +7,7 @@ import { doneOn, onDay } from "../lib/tasks";
 import { cx, ui } from "../lib/ui";
 import { createBoard, useAreas, useBoards, useTasks } from "../stores/planner";
 import { usePresence } from "../stores/presence";
-import { currentFolderId, useVault } from "../stores/vault";
+import { currentFolderId, mayCreateIn, useVault } from "../stores/vault";
 import { AccountButton } from "./Account";
 import { FileTree } from "./FileTree";
 import { NotificationsButton } from "./Notifications";
@@ -46,6 +46,7 @@ export function Sidebar() {
       </nav>
 
       <Boards />
+      <Diagrams />
 
       {tab === "files" ? <FileTree /> : <SearchPanel />}
       <SaveStatus />
@@ -133,6 +134,51 @@ function Boards() {
               New board
             </button>
           )
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Every diagram of the vault, each a page of the tree, with the folder it is in; new ones go to the folder chosen in
+ * the tree. */
+function Diagrams() {
+  const diagrams = useVault((s) => s.diagrams);
+  const folders = useVault((s) => s.folders);
+  const view = useVault((s) => s.view);
+  const active = useVault((s) => s.activeDiagramId);
+  const folded = useFolded("diagrams");
+  const canAdd = useVault((s) => !!s.guest || s.canWrite);
+  const s = useVault.getState();
+  const list = Object.values(diagrams).sort((a, b) => a.name.localeCompare(b.name));
+  const make = () => {
+    if (folded) s.toggleSection("diagrams");
+    const folderId = currentFolderId();
+    if (!mayCreateIn(folderId)) return s.toast("You can't add a diagram there");
+    void s.createDiagram("New diagram", folderId);
+  };
+  return (
+    <section className="pb-3" aria-label="Diagrams">
+      <SectionHead section="diagrams" title="Diagrams">
+        {canAdd && <IconButton icon={Plus} label="New diagram" onClick={make} />}
+      </SectionHead>
+      <div className={cx("flex max-h-44 flex-col gap-px overflow-y-auto px-2", folded && "hidden")}>
+        {list.map((d) => {
+          const on = view === "diagram" && active === d.id;
+          const where = d.folderId ? folderPath(d.folderId, folders).at(-1) : undefined;
+          return (
+            <button key={d.id} type="button" className={ui.row} data-on={on || undefined} onClick={() => s.openDiagram(d.id)} title={where ? `In ${where}` : undefined}>
+              <FlowArrow className={cx("size-4 shrink-0", on ? "text-accent" : "text-muted")} />
+              <span className="flex-1 truncate">{d.name}</span>
+              {where && <span className="max-w-24 shrink-0 truncate text-[12.5px] text-muted">{where}</span>}
+            </button>
+          );
+        })}
+        {list.length === 0 && canAdd && (
+          <button type="button" className={cx(ui.row, "text-muted")} onClick={make}>
+            <Plus className="size-4 shrink-0" />
+            New diagram
+          </button>
         )}
       </div>
     </section>

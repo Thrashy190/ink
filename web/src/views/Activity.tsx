@@ -73,6 +73,14 @@ function says(a: Activity): string {
       return `renamed the calendar “${a.detail}” to ${it}`;
     case "calendar.delete":
       return `deleted the calendar ${it}`;
+    case "diagram.create":
+      return `made the diagram ${it} in ${where}`;
+    case "diagram.move":
+      return `moved the diagram ${it} to ${where}`;
+    case "diagram.rename":
+      return `renamed the diagram “${a.detail}” to ${it}`;
+    case "diagram.delete":
+      return `deleted the diagram ${it}`;
   }
 }
 

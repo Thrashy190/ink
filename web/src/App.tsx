@@ -2,6 +2,7 @@ import { ArrowCounterClockwise, CircleNotch } from "@phosphor-icons/react";
 import { useEffect } from "react";
 import { BoardView } from "./views/Board";
 import { CalendarView } from "./views/Calendar";
+import { DiagramView } from "./views/Diagram";
 import { GraphView } from "./views/Graph";
 import { NotePane } from "./views/Note";
 import { TodayView } from "./views/Today";
@@ -119,6 +120,8 @@ function VaultWorkspace() {
           <CalendarView />
         ) : view === "board" ? (
           <BoardView />
+        ) : view === "diagram" ? (
+          <DiagramView />
         ) : view === "people" ? (
           <PeopleView />
         ) : view === "activity" ? (

@@ -12,6 +12,8 @@ import type {
   ColumnCategory,
   Day,
   DayLog,
+  Diagram,
+  DiagramDoc,
   DueStory,
   Epic,
   Folder,
@@ -175,7 +177,9 @@ export const vaults = {
 export const api = {
   /** shared: what members see is shared with guests; access: for a guest, what they may do with each part. */
   tree: () =>
-    request<{ folders: Folder[]; notes: Note[]; attachments: Attachment[]; boards: Board[]; calendars: Calendar[]; shared: string[]; access?: GuestAccess }>(v("/tree")),
+    request<{ folders: Folder[]; notes: Note[]; attachments: Attachment[]; boards: Board[]; calendars: Calendar[]; diagrams: Diagram[]; shared: string[]; access?: GuestAccess }>(
+      v("/tree"),
+    ),
 
   /** Uploads an image or a PDF into a folder (null: the root). */
   upload: (file: File, folderId: string | null) => {
@@ -221,6 +225,13 @@ export const api = {
   createCalendar: (body: { id: string; name: string; color: string; folderId: string | null }) => request<Calendar>(v("/calendars"), json("POST", body)),
   updateCalendar: (id: string, patch: { name?: string; color?: string; folderId?: string | null }) => request<Calendar>(v(`/calendars/${id}`), json("PATCH", patch)),
   deleteCalendar: (id: string) => request<void>(v(`/calendars/${id}`), { method: "DELETE" }),
+
+  diagram: (id: string) => request<DiagramDoc>(v(`/diagrams/${id}`)),
+  createDiagram: (body: { id: string; name: string; folderId: string | null; doc?: Record<string, unknown> }) => request<Diagram>(v("/diagrams"), json("POST", body)),
+  updateDiagram: (id: string, patch: { name?: string; folderId?: string | null }) => request<Diagram>(v(`/diagrams/${id}`), json("PATCH", patch)),
+  /** Saves a drawing changed from version; a 409 says someone saved it meanwhile. */
+  saveDiagram: (id: string, version: number, doc: Record<string, unknown>) => request<Diagram>(v(`/diagrams/${id}/doc`), json("PUT", { version, doc })),
+  deleteDiagram: (id: string) => request<void>(v(`/diagrams/${id}`), { method: "DELETE" }),
   updateEvent: (id: string, patch: Partial<Omit<CalendarEvent, "id" | "checks">>) => request<CalendarEvent>(v(`/events/${id}`), json("PATCH", patch)),
   setEventDone: (id: string, day: Day, done: boolean) => request<CalendarEvent>(v(`/events/${id}/done/${day}`), { method: done ? "PUT" : "DELETE" }),
   deleteEvent: (id: string) => request<void>(v(`/events/${id}`), { method: "DELETE" }),

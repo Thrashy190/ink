@@ -146,10 +146,43 @@ func TestPages(t *testing.T) {
 		t.Errorf("no scope: %d, want 400", code)
 	}
 
+	// Diagrams: whoever reaches the folder reads them, whoever may edit it draws, and a save over a newer one conflicts
+	var arch, secret store.Diagram
+	if code := k.call(ada, "POST", v+"/diagrams", map[string]any{"name": "Architecture", "folderId": shared.ID}, &arch); code != http.StatusCreated {
+		t.Fatalf("a diagram: %d", code)
+	}
+	k.call(ada, "POST", v+"/diagrams", map[string]any{"name": "Secret network", "folderId": private.ID}, &secret)
+	if code := k.call(rb, "POST", v+"/diagrams", map[string]any{"name": "x"}, nil); code != http.StatusForbidden {
+		t.Errorf("a reader making a diagram: %d, want 403", code)
+	}
+	for _, c := range []struct {
+		who          *http.Client
+		what, method string
+		path         string
+		body         any
+		want         int
+	}{
+		{rb, "a reader reading a diagram", "GET", v + "/diagrams/" + arch.ID, nil, http.StatusOK},
+		{rb, "a reader drawing", "PUT", v + "/diagrams/" + arch.ID + "/doc", map[string]any{"version": 1, "doc": map[string]any{"nodes": []any{}}}, http.StatusForbidden},
+		{gb, "a guest reading a diagram not shared", "GET", v + "/diagrams/" + secret.ID, nil, http.StatusNotFound},
+		{gb, "a guest drawing in a shared folder", "PUT", v + "/diagrams/" + arch.ID + "/doc", map[string]any{"version": 1, "doc": map[string]any{"nodes": []any{}}}, http.StatusOK},
+		{ada, "a save over a newer version", "PUT", v + "/diagrams/" + arch.ID + "/doc", map[string]any{"version": 1, "doc": map[string]any{}}, http.StatusConflict},
+		{gb, "a guest renaming a diagram not shared", "PATCH", v + "/diagrams/" + secret.ID, map[string]any{"name": "Mine"}, http.StatusNotFound},
+	} {
+		if code := k.call(c.who, c.method, c.path, c.body, nil); code != c.want {
+			t.Errorf("%s: %d, want %d", c.what, code, c.want)
+		}
+	}
+	var diagrams []store.Diagram
+	k.call(gb, "GET", v+"/diagrams", nil, &diagrams)
+	if len(diagrams) != 1 || diagrams[0].ID != arch.ID || diagrams[0].Version != 2 {
+		t.Errorf("the guest's diagrams: %+v, want the one shared, saved once", diagrams)
+	}
+
 	var tree treeResponse
 	k.call(gb, "GET", v+"/tree", nil, &tree)
-	if len(tree.Boards) != 1 || len(tree.Calendars) != 1 {
-		t.Errorf("the guest's tree: %d boards, %d calendars", len(tree.Boards), len(tree.Calendars))
+	if len(tree.Boards) != 1 || len(tree.Calendars) != 1 || len(tree.Diagrams) != 1 {
+		t.Errorf("the guest's tree: %d boards, %d calendars, %d diagrams", len(tree.Boards), len(tree.Calendars), len(tree.Diagrams))
 	}
 
 	// Only who made an event takes it off the calendar, into their own

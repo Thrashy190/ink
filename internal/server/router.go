@@ -8,6 +8,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -109,6 +110,12 @@ type Store interface {
 	CreateCalendar(ctx context.Context, sc store.Scope, in store.NewCalendar) (store.Calendar, error)
 	UpdateCalendar(ctx context.Context, sc store.Scope, id string, p store.CalendarPatch) (store.Calendar, []store.Note, error)
 	DeleteCalendar(ctx context.Context, sc store.Scope, id string) error
+	Diagrams(ctx context.Context, sc store.Scope, folders *[]string) ([]store.Diagram, error)
+	DiagramDoc(ctx context.Context, sc store.Scope, id string) (store.DiagramDoc, error)
+	CreateDiagram(ctx context.Context, sc store.Scope, in store.NewDiagram) (store.Diagram, error)
+	UpdateDiagram(ctx context.Context, sc store.Scope, id string, p store.DiagramPatch) (store.Diagram, []store.Note, error)
+	SaveDiagram(ctx context.Context, sc store.Scope, id string, base int, doc json.RawMessage) (store.Diagram, error)
+	DeleteDiagram(ctx context.Context, sc store.Scope, id string) error
 	PageOf(ctx context.Context, vaultID, kind, id string) (store.Page, error)
 	TodayStories(ctx context.Context, sc store.Scope, day string) ([]store.DueStory, error)
 	CreateLabel(ctx context.Context, sc store.Scope, boardID, id, name, color string) (store.Label, error)
@@ -249,6 +256,7 @@ func NewRouter(st Store, a *Auth, hub *live.Hub, fs *files.Store, web fs.FS) htt
 
 	// Areas, tasks, events and boards are each member's own, whatever their role
 	h.plannerRoutes(v)
+	h.diagramRoutes(v)
 
 	r.NoRoute(serveWeb(web, a))
 

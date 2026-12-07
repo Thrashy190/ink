@@ -110,15 +110,17 @@ func (s *Store) UpdateCalendar(ctx context.Context, sc Scope, id string, p Calen
 	return c, changed, tx.Commit(ctx)
 }
 
-// renamePageLinks points [[oldName]] and ![[oldName]] at a renamed board or calendar of the tree, unless something
-// else in the vault answers to the old name (a note, an attachment, another page): the links were that one's. Notes
-// win over pages when a link is followed, and the browser looks for a board before a calendar.
+// renamePageLinks points [[oldName]] and ![[oldName]] at a renamed board, calendar or diagram of the tree, unless
+// something else in the vault answers to the old name (a note, an attachment, another page): the links were that
+// one's. Notes win over pages when a link is followed, and the browser looks for a board, then a calendar, then a
+// diagram.
 func renamePageLinks(ctx context.Context, tx pgx.Tx, sc Scope, id, oldName, newName string) ([]Note, error) {
 	var taken bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notes WHERE vault_id = $1 AND lower(title) = lower($2))
 		OR EXISTS (SELECT 1 FROM attachments WHERE vault_id = $1 AND lower(name) = lower($2))
 		OR EXISTS (SELECT 1 FROM boards WHERE vault_id = $1 AND place = 'tree' AND lower(name) = lower($2) AND id <> $3)
-		OR EXISTS (SELECT 1 FROM calendars WHERE vault_id = $1 AND lower(name) = lower($2) AND id <> $3)`,
+		OR EXISTS (SELECT 1 FROM calendars WHERE vault_id = $1 AND lower(name) = lower($2) AND id <> $3)
+		OR EXISTS (SELECT 1 FROM diagrams WHERE vault_id = $1 AND lower(name) = lower($2) AND id <> $3)`,
 		sc.VaultID, oldName, id).Scan(&taken); err != nil || taken {
 		return nil, err
 	}
@@ -156,6 +158,7 @@ var pageQueries = map[string]string{
 	"story":    `SELECT 'board', b.id::text, b.name, b.place = 'tree', b.folder_id::text, b.owner_id::text FROM stories x JOIN boards b ON b.id = x.board_id WHERE x.id = $1 AND b.vault_id = $2`,
 	"label":    `SELECT 'board', b.id::text, b.name, b.place = 'tree', b.folder_id::text, b.owner_id::text FROM labels x JOIN boards b ON b.id = x.board_id WHERE x.id = $1 AND b.vault_id = $2`,
 	"calendar": `SELECT 'calendar', c.id::text, c.name, true, c.folder_id::text, NULL FROM calendars c WHERE c.id = $1 AND c.vault_id = $2`,
+	"diagram":  `SELECT 'diagram', d.id::text, d.name, true, d.folder_id::text, NULL FROM diagrams d WHERE d.id = $1 AND d.vault_id = $2`,
 	"event": `SELECT 'calendar', COALESCE(c.id::text, ''), COALESCE(c.name, ''), c.id IS NOT NULL, c.folder_id::text, e.owner_id::text
 		FROM events e LEFT JOIN calendars c ON c.id = e.calendar_id WHERE e.id = $1 AND e.vault_id = $2`,
 	// A step of a story is on the story's board; a step of a task is the task owner's own
@@ -167,7 +170,7 @@ var pageQueries = map[string]string{
 }
 
 // PageOf finds the page a board, calendar or something on one (kind: board, column, epic, story, label, item,
-// calendar, event) belongs to.
+// calendar, event), or a diagram, belongs to.
 func (s *Store) PageOf(ctx context.Context, vaultID, kind, id string) (Page, error) {
 	q, ok := pageQueries[kind]
 	if !ok {

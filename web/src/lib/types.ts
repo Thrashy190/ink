@@ -65,7 +65,11 @@ export interface Activity {
     | "calendar.create"
     | "calendar.move"
     | "calendar.rename"
-    | "calendar.delete";
+    | "calendar.delete"
+    | "diagram.create"
+    | "diagram.move"
+    | "diagram.rename"
+    | "diagram.delete";
   user: Person | null;
   noteId: string | null;
   folderId: string | null;
@@ -177,7 +181,7 @@ export interface SearchHit {
 }
 
 /** The screens of the app. "editor" is the open note. */
-export type MainView = "today" | "calendar" | "board" | "editor" | "graph" | "people" | "activity" | "settings";
+export type MainView = "today" | "calendar" | "board" | "diagram" | "editor" | "graph" | "people" | "activity" | "settings";
 export type SidebarTab = "files" | "search";
 export type PanelTab = "links" | "outline" | "graph";
 
@@ -293,6 +297,21 @@ export interface Calendar {
   color: string;
   folderId: string | null;
   createdAt: string;
+}
+
+/** A diagram page of the vault's tree, for whoever reaches its folder; version counts the saves of its drawing. */
+export interface Diagram {
+  id: string;
+  name: string;
+  folderId: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A diagram with its drawing (diagram/drawing.ts), as the server keeps it: an object it does not look into. */
+export interface DiagramDoc extends Diagram {
+  doc: Record<string, unknown>;
 }
 
 export interface Board {

@@ -45,11 +45,13 @@ make up / down      # the image built from this checkout, with the bundled Postg
 - **A change through the REST API tells the others over the live connection** (`toVault` for notes and folders, `notifyPlanner` for a person's own planner, `hub.SetRole`/`Kick`/`CloseVault` for membership). A new route that changes something does the same, or other tabs go stale.
 - **Guests reach only what was shared with them.** Every handler for a vault's notes or folders checks the part it touches for a guest (`noteFor`, `folderFor`, `notRoot`, `visible` in `internal/server/shares.go`), and anything that lists them filters through `store.Access`. The hub tells guests only `tree`, never what changed. A new route that reads or writes notes or folders without these leaks the rest of the vault; `TestGuests` covers the ones there are.
 - **Notes and folders are the vault's; areas, tasks, events and boards are each member's own** in it, whatever their role. Readers keep their own planner. Personal things become shared only by living inside something shared: a board in the tree (`place = 'tree'`) or a calendar page, with its events.
-- **Every route for a board, a calendar or something on one goes through `h.page(kind, write)`** (`internal/server/pages.go`). The store's scopes (`pageBoard`, `eventRow`) let any request in the vault reach a page of the tree; `h.page` is what checks the folder for members' roles and guests. A new route without it lets a reader change a page, or a guest reach one not shared with them; `TestPages` covers the ones there are.
+- **Every route for a board, a calendar, a diagram or something on one goes through `h.page(kind, write)`** (`internal/server/pages.go`). The store's scopes (`pageBoard`, `eventRow`) let any request in the vault reach a page of the tree; `h.page` is what checks the folder for members' roles and guests. A new route without it lets a reader change a page, or a guest reach one not shared with them; `TestPages` covers the ones there are.
 - **Sign-in settings come from the environment first, then from what the setup screen saved** (`app_meta`, `Setting*` keys in `internal/server/auth.go`). The setup screen only opens with the code Ink prints at start. `ink auth local|reset` are the way back when SSO breaks; keep them working.
 - **SSO is generic OpenID Connect**, never tied to one provider in code. Keep the issuer exactly as given: Authentik's ends in `/`, and trimming it broke every sign-in (`TestOIDCIssuerIsKeptExactly`). Tests use the fake provider in `internal/auth/authtest`, never a real one.
 - **Secrets stay hashed**: passwords with Argon2id (`internal/auth`), session and link tokens as SHA-256. Password links carry the token after `#`, so it never reaches a server log. Request logs must never include tokens or bodies.
 - **State-changing requests are refused cross-site** by `http.CrossOriginProtection` around the router: never change state on GET.
+
+- **A diagram's drawing is the web app's** (`web/src/diagram/drawing.ts`: shapes, lines, `version: 1`): the server stores it without looking into it, so a change to its shape stays readable by older drawings (`readDrawing` keeps what it can and drops what it can't). Saves carry the version they start from and conflict (409) instead of overwriting; never save a drawing without it. React Flow and the icons load only with the editor (`DiagramCanvas`, a lazy chunk).
 
 ## Layout
 
@@ -63,13 +65,12 @@ Nothing is half-built. What comes next was decided with the maintainer; build it
 
 Done from the requests of 2026-12-07: routines only in the week, a colour for each event filling its card, dragging to make, move and resize events, changing or deleting one day of a routine (or it and the following), all-day events over several days, and folding the sidebar's sections.
 
-**Diagrams**, drawn inside Ink (asked for on 2026-12-07). The maintainer draws cloud architectures; draw.io is only the visual reference, nothing is embedded from it or any other service.
+**Diagrams**, drawn inside Ink (asked for on 2026-12-07). The maintainer draws cloud architectures; draw.io is only the visual reference, nothing is embedded from it or any other service. Done: diagram pages in the tree and their own sidebar section, the editor (shapes, containers, Phosphor icons, lines with routes, arrows and labels, colours, undo and redo, copy and paste, lining up, the minimap), saving with versions and the conflict question. Still to do, in this order:
 
-- A diagram is a page of the tree, like boards and calendars (`h.page("diagram", …)`, guests through folder shares, activity, live updates, a version kept before it is overwritten), with its own section in the sidebar listing them all.
-- Its page shows the whole diagram, fitted; `![[Diagram name]]` in a note shows only the diagram. Edit opens the editor, full page or in a large dialog.
-- The editor: shapes (box, rounded box, circle, diamond, cylinder, cloud, text), containers that carry what is inside them (region, VPC, subnet), connectors with arrows and labels (straight, angled or curved), fill, line and text colours from the palette, icons, snapping and alignment guides, copy, paste and duplicate, undo and redo, zoom and pan, keyboard shortcuts, and export to SVG and PNG. Candidate library: React Flow (`@xyflow/react`, MIT): check its licence and size first, and load the editor as its own chunk.
-- Cloud providers' official icon sets have their own terms: check them and ask the maintainer before shipping any.
-- Two people editing the same diagram: each save carries the version it started from, and the later one is asked what to do instead of overwriting.
+- `![[Diagram name]]` in a note shows only the drawing, fitted, with Edit opening the editor in a large dialog; `[[Diagram name]]` links to the page (the browser already opens it), `/diagram` inserts one, and diagrams take a place in the graph like boards and calendars.
+- Alignment guides while dragging (the edges and middles of the other shapes), and export to SVG and PNG.
+- Versions kept before a save replaces a drawing, so owners can bring one back, as notes have.
+- Cloud providers' official icon sets have their own terms: check them and ask the maintainer before shipping any. Today's icons are Phosphor's.
 
 **Customization, for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; shown in Settings → Just for you; `stores/me.ts`). Done: theme, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
 
