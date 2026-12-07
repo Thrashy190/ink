@@ -410,6 +410,10 @@ export interface UserSettings {
   start: StartScreen;
   theme: Theme;
   accent: Accent;
+  /** How notes read: their text size, the width of their column, and their font. */
+  textSize: "small" | "medium" | "large";
+  noteWidth: "narrow" | "medium" | "wide" | "full";
+  noteFont: "sans" | "serif" | "mono";
 }
 
 /** What Ink opens on: where the person left off, Today, the last note they had open, or the calendar. */

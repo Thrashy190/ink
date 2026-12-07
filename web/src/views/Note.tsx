@@ -48,7 +48,7 @@ function NoteView({ note }: { note: Note }) {
           }
         }}
       >
-        <article className="mx-auto max-w-[740px] px-8 pt-16 pb-[40vh] sm:px-12">
+        <article className="mx-auto max-w-[var(--ink-note-width,740px)] px-8 pt-16 pb-[40vh] sm:px-12">
           <TitleInput key={note.id} note={note} inputRef={titleRef} />
           <Details note={note} />
           <Editor noteId={note.id} />

@@ -36,6 +36,25 @@ const STARTS = [
   { value: "calendar", label: "The calendar" },
 ];
 
+const TEXT_SIZES = [
+  { value: "small", label: "Small" },
+  { value: "medium", label: "Medium" },
+  { value: "large", label: "Large" },
+];
+
+const NOTE_WIDTHS = [
+  { value: "narrow", label: "Narrow" },
+  { value: "medium", label: "Medium" },
+  { value: "wide", label: "Wide" },
+  { value: "full", label: "The whole window" },
+];
+
+const NOTE_FONTS = [
+  { value: "sans", label: "Sans serif (Geist)" },
+  { value: "serif", label: "Serif (Newsreader)" },
+  { value: "mono", label: "Monospaced (Geist Mono)" },
+];
+
 const CLOCKS = [
   { value: "24h", label: "24-hour (14:30)" },
   { value: "12h", label: "12-hour (2:30 PM)" },
@@ -64,6 +83,9 @@ export function SettingsView() {
         <Section title="Just for you" note="Kept with your account, in every vault.">
           <Choice label="Theme" value={me.theme} options={THEMES} onChange={(v) => setMine({ theme: v as Theme })} />
           <AccentChoice value={me.accent} onChange={(accent) => setMine({ accent })} />
+          <Choice label="Text in notes" value={me.textSize} options={TEXT_SIZES} onChange={(v) => setMine({ textSize: v as typeof me.textSize })} />
+          <Choice label="Width of notes" value={me.noteWidth} options={NOTE_WIDTHS} onChange={(v) => setMine({ noteWidth: v as typeof me.noteWidth })} />
+          <Choice label="Font of notes" value={me.noteFont} options={NOTE_FONTS} onChange={(v) => setMine({ noteFont: v as typeof me.noteFont })} />
           <Choice label="Weeks start on" value={String(me.weekStart)} options={WEEK_STARTS} onChange={(v) => setMine({ weekStart: Number(v) as WeekStart })} />
           <Choice label="Clock" value={me.clock} options={CLOCKS} onChange={(v) => setMine({ clock: v as ClockStyle })} />
           <Choice label="Ink opens on" value={me.start} options={STARTS} onChange={(v) => setMine({ start: v as StartScreen })} />

@@ -202,11 +202,11 @@ func TestUserSettings(t *testing.T) {
 	}
 	_, err := st.pool.Exec(ctx, `UPDATE users SET settings = '{"storiesInToday": true}' WHERE id = $1`, ada.ID)
 	noErr(t, err)
-	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua"}) {
+	if got, _ := st.UserSettings(ctx, ada.ID); got != (UserSettings{StoriesInToday: true, WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"}) {
 		t.Errorf("settings saved by an older Ink: %+v", got)
 	}
 
-	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet"}
+	want := UserSettings{WeekStart: 7, Clock: "12h", Start: "calendar", Theme: "system", Accent: "violet", TextSize: "large", NoteWidth: "full", NoteFont: "serif"}
 	if got, err := st.SetUserSettings(ctx, ada.ID, want); err != nil || got != want {
 		t.Errorf("set %+v: got %+v, %v", want, got, err)
 	}
@@ -214,11 +214,14 @@ func TestUserSettings(t *testing.T) {
 		t.Errorf("read back %+v, want %+v", got, want)
 	}
 	for _, bad := range []UserSettings{
-		{WeekStart: 3, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua"},
-		{WeekStart: 1, Clock: "am/pm", Start: "left", Theme: "dark", Accent: "aqua"},
-		{WeekStart: 1, Clock: "24h", Start: "graph", Theme: "dark", Accent: "aqua"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "sepia", Accent: "aqua"},
-		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "neon"},
+		{WeekStart: 3, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "am/pm", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "24h", Start: "graph", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "sepia", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "neon", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "huge", NoteWidth: "medium", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "page", NoteFont: "sans"},
+		{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "comic"},
 	} {
 		if _, err := st.SetUserSettings(ctx, ada.ID, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("set %+v: err %v, want invalid", bad, err)

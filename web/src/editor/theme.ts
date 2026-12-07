@@ -5,9 +5,10 @@ import { tags as t } from "@lezer/highlight";
 /** Editor chrome. The live-preview classes (cm-md-*) are styled in editor.css. */
 export const inkTheme = EditorView.theme(
   {
-    "&": { color: "var(--ink-fg)", backgroundColor: "transparent", fontSize: "17px" },
+    // The size and font each person chose for notes (stores/me.ts)
+    "&": { color: "var(--ink-fg)", backgroundColor: "transparent", fontSize: "var(--ink-note-size, 17px)" },
     "&.cm-focused": { outline: "none" },
-    ".cm-scroller": { fontFamily: "var(--font-sans)", lineHeight: "1.72", overflow: "visible" },
+    ".cm-scroller": { fontFamily: "var(--ink-note-font, var(--font-sans))", lineHeight: "1.72", overflow: "visible" },
     ".cm-content": { padding: "0 0 2rem", caretColor: "var(--ink-accent)" },
     ".cm-line": { padding: "0 2px" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink-accent)", borderLeftWidth: "2px" },

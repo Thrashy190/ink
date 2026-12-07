@@ -17,15 +17,38 @@ interface MeState {
 
 let loading: Promise<void> | null = null;
 
+const SIZES = { small: "15px", medium: "17px", large: "19px" };
+const WIDTHS = { narrow: "620px", medium: "740px", wide: "920px", full: "100%" };
+const FONTS = { sans: "var(--font-sans)", serif: "var(--font-serif)", mono: "var(--font-mono)" };
+
+/** How notes read, as the CSS variables the editor and the note's column use. */
+function setReading(s: Pick<UserSettings, "textSize" | "noteWidth" | "noteFont">) {
+  const root = document.documentElement.style;
+  root.setProperty("--ink-note-size", SIZES[s.textSize] ?? SIZES.medium);
+  root.setProperty("--ink-note-width", WIDTHS[s.noteWidth] ?? WIDTHS.medium);
+  root.setProperty("--ink-note-font", FONTS[s.noteFont] ?? FONTS.sans);
+}
+
 export const useMe = create<MeState>()((set, get) => ({
   // The theme and accent this browser showed last, until the account's arrive
-  settings: { storiesInToday: false, weekStart: 1, clock: "24h", start: "left", theme: useTheme.getState().chosen, accent: keptAccent() },
+  settings: {
+    storiesInToday: false,
+    weekStart: 1,
+    clock: "24h",
+    start: "left",
+    theme: useTheme.getState().chosen,
+    accent: keptAccent(),
+    textSize: "medium",
+    noteWidth: "medium",
+    noteFont: "sans",
+  },
   load() {
     loading = (async () => {
       try {
         set({ settings: { ...get().settings, ...(await auth.settings()) } });
         setTheme(get().settings.theme);
         setAccent(get().settings.accent);
+        setReading(get().settings);
       } catch {
         // The defaults stay
       }
@@ -42,12 +65,14 @@ export const useMe = create<MeState>()((set, get) => ({
     set({ settings: next });
     if (patch.theme) setTheme(patch.theme);
     if (patch.accent) setAccent(patch.accent);
+    setReading(next);
     try {
       set({ settings: await auth.setSettings(next) });
     } catch (err) {
       set({ settings: before });
       setTheme(before.theme);
       setAccent(before.accent);
+      setReading(before);
       useVault.getState().toast(errorMessage(err));
     }
   },

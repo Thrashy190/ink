@@ -423,10 +423,15 @@ type UserSettings struct {
 	Theme string `json:"theme"`
 	// Accent is the colour of what is active or can be acted on: "aqua", "blue", "violet", "rose", "amber" or "green"
 	Accent string `json:"accent"`
+	// TextSize, NoteWidth and NoteFont are how notes read: "small", "medium" or "large" text; a "narrow", "medium",
+	// "wide" or "full" column; in "sans", "serif" or "mono"
+	TextSize  string `json:"textSize"`
+	NoteWidth string `json:"noteWidth"`
+	NoteFont  string `json:"noteFont"`
 }
 
 // DefaultUserSettings are what someone who chose nothing gets.
-var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua"}
+var DefaultUserSettings = UserSettings{WeekStart: 1, Clock: "24h", Start: "left", Theme: "dark", Accent: "aqua", TextSize: "medium", NoteWidth: "medium", NoteFont: "sans"}
 
 // withDefaults fills in what was never chosen, or was saved by an older Ink.
 func (u UserSettings) withDefaults() UserSettings {
@@ -444,6 +449,15 @@ func (u UserSettings) withDefaults() UserSettings {
 	}
 	if u.Accent == "" {
 		u.Accent = DefaultUserSettings.Accent
+	}
+	if u.TextSize == "" {
+		u.TextSize = DefaultUserSettings.TextSize
+	}
+	if u.NoteWidth == "" {
+		u.NoteWidth = DefaultUserSettings.NoteWidth
+	}
+	if u.NoteFont == "" {
+		u.NoteFont = DefaultUserSettings.NoteFont
 	}
 	return u
 }
@@ -471,6 +485,14 @@ func (u UserSettings) validate() error {
 	case "aqua", "blue", "violet", "rose", "amber", "green":
 	default:
 		return invalid(`the accent is "aqua", "blue", "violet", "rose", "amber" or "green"`)
+	}
+	switch {
+	case u.TextSize != "small" && u.TextSize != "medium" && u.TextSize != "large":
+		return invalid(`the text size is "small", "medium" or "large"`)
+	case u.NoteWidth != "narrow" && u.NoteWidth != "medium" && u.NoteWidth != "wide" && u.NoteWidth != "full":
+		return invalid(`a note's width is "narrow", "medium", "wide" or "full"`)
+	case u.NoteFont != "sans" && u.NoteFont != "serif" && u.NoteFont != "mono":
+		return invalid(`a note's font is "sans", "serif" or "mono"`)
 	}
 	return nil
 }
