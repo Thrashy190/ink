@@ -53,6 +53,12 @@ make up / down      # the image built from this checkout, with the bundled Postg
 
 - **A diagram's drawing is the web app's** (`web/src/diagram/drawing.ts`: shapes, lines, `version: 1`): the server stores it without looking into it, so a change to its shape stays readable by older drawings (`readDrawing` keeps what it can and drops what it can't). Saves carry the version they start from and conflict (409) instead of overwriting; never save a drawing without it. React Flow and the icons load only with the editor (`DiagramCanvas`, a lazy chunk). Icons people add (`diagram_icons`) are files next to attachments' in `INK_DATA_DIR`: the hourly sweep deletes every file there that `FileExists` doesn't know, so anything else kept there must be added to it.
 
+- **Links find a note first**, then an attachment, then a page of the tree (board, calendar, diagram), then a card by its key (`[[WEB-12]]`) and an event by its title and day (`[[Team sync 2026-12-08]]`, a routine by its title alone). The browser resolves the last two from `/linkables` (`stores/linkables.ts`, loaded again whenever the `board`, `boards`, `events` or `calendars` react-query keys are invalidated). A board's new key and an event's new title or day rewrite the links that name them in the same transaction, through `Hub.Rename` (`rewriteKeyLinks`, `rewriteEventLinks`), as renames do.
+- **Card numbers are never given twice** on a board (`boards.next_number`, taken by the insert itself, `takeNumber`): a key read anywhere names the same card or none. Keys are unique in a vault, personal boards included.
+- **Dated checkboxes are read in two places that must agree**: `internal/markdown/checks.go` (which checks them, `PUT /notes/:id/check`, through `Hub.Edit` when the note is open) and `web/src/lib/noteChecks.ts` (which finds them for Today, the calendar and `tasks` blocks). A change to their format changes both, with a test on each side.
+- **A note's tie** (the notes of a story, an epic or an event's day: `notes.story_id`, `epic_id`, `event_id` + `event_day`) is set only when the note is made, after `mayTie` checks the thing is in the vault and reached by the person.
+- **Imports are bounded** (`server/transfer.go`): the zip's size, what comes out of it counted as it is read, the notes held in memory, and the number of files. Exports write each name as one path segment (`segment`), so a title with a slash never climbs out of the zip's folder.
+
 ## Layout
 
 `cmd/ink` (CLI: `serve`, `user`, `auth`) · `internal/{server,store,auth,markdown,config}` (planner handlers in `server/planner.go`, sign-in in `server/auth.go`) · `web/src/{editor,components,views,stores,lib}` · `web/embed.go` · `docs/`
@@ -68,29 +74,20 @@ Nothing is half-built. Done from the requests of 2026-12-07:
 - **Customization for each person** (kept with the account: `UserSettings` in `internal/store/users.go`, which fills in defaults and refuses unknown values; Settings → Just for you; `stores/me.ts`): theme, accent colour, text size, width and font of notes, formatted or plain Markdown, pins and the order of the sidebar's sections, keyboard shortcuts, first day of the week, 12/24-hour clock, what Ink opens on, stories in Today.
 - **Customization for each vault** (chosen by its owners: `VaultSettings` and the Settings view; the icon and colour are columns of `vaults`, set in Members and sharing, with `VaultIcons` in `internal/store/vaults.go` and `lib/vaultIcons.ts` listing the same names): note templates per folder, daily notes' folder, title format and template, new boards' columns, the graph's groups and forces, an icon and a colour for each vault. Not wanted: a setting for where new notes go; they go to the folder selected in the tree, as in a code editor.
 
-**Waiting list.** On 2026-12-07 the maintainer stopped here to deploy and look at what there is. Start none of this until they pick it up again; then build it in this order, one `feat:` commit per item straight to main, with `make check` passing and the change tried in a browser, asking the maintainer wherever an item leaves a behaviour open.
+Done from the maintainer's requests of 2026-12-07, evening (decisions in the commits and the README):
 
-**Integration between notes and the planner**
+- Fixes: the calendar's all-day row lined up with the days below; long story titles kept inside their cards; diagram icons drawn edge to edge, taking an uploaded image's proportions, with lines meeting them (and double-click writing on a shape again); the week's title whole; event times on the person's clock; their own settings from their account's menu (Ctrl ,).
+- Boards: a key for each board and numbers for its cards (WEB-12); a card opens over the board or as large as it; descriptions of cards and epics in Markdown that formats itself.
+- Integration: `[[links]]` to cards and events with backlinks and diamonds in the graph; `tasks` blocks in notes; dated checkboxes in Today and the calendar; notes tied to a card or an event's day; the daily note showing its day; a folder as a project; Obsidian import and Markdown export.
+- Then: the guide inside Ink (F1, `web/src/guide/pages.ts`: a new feature adds or changes its page); new README screenshots (taken from a demo vault in a throwaway database, `ink_shots`).
 
-- `[[links]]` to stories and events, with backlinks and a place in the graph (boards and calendars already have them). Stories and events have no unique titles: ask how a link names one.
-- Embed in a note a list of tasks filtered by area, folder or day (boards and calendars embed already).
-- Dated checkboxes in a note (`- [ ] Send the report 📅 2026-12-08`) that show in Today and the calendar.
-- A note tied to a story or an event, such as a meeting's notes.
-- The daily note shows the day's tasks and events by itself.
-- A folder as a project: a view with its notes, board, calendar and progress.
-- Import an Obsidian vault (zip) and export notes as Markdown.
-- API tokens for each person, for scripts (stored hashed, like session tokens).
+**Still to do, in this order:**
 
-**Then**
-
-- An in-app guide, like a wiki inside Ink: every feature, what it does and how it connects to the rest.
-- A full security review of the whole app; the maintainer wants it very robust.
-- New screenshots for the README: the ones there predate vaults, pages and the light theme.
+- **API tokens for each person, for scripts** (stored hashed, like session tokens). The maintainer asked what they are (explained on 2026-12-07); ask which they want before building: read only, read and write, or chosen for each token (with an optional expiry).
+- **A full security review of the whole app.** The surface added on 2026-12-07 was reviewed (imports and exports were hardened); the rest of the app still wants a full pass.
 
 **Rough edges seen, not fixed yet**
 
-- The calendar's week title is cut off ("Dec 6 – Dec 12, 2…") at 1360 px with the day panel open.
-- The time fields in the event dialog are the browser's own and follow its language, not the 12/24-hour choice.
-- Settings, the personal part included, is reached only from the vault menu.
+- Date fields (an event's day, a story's due day) are the browser's own and follow its language (07/12/2026 in Spanish), as time fields did before `TimeField`.
 
 Later, as issues: email notifications (#6), a read-only Telegram bot (#7), audio (#8) and video (#9) attachments.
